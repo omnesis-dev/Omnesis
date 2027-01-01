@@ -39,6 +39,10 @@ afterEach(() => {
  * - `failed`: a test fails (exit 65);
  * - `runner-mid-run`: a test ran, then the relaunched runner failed to
  *   initialize (exit 65);
+ * - `killed`: the simulator kills the runner before it connects, before any
+ *   test starts (exit 65);
+ * - `killed-mid-run`: a test ran, then the relaunched runner was killed
+ *   before it connected (exit 65);
  * - `lost`: Xcode cannot find the simulator and runs nothing (exit 70);
  * - `unsupported`: another refusal with the same exit status (exit 70).
  *
@@ -90,6 +94,20 @@ case "$outcome" in
     echo "Test Case '-[OmnesisDemoUITests.CloudPairingInteractionUITests testStatusSteps]' failed (9.120 seconds)."
     echo "** TEST FAILED **"
     exit 65 ;;
+  killed)
+    echo "OmnesisDemoUITests-Runner[32173:82676] [Default] Running tests..."
+    echo "Testing failed:"
+    echo "	OmnesisDemoUITests-Runner (32173) encountered an error (Early unexpected exit, operation never finished bootstrapping - no restart will be attempted. (Underlying Error: Test crashed with signal kill before establishing connection.))"
+    echo "** TEST EXECUTE FAILED **"
+    exit 65 ;;
+  killed-mid-run)
+    echo "Test Case '-[OmnesisDemoUITests.CloudPairingInteractionUITests testStatusSteps]' started."
+    echo "CloudPairingInteractionUITests.swift:42: error: -[OmnesisDemoUITests.CloudPairingInteractionUITests testStatusSteps] : XCTAssertTrue failed"
+    echo "Test Case '-[OmnesisDemoUITests.CloudPairingInteractionUITests testStatusSteps]' failed (9.120 seconds)."
+    echo "Testing failed:"
+    echo "	OmnesisDemoUITests-Runner (32174) encountered an error (Early unexpected exit, operation never finished bootstrapping - no restart will be attempted. (Underlying Error: Test crashed with signal kill before establishing connection.))"
+    echo "** TEST EXECUTE FAILED **"
+    exit 65 ;;
   runner-mid-run)
     echo "Test case 'CloudPairingInteractionUITests.testStatusSteps()' started on 'Clone 1 of iPhone 17'"
     echo "Test case 'CloudPairingInteractionUITests.testStatusSteps()' passed on 'Clone 1 of iPhone 17' (4.210 seconds)"
@@ -105,6 +123,18 @@ case "$outcome" in
     echo "xcodebuild: error: Failed to build project Omnesis with scheme OmnesisDemoUITests." >&2
     exit 70 ;;
 esac
+`;
+
+/** A stand-in `xcrun` whose `simctl list devices` lists the booted simulator beside another. */
+const XCRUN = String.raw`#!/usr/bin/env bash
+if [[ "$*" == "simctl list devices" ]]; then
+  echo "== Devices =="
+  echo "-- iOS 26.5 --"
+  echo "    iPhone 17 Pro (00000000-0000-0000-0000-000000000099) (Shutdown)"
+  echo "    iPhone 17 (00000000-0000-0000-0000-000000000017) (Booted)"
+  exit 0
+fi
+exit 1
 `;
 
 /**
@@ -135,6 +165,9 @@ function run(outcomes, { entry = "checkout", destination = DESTINATION } = {}) {
   mkdirSync(results);
   writeFileSync(join(bin, "xcodebuild"), STAND_IN);
   chmodSync(join(bin, "xcodebuild"), 0o755);
+  // The simulator list the wrapper reads when a runner never connected.
+  writeFileSync(join(bin, "xcrun"), XCRUN);
+  chmodSync(join(bin, "xcrun"), 0o755);
   const calls = join(sandbox, "calls");
   const log = join(results, "xcodebuild.log");
   const bundle = join(results, "cloud-pairing.xcresult");
@@ -170,6 +203,7 @@ function run(outcomes, { entry = "checkout", destination = DESTINATION } = {}) {
     log: readFileSync(log, "utf8"),
     bundle,
     keptBundle: join(results, "cloud-pairing-runner-not-initialized.xcresult"),
+    killedBundle: join(results, "cloud-pairing-runner-killed.xcresult"),
     lostBundle: join(results, "cloud-pairing-destination-lost.xcresult"),
   };
 }
@@ -206,6 +240,54 @@ describe.skipIf(process.platform === "win32")("scripts/ci/xcodebuild-ui-tests.mj
     expect(result.log).toContain("** TEST SUCCEEDED **");
   });
 
+  it("runs once more when the simulator killed the runner before it connected, saying what the host was doing", () => {
+    const result = run(["killed", "passed"]);
+    expect(result.status, result.stderr).toBe(0);
+    expect(played(result)).toEqual(["killed", "passed"]);
+    expect(result.stderr).toContain(
+      "killed the UI test runner before it connected, before any test ran; running xcodebuild once more",
+    );
+    // The diagnostics name the simulator under test, and only it, and the
+    // attempt's duration, in the log as well as on stderr.
+    for (const text of [result.stderr, result.log]) {
+      expect(text).toMatch(/The attempt took \d+s\./);
+      expect(text).toContain("iPhone 17 (00000000-0000-0000-0000-000000000017) (Booted)");
+      expect(text).not.toContain("000000000099");
+      expect(text).toContain("Load average:");
+      expect(text).toContain("Memory pressure:");
+    }
+    expect(readFileSync(join(result.killedBundle, "attempt"), "utf8")).toBe("attempt 1\n");
+    expect(readFileSync(join(result.bundle, "attempt"), "utf8")).toBe("attempt 2\n");
+    expect(result.log).toContain("never finished bootstrapping");
+    expect(result.log).toContain("** TEST SUCCEEDED **");
+  });
+
+  it("fails when the simulator kills the runner a second time", () => {
+    const result = run(["killed", "killed", "passed"]);
+    expect(result.status).toBe(65);
+    expect(played(result)).toEqual(["killed", "killed"]);
+    expect(result.stderr).toContain(
+      "killed the UI test runner on the second attempt; not retrying",
+    );
+  });
+
+  it("does not retry a runner killed after a test had started and failed", () => {
+    const result = run(["killed-mid-run", "passed"]);
+    expect(result.status).toBe(65);
+    expect(played(result)).toEqual(["killed-mid-run"]);
+    expect(existsSync(result.killedBundle)).toBe(false);
+    expect(result.stderr).not.toContain("The attempt took");
+  });
+
+  it("gives a killed runner and one that never initialized one retry between them", () => {
+    const killedFirst = run(["killed", "runner", "passed"]);
+    expect(killedFirst.status).toBe(65);
+    expect(played(killedFirst)).toEqual(["killed", "runner"]);
+    const runnerFirst = run(["runner", "killed", "passed"]);
+    expect(runnerFirst.status).toBe(65);
+    expect(played(runnerFirst)).toEqual(["runner", "killed"]);
+  });
+
   it("runs once more when accessibility never finished loading for the runner", () => {
     const result = run(["runner-loading", "passed"]);
     expect(result.status, result.stderr).toBe(0);
@@ -227,6 +309,7 @@ describe.skipIf(process.platform === "win32")("scripts/ci/xcodebuild-ui-tests.mj
     expect(result.calls.map((call) => call.split(" => ")[1])).toEqual(["failed"]);
     expect(existsSync(result.keptBundle)).toBe(false);
     expect(result.stdout).toContain("XCTAssertTrue failed");
+    expect(result.stderr).not.toContain("The attempt took");
   });
 
   it("does not retry a runner that failed after a test had started", () => {
