@@ -30,6 +30,7 @@ import { extractDescriptors } from "../source-descriptors.js";
 import { SourceManager } from "../source-manager.js";
 import { createSourceWsHandlers } from "../source-ws-handlers.js";
 import { SyncEngine } from "../sync-engine.js";
+import { toSyncStatusPayload } from "../sync-status-payload.js";
 import { createCommandDispatch } from "../ws-command-dispatch.js";
 import { BankBridges, ebError, lfError, plaidError } from "./bank-bridges-fixture.js";
 import { MultiCollectorHarness, waitForCondition } from "./multi-collector-harness.js";
@@ -93,6 +94,15 @@ describe("real bank sources through a real collector", () => {
         .flatMap((row) => JSON.parse(row.issues_json) as { code?: string; subject?: string }[])
         .map(({ code, subject }) => ({ code, subject })),
     );
+  /** A sync's warnings follow its pages in their own event. */
+  const expectWarnings = (
+    sourceId: string,
+    expected: { code?: string; subject?: string }[],
+  ): Promise<void> =>
+    vi.waitFor(() => expect(warnings(sourceId)).toEqual(expected), {
+      timeout: 10_000,
+      interval: 50,
+    });
   const sql = async (query: string): Promise<unknown[][]> =>
     (
       await harness.json<{ rows: unknown[][] }>("/analytics/sql", {
@@ -210,6 +220,7 @@ describe("real bank sources through a real collector", () => {
       if (handled === undefined) throw new Error(`Unhandled collector command ${command.type}`);
       return handled;
     });
+    engine.onStatusChange((change) => ws.emitEvent("sync.status", toSyncStatusPayload(change)));
     ws.connect();
     await waitForCondition(
       () => Promise.resolve(ws.isAuthenticated()),
@@ -332,13 +343,13 @@ describe("real bank sources through a real collector", () => {
         .unshift(purchase(1, "7.00", { transaction_amount: { currency: "USD", amount: "7.00" } }));
       await sync(sourceId);
       expect(await rows()).toContainEqual(["hash-1:USD", "-7.0000"]);
-      expect(warnings(sourceId)).toEqual([
+      await expectWarnings(sourceId, [
         { code: "transactions-unavailable", subject: "account …hash-1" },
       ]);
 
       bank.failures.clear();
       await sync(sourceId);
-      expect(warnings(sourceId)).toEqual([]);
+      await expectWarnings(sourceId, []);
     }, 60_000);
   });
 
@@ -382,14 +393,12 @@ describe("real bank sources through a real collector", () => {
       await sync(sourceId);
       expect(await synced()).toEqual(["2", "3"]);
       expect(await sql("SELECT account_id FROM lunchflow_balances")).toHaveLength(1);
-      expect(warnings(sourceId)).toEqual([
-        { code: "lunchflow-account-unread", subject: "Everyday" },
-      ]);
+      await expectWarnings(sourceId, [{ code: "lunchflow-account-unread", subject: "Everyday" }]);
 
       lunch.failures.clear();
       await sync(sourceId);
       expect(await synced()).toEqual(["1", "2", "3"]);
-      expect(warnings(sourceId)).toEqual([]);
+      await expectWarnings(sourceId, []);
     }, 60_000);
   });
 
