@@ -224,7 +224,8 @@ final class DesktopGallerySourcePageTests: XCTestCase {
             try await page.shows(id: "source-settings-fix")
             try await page.hides("Omnesis couldn’t open these settings")
         }
-        try await photograph("page-paused-away", paused, [], devices: [Gallery.device("local")]) { page in
+        let unnamed = Gallery.kind("notes", "Notes")
+        try await photograph("page-paused-away", paused, [], kind: unnamed, devices: [Gallery.device("local")]) { page in
             try await page.shows("What it collected stays searchable. Reconnect the computer that collects it to resume it.")
         }
     }
