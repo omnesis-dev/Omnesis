@@ -49,8 +49,10 @@ case "${1:-}" in
     exit 1
     ;;
   seed)
+    # Node gives each address of `localhost` 250 ms to connect before it tries
+    # the next. A loaded hosted runner can take longer to reach the gateway.
     if ! NODE_EXTRA_CA_CERTS="$OMNESIS_CONFIG_DIR/tls/cert.pem" \
-      node --import tsx packages/collector/src/e2e/native-live-fixture.ts \
+      node --network-family-autoselection-attempt-timeout=10000 --import tsx packages/collector/src/e2e/native-live-fixture.ts \
       seed "$DIR" "$2" "$OMNESIS_CONFIG_DIR/token" "$3"; then
       tail -40 "$LOG" >&2
       exit 1
