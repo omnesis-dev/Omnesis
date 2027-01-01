@@ -15,7 +15,6 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
-import { addLargeGitIndex } from "../test-fixtures/large-git-index.mjs";
 import { preparePackageFixture } from "./package-fixture.mjs";
 import { PACKAGE_INPUTS } from "./native-package.mjs";
 
@@ -55,7 +54,6 @@ async function input() {
 
 test("normalized archive omits secrets, ignored state and dependency links; its standalone receiver works", async () => {
   const options = await input();
-  addLargeGitIndex(options.source);
   await preparePackageFixture(options);
   const output = join(options.root, "extracted");
   execFileSync(process.execPath, [
@@ -86,6 +84,24 @@ test("normalized archive omits secrets, ignored state and dependency links; its 
     expect(await readFile(join(output, path), "utf8")).toBe("public fixture\n");
   expect((await lstat(join(output, "extension/LICENSE"))).isFile()).toBe(true);
   expect(await readFile(join(output, "extension/LICENSE"), "utf8")).toBe("public fixture\n");
+});
+
+test("a file list longer than a megabyte is read whole", async () => {
+  const options = await input();
+  const git = (args, more) =>
+    execFileSync("git", args, { cwd: options.source, encoding: "utf8", ...more });
+  const blob = git(["hash-object", "-w", "LICENSE"]).trim();
+  // Listed but absent from the working tree, so only their names cost anything.
+  const entries = Array.from(
+    { length: 6000 },
+    (_, i) => `100644 ${blob}\tabsent/${"a".repeat(200)}-${i}.md\n`,
+  );
+  git(["update-index", "--index-info"], { input: entries.join("") });
+  await preparePackageFixture(options);
+  const listed = execFileSync("tar", ["-tf", join(options.output, "source.tar")], {
+    encoding: "utf8",
+  }).split("\n");
+  expect(listed).toContain("packages/public.ts");
 });
 
 test("unknown fixture outputs and links outside public inputs are refused without replacement", async () => {
