@@ -122,7 +122,8 @@
         "scripts/*.mjs",
         "src/restore/process-worker.ts",
         "src/restore/secret-entry.ts",
-        "src/restore/worker.ts"
+        "src/restore/worker.ts",
+        "src/testing/addon-load-stop-child.ts"
       ],
       "project": ["src/**/*.ts", "portal/js/**/*.js", "portal/vendor/**/*.js"],
       "ignoreDependencies": ["snowball-stemmers"]
