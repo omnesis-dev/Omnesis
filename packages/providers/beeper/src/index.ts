@@ -236,6 +236,7 @@ export default defineProvider<BeeperContext>({
       multiDevice: { mode: "exclusive" },
       conversational: true,
       readsAttachments: true,
+      attachmentPreviews: true,
       pictureCopies: true,
       contentRetention: "best-effort",
       documentEventProfile: beeperDocumentProfile,
@@ -271,6 +272,7 @@ export default defineProvider<BeeperContext>({
               sourceId: options.sourceId,
               attachmentConfig: resolveAttachmentConfig(options.sourceConfig, {
                 defaultEnabled: true,
+                includeVideoTypes: host?.includeVideoTypes,
               }),
               ...(host?.transcribeAudio ? { transcribeAudio: host.transcribeAudio } : {}),
               ...(host?.extractAttachment ? { extractAttachment: host.extractAttachment } : {}),

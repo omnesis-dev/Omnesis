@@ -43,6 +43,7 @@ interface Setup {
   extractAttachment?: AttachmentExtractFn;
   pictures?: SourcePictures;
   extractAttachments?: boolean;
+  includeVideoTypes?: boolean;
   tuning?: Partial<BeeperTuning>;
   dataCutoff?: string;
   downloadTimeoutMs?: number;
@@ -75,7 +76,7 @@ function setup(fake: FakeBeeper, opts: Setup = {}) {
           sourceId,
           attachmentConfig: resolveAttachmentConfig(
             o.extractAttachments === undefined ? {} : { extractAttachments: o.extractAttachments },
-            { defaultEnabled: true },
+            { defaultEnabled: true, includeVideoTypes: o.includeVideoTypes },
           ),
           transcribeAudio: o.transcribeAudio,
           extractAttachment: o.extractAttachment,
@@ -257,6 +258,33 @@ describe("Beeper files", () => {
     expect(attachments((await cycle(make({ pictures: undefined }), null)).docs)).toEqual([]);
     const none = fakePictures(() => false);
     expect(attachments((await cycle(make({ pictures: none }), null)).docs)).toEqual([]);
+  });
+
+  test("a video is downloaded and described only while previews of it are saved", async () => {
+    const fake = chatWith(msg(MAYA, "2026-03-08T08:15:00.000Z", "Look"));
+    const clip = { type: "video", fileName: undefined, mimeType: undefined };
+    fake.chats.get(CHAT)!.messages[0]!.attachments = [file(fake, "clip", "", clip)];
+    const pictures = fakePictures();
+    const { src, make } = setup(fake, { pictures });
+    expect(attachments((await cycle(src, null)).docs)).toEqual([]);
+    expect(downloads(fake)).toEqual([]);
+
+    const saving = make({ includeVideoTypes: true });
+    const first = await cycle(saving, null);
+    const [video] = attachments(first.docs);
+    expect(video).toMatchObject({
+      title: "video.mp4",
+      content: "Video sent by Maya on 2026-03-08 at 08:15",
+    });
+    expect(pictures.considered).toMatchObject([
+      { externalId: video!.externalId, mimeType: "video/mp4", read: "no-text" },
+    ]);
+
+    fake.chats.get(CHAT)!.messages.push(msg("self", "2026-03-08T09:00:00.000Z", "Lovely."));
+    const second = await cycle(saving, first.cursor);
+    expect(attachments(second.docs).map((d) => d.externalId)).toEqual([video!.externalId]);
+    expect(second.deleted).toEqual([]);
+    expect(downloads(fake)).toEqual([`${MXC}clip`]);
   });
 
   test("a size Beeper left out is no reason to skip a file; one too large is", async () => {

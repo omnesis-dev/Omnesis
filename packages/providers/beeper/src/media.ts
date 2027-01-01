@@ -26,6 +26,7 @@ import {
   formatAttachmentMarkers,
   formatLid,
   isFileOfContent,
+  isVideoMimeType,
   resolveEffectiveMimeType,
   shouldExtractAttachment,
   toErrorMessage,
@@ -179,7 +180,7 @@ export class BeeperMedia {
   /**
    * The attachment documents of a day whose first document is `parent`: one
    * for every file whose text is known, read now while the budget lasts, and
-   * one for every picture the host keeps though it holds no text. Adds the
+   * one for every picture, video or PDF the host keeps though it holds no text. Adds the
    * attachment markers and `extra.attachments` to `parent`.
    *
    * `retired` names the documents of files that were taken back: their message
@@ -247,15 +248,16 @@ export class BeeperMedia {
         publish(record, externalId, file.message.id, documents);
         continue;
       }
-      // No text. A picture that has a document keeps it, even where the
+      // No text. A picture or video that has a document keeps it, even where the
       // host's own record of pictures is gone.
       const keeps =
         this.deps.pictures?.isDescribed(externalId) === true ||
-        (record.published[externalId] !== undefined && isFileOfContent(mimeType, "pictures"));
+        (record.published[externalId] !== undefined &&
+          (isFileOfContent(mimeType, "pictures") || isVideoMimeType(mimeType)));
       if (keeps) {
         const document = buildMediaAttachmentDocument(parent, filename, {
           ...meta,
-          description: describeBeeperPicture(chat, parent, file.message),
+          description: describeBeeperPicture(chat, parent, file.message, mimeType),
         });
         described.push(document);
         publish(record, externalId, file.message.id, [document]);
@@ -652,17 +654,25 @@ function sentFiles(messages: readonly BeeperMessage[], lane?: MediaLane): SentFi
   );
 }
 
+/** What a file Beeper gives no name or type for is taken to be, by the kind it names. */
+const UNNAMED_FILES: Record<string, { filename: string; mimeType: string }> = {
+  img: { filename: "photo.jpg", mimeType: "image/jpeg" },
+  video: { filename: "video.mp4", mimeType: "video/mp4" },
+};
+
 function describeFile(a: BeeperAttachment): {
   filename: string;
   mimeType: string;
   size: number | null;
 } {
-  const picture = a.type === "img";
-  const filename = a.fileName?.trim() || (picture ? "photo.jpg" : "file");
-  const fallback = picture ? "image/jpeg" : "application/octet-stream";
+  const unnamed = UNNAMED_FILES[a.type ?? ""] ?? {
+    filename: "file",
+    mimeType: "application/octet-stream",
+  };
+  const filename = a.fileName?.trim() || unnamed.filename;
   return {
     filename,
-    mimeType: resolveEffectiveMimeType(filename, a.mimeType || fallback),
+    mimeType: resolveEffectiveMimeType(filename, a.mimeType || unnamed.mimeType),
     size: a.fileSize ?? null,
   };
 }
