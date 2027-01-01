@@ -2302,6 +2302,7 @@
         "packages/gateway/src/inference/registry.test.ts",
         "desktop/src/Omnesis.Desktop.MacOS/Tests/DesktopCoreTests/NearbyGatewayHintsTests.swift",
         "packages/cloud-relay/src/direct-path.test.ts",
+        "packages/providers/quo/src/public-fetch.test.ts",
         "packages/gateway/src/mcp/events/webhook-transport.test.ts"
       ],
       "reason": "invented private-address fixture for the RFC 1918 10/8 range"
@@ -2321,6 +2322,7 @@
       "paths": [
         "packages/core/src/models/inference-url-policy.ts",
         "packages/gateway/src/access/public-json-fetch.ts",
+        "packages/providers/quo/src/public-fetch.ts",
         "packages/gateway/src/mcp/events/webhook-transport.ts"
       ],
       "reason": "reviewed private-address range constant"
@@ -2399,6 +2401,7 @@
       "paths": [
         "packages/core/src/models/inference-url-policy.ts",
         "packages/gateway/src/access/public-json-fetch.ts",
+        "packages/providers/quo/src/public-fetch.ts",
         "packages/gateway/src/mcp/events/webhook-transport.ts"
       ],
       "reason": "reviewed private-address range constant"
@@ -2420,6 +2423,7 @@
       "paths": [
         "packages/core/src/models/inference-url-policy.ts",
         "packages/gateway/src/access/public-json-fetch.ts",
+        "packages/providers/quo/src/public-fetch.ts",
         "packages/gateway/src/mcp/events/webhook-transport.ts"
       ],
       "reason": "reviewed private-address range constant"
@@ -2514,6 +2518,7 @@
         "android/core-pairing/src/test/kotlin/dev/omnesis/android/pairing/DirectGatewayCandidatesTest.kt",
         "android/core-transport/src/test/kotlin/dev/omnesis/android/transport/routing/DirectGatewayRouteTest.kt",
         "ios/Tests/OmnesisTests/GatewayDirectRouteTests.swift",
+        "packages/providers/quo/src/public-fetch.test.ts",
         "packages/cloud-relay/src/direct-path.test.ts"
       ],
       "reason": "Invented routing hints and invalid-address counterexamples for isolated LAN classification tests."
@@ -2543,6 +2548,7 @@
         "android/core-transport/src/test/kotlin/dev/omnesis/android/transport/routing/DirectGatewayRouteTest.kt",
         "ios/Tests/OmnesisTests/GatewayDirectRouteTests.swift",
         "packages/cloud-relay/src/direct-path.test.ts",
+        "packages/providers/quo/src/public-fetch.test.ts",
         "packages/gateway/src/mcp/events/webhook-transport.test.ts",
         "packages/core/src/pairing-address.test.ts"
       ],
@@ -2627,6 +2633,7 @@
     {
       "value": "192.168.1.1",
       "paths": [
+        "packages/providers/quo/src/public-fetch.test.ts",
         "packages/cloud-relay/src/direct-path.test.ts",
         "packages/cli/src/desktop/nearby-hints.test.ts",
         "packages/cloud-relay/src/nearby-hints.test.ts"
@@ -2848,6 +2855,7 @@
         "packages/core/src/models/inference-url-policy.ts",
         "packages/core/src/network-discovery.ts",
         "packages/gateway/src/access/public-json-fetch.ts",
+        "packages/providers/quo/src/public-fetch.ts",
         "packages/gateway/src/mcp/events/webhook-transport.ts"
       ],
       "reason": "reviewed carrier-grade NAT range constant"
@@ -2890,6 +2898,7 @@
       "paths": [
         "packages/cloud-relay/src/direct-path.test.ts",
         "packages/gateway/src/http/services/DirectCandidates.test.ts",
+        "packages/providers/quo/src/public-fetch.test.ts",
         "packages/gateway/src/mcp/events/webhook-transport.test.ts",
         "packages/core/src/pairing-address.test.ts"
       ],
@@ -13952,6 +13961,7 @@
       "value": "Maya Reeves",
       "paths": [
         "packages/providers/quo/src/contact-names.test.ts",
+        "packages/providers/quo/src/media.test.ts",
         "packages/providers/quo/src/normalizer.test.ts",
         "packages/providers/quo/src/source.test.ts"
       ],

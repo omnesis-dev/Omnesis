@@ -90,7 +90,7 @@ const EXPECTED: Record<string, string[]> = {
   plaid: SCHEDULED,
   "plaud-recordings": SCHEDULED,
   "quo-calls": SCHEDULED,
-  "quo-messages": SCHEDULED,
+  "quo-messages": [...SCHEDULED, ...PICTURES],
   "screen-time": SCHEDULED,
   slack: SCHEDULED,
   "slack-session": SCHEDULED,

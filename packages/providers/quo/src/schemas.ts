@@ -13,6 +13,7 @@
  * on (`status`) are read as plain strings for the same reason.
  *
  * https://www.quo.com/docs/2026-03-30/messages/list-messages
+ * https://www.quo.com/docs/2026-03-30/messages/get-a-message-by-id
  * https://www.quo.com/docs/2026-03-30/phone-numbers/list-phone-numbers
  * https://www.quo.com/docs/2026-03-30/contacts/search-contacts
  * https://www.quo.com/docs/2026-03-30/calls/list-calls
@@ -38,10 +39,8 @@ export const quoMessageSchema = z.object({
   status: z.string().min(1),
   createdAt: isoInstant,
   updatedAt: isoInstant.nullish(),
-  media: z
-    .array(z.object({ url: z.string(), type: z.string().nullish() }))
-    .nullish()
-    .transform((m) => m ?? []),
+  /** An empty list says the text has no files; no list says nothing about them. */
+  media: z.array(z.object({ url: z.string(), type: z.string().nullish() })).nullish(),
 });
 export type QuoMessage = z.infer<typeof quoMessageSchema>;
 
@@ -127,8 +126,8 @@ export const quoCallSchema = z.object({
 });
 export type QuoCall = z.infer<typeof quoCallSchema>;
 
-/** `GET /calls/{id}` answers `{ data: call }`. */
-export const quoCallEnvelopeSchema = z.object({ data: z.unknown() });
+/** Reading one message or call by its id answers `{ data: … }`. */
+export const quoItemEnvelopeSchema = z.object({ data: z.unknown() });
 
 /**
  * One recorded segment's transcript. A call paused and resumed has one per

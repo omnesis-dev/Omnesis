@@ -11,6 +11,8 @@
  * fictional +1 (555) 010-0xxx range.
  */
 
+import type { PublicFetch } from "../public-fetch.js";
+
 export const FAKE_API_KEY = "quo-test-key-0123456789";
 export const FAKE_ORG_ID = "ORnorthstar01";
 export const FAKE_ORG_NAME = "Studio Northstar";
@@ -47,6 +49,9 @@ export interface FakeContact {
   phones: string[];
 }
 
+/** The files `FakeQuo.attach` adds are at this host. */
+export const MEDIA_HOST = "media.example.com";
+
 export interface FakeMessage {
   id: string;
   from: string;
@@ -59,7 +64,7 @@ export interface FakeMessage {
   status: string;
   createdAt: string;
   updatedAt: string;
-  media: Array<{ url: string; type: string | null }>;
+  media: Array<{ url: string; type: string | null }> | null;
 }
 
 /** A member of the workspace, as `/users` lists them. */
@@ -131,6 +136,8 @@ export class FakeQuo {
   readonly messages: Array<FakeMessage | Record<string, unknown>> = [];
   readonly phoneNumbers: FakePhoneNumber[];
   readonly contacts: FakeContact[] = [];
+  /** Refuse contact searches, as Quo does a key without access to contacts. */
+  refuseContacts = false;
   readonly calls: Array<FakeCall | Record<string, unknown>> = [];
   /** Each call's transcripts, oldest segment first; a call absent here lists none. */
   readonly transcripts = new Map<string, FakeTranscript[]>();
@@ -139,6 +146,12 @@ export class FakeQuo {
   readonly refusedSections = new Set<"summary" | "voicemail">();
   /** While true, every transcript request is a 403, as on a plan without transcripts. */
   refuseTranscripts = false;
+  /** What each file address holds, by its address without the query; any other is a 404. */
+  readonly files = new Map<string, string>();
+  /** Every file request, in order. */
+  readonly downloads: Array<{ url: string; headers: Record<string, string> }> = [];
+  /** Answer the next file requests with these instead. */
+  readonly mediaReplies: Response[] = [];
   readonly apiKey: string;
   orgId: string;
   readonly orgName: string;
@@ -186,6 +199,24 @@ export class FakeQuo {
     this.messages.push(full);
     return full;
   }
+
+  /** Keep a file at the media host and return the entry a message's `media` names it by. */
+  attach(name: string, content: string, type: string | null = "image/png") {
+    const url = `https://${MEDIA_HOST}/${name}`;
+    this.files.set(url, content);
+    return { url: `${url}?sig=secret`, type };
+  }
+
+  /** The host the files are at, as a client's `mediaFetch`. */
+  readonly mediaFetch: PublicFetch = (url, { headers, signal }) => {
+    signal.throwIfAborted();
+    this.downloads.push({ url: String(url), headers });
+    const content = this.files.get(`${url.origin}${url.pathname}`);
+    return Promise.resolve(
+      this.mediaReplies.shift() ??
+        (content === undefined ? new Response(null, { status: 404 }) : new Response(content)),
+    );
+  };
 
   /** Add a workspace contact carrying these numbers. */
   addContact(contact: Partial<FakeContact> & Pick<FakeContact, "phones">): FakeContact {
@@ -320,6 +351,7 @@ export class FakeQuo {
       case "/messages":
         return json(page(this.listMessages(q), q));
       case "/contacts/search":
+        if (this.refuseContacts) return error(403, "Forbidden");
         return this.searchContacts(q);
       case "/users":
         return json(
@@ -331,6 +363,7 @@ export class FakeQuo {
       case "/calls":
         return this.listCalls(q);
       default:
+        if (url.pathname.startsWith("/messages/")) return this.oneMessage(url.pathname);
         return this.callResource(url.pathname, q);
     }
   }
@@ -374,6 +407,12 @@ export class FakeQuo {
       )
       .map((c) => this.present(c, include));
     return json(page(listed, q));
+  }
+
+  private oneMessage(path: string): Response {
+    const id = decodeURIComponent(path.slice("/messages/".length));
+    const message = this.messages.find((m) => m.id === id);
+    return message ? json({ data: message }) : error(404, "Not Found");
   }
 
   private callResource(path: string, q: URLSearchParams): Response {
