@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Caleb Sima
 
-import { config, defineProvider, withFilterLists } from "@omnesis/source-sdk";
+import { resolveAttachmentConfig } from "@omnesis/core";
+import { ChatFileStore, config, defineProvider, withFilterLists } from "@omnesis/source-sdk";
 import { slackCredentialsSpec } from "./credentials-spec.js";
 import { slackIcon } from "./icons.js";
+import { DOWNLOAD_TIMEOUT_MS, slackFileReader } from "./media.js";
 import { SLACK_OUTPUT_REVISION, SLACK_SESSION_OUTPUT_REVISION, profileFor } from "./profile.js";
 import { SLACK_CONVERSATION_FIELD } from "./conversation-list.js";
 import {
@@ -64,6 +66,10 @@ function entry(
     supportedPlatforms: session ? ["darwin"] : undefined,
     selfIdentity: { aliasPrefix: "slack", accountPattern: "^T[A-Z0-9]{2,40}-[UW][A-Z0-9]{2,40}$" },
     unitName: "conversations",
+    conversational: true,
+    readsAttachments: true,
+    attachmentPreviews: true,
+    pictureCopies: true,
     catalogRank: 110,
     primaryCount: "documents",
     icon: slackIcon,
@@ -92,6 +98,9 @@ function entry(
     async create(options, ctx) {
       if (!options.host) throw new Error("Slack requires a source-scoped host");
       const days = Number(options.config?.historyDays ?? 180);
+      const { host } = options;
+      const now = () => host.now().getTime();
+      const store = new ChatFileStore(session ? "slack-session" : "slack", host);
       const source = new SlackSource({
         accountId: ctx.accountId,
         sourceId: options.sourceId,
@@ -99,7 +108,23 @@ function entry(
         session,
         historyDays: days,
         dataCutoff: options.dataCutoff,
-        host: options.host,
+        host,
+        media: {
+          store,
+          reader: slackFileReader(session, {
+            store,
+            sourceId: options.sourceId,
+            attachmentConfig: resolveAttachmentConfig(options.sourceConfig, {
+              defaultEnabled: true,
+              includeVideoTypes: host.includeVideoTypes,
+            }),
+            ...(host.transcribeAudio ? { transcribeAudio: host.transcribeAudio } : {}),
+            ...(host.extractAttachment ? { extractAttachment: host.extractAttachment } : {}),
+            ...(host.pictures ? { pictures: host.pictures } : {}),
+            now,
+            downloadTimeoutMs: DOWNLOAD_TIMEOUT_MS,
+          }),
+        },
         acquire: (signal) =>
           session
             ? loadSession(ctx.accountId, ctx.configDir, signal)

@@ -2,10 +2,17 @@
 // Copyright (c) 2026 Caleb Sima
 
 import { createLogger, computeContentHash } from "@omnesis/core";
-import { FilterListNotReadyError, syncPage } from "@omnesis/source-sdk";
+import { FilterListNotReadyError, chatFileBudget, syncPage } from "@omnesis/source-sdk";
 import { continuationExternalId, SyncError } from "@omnesis/types";
 import { SlackClient, AUTH_REMEDIATION } from "./client.js";
 import { slackConversationItems } from "./conversation-list.js";
+import {
+  completeFiles,
+  filesRefused,
+  hasBareFile,
+  slackDayFiles,
+  withHeardVoices,
+} from "./media.js";
 import { dayExternalId, messageDay, normalizeDay, referencedUsers } from "./normalizer.js";
 import { readPositions } from "./read-positions.js";
 import { schemasFor } from "./schemas.js";
@@ -20,6 +27,10 @@ import {
   userSchema,
 } from "./types.js";
 import type {
+  ChatDayFiles,
+  ChatFileBudget,
+  ChatFileReader,
+  ChatFileStore,
   SourceHost,
   SyncOptions,
   StructuredSyncResult,
@@ -46,6 +57,12 @@ const storedMessage = (row: Record<string, unknown>): Message =>
 /** A conversation failing the same way this many attempts in a row is skipped for the cycle. */
 const STRIKES = 3;
 const QUERY_ROW_LIMIT = 10_000;
+/** Files of each kind one `sync()` call reads, and how many a cycle does. */
+const DEFAULT_FILES_PER_CALL = 10;
+const DEFAULT_FILES_PER_CYCLE = 200;
+/** Files looked up, and stored days gone over, in one call that searches history for files. */
+const LOOKUPS_PER_CALL = 25;
+const WALK_DAYS_PER_CALL = 25;
 const STRIKE_KINDS: ReadonlySet<SyncErrorKind> = new Set(["transient", "network", "unknown"]);
 /**
  * How long the workspace's people listing is reused. users.list is Tier 2 and
@@ -55,6 +72,17 @@ const STRIKE_KINDS: ReadonlySet<SyncErrorKind> = new Set(["transient", "network"
  */
 export const USERS_TTL_MS = DAY;
 type Pending = NonNullable<SlackCursor["pending"]>;
+type FilesPass = NonNullable<Pending["files"]>;
+type Page = StructuredSyncResult<SlackCursor>;
+/** One day of a conversation as it is to be written. */
+interface RenderedDay {
+  /** The day's documents, then those of its files. */
+  documents: DocumentInput[];
+  dropped: string[];
+  analytics: TableWrite[];
+  changed: boolean;
+  files: ChatDayFiles;
+}
 export interface SlackSourceOptions {
   accountId: string;
   sourceId: SourceId;
@@ -65,6 +93,10 @@ export interface SlackSourceOptions {
   dataCutoff?: string;
   acquire(signal?: AbortSignal): Promise<Credential>;
   clientOptions?: ConstructorParameters<typeof SlackClient>[1];
+  /** Reads the files shared in conversations; without it a message shows their names alone. */
+  media?: { reader: ChatFileReader; store: ChatFileStore };
+  filesPerCall?: number;
+  filesPerCycle?: number;
 }
 export class SlackSource {
   get analyticsSchemas() {
@@ -112,15 +144,14 @@ export class SlackSource {
       hasMore: r.hasMore,
       deletedExternalIds: r.deletedExternalIds,
       progress: r.progress,
+      issues: r.issues,
     });
   }
 
-  async syncStructured(
-    prior: SlackCursor | null,
-    opts?: SyncOptions,
-  ): Promise<StructuredSyncResult<SlackCursor>> {
+  async syncStructured(prior: SlackCursor | null, opts?: SyncOptions): Promise<Page> {
+    const deadline = opts?.run?.deadline;
     try {
-      const result = await this.run(prior, opts?.signal);
+      const result = this.close(await this.run(prior, opts?.signal, deadline), deadline);
       this.strike = undefined;
       this.runtime?.client.settle();
       if (this.options.session && result.analytics) {
@@ -145,10 +176,9 @@ export class SlackSource {
       const head = prior?.pending?.queue[0];
       if (!prior?.pending || !head) throw failure;
       if (failure.kind === "permission" && failure.scope === "partition")
-        return skipHead(
-          prior,
-          "permission",
-          "Conversation unreadable; its prior history was preserved",
+        return this.close(
+          skipHead(prior, "permission", "Conversation unreadable; its prior history was preserved"),
+          deadline,
         );
       if (!STRIKE_KINDS.has(failure.kind)) throw failure;
       const key = JSON.stringify([
@@ -163,12 +193,68 @@ export class SlackSource {
         throw failure;
       }
       this.strike = undefined;
-      return skipHead(
-        prior,
-        failure.kind,
-        `Conversation failed ${STRIKES} times in a row; skipped this cycle and its prior history was preserved`,
+      return this.close(
+        skipHead(
+          prior,
+          failure.kind,
+          `Conversation failed ${STRIKES} times in a row; skipped this cycle and its prior history was preserved`,
+        ),
+        deadline,
       );
     }
+  }
+
+  /** The reader, when the host offers anything to read files with. */
+  private get media(): SlackSourceOptions["media"] {
+    return this.options.media?.reader.active ? this.options.media : undefined;
+  }
+
+  /** End the cycle on the page that leaves no conversation and no file to read, with its report. */
+  private close(page: Page, deadline: number | undefined): Page {
+    const files = page.cursor.pending?.files;
+    if (files && page.cursor.pending?.queue.length === 0 && !this.filesLeft(files, deadline)) {
+      delete page.cursor.pending;
+    }
+    page.hasMore = !!page.cursor.pending;
+    if (page.hasMore || !this.media) return page;
+    const found = this.media.reader.issues();
+    if (files?.refused && !found.some((issue) => issue.kind === "permission"))
+      found.push(filesRefused(this.options.session));
+    if (found.length) page.issues = [...(page.issues ?? []), ...found];
+    return page;
+  }
+
+  private get filesPerCall(): number {
+    return this.options.filesPerCall ?? DEFAULT_FILES_PER_CALL;
+  }
+
+  private get filesPerCycle(): number {
+    return this.options.filesPerCycle ?? DEFAULT_FILES_PER_CYCLE;
+  }
+
+  private nextDue(): { chatId: string; days: string[] } | undefined {
+    return this.media?.store.nextDue(this.options.host.now().getTime(), this.filesPerCall);
+  }
+
+  private filesLeft(files: FilesPass, deadline: number | undefined): boolean {
+    // The conversations are unknown after a restart, until the next cycle lists them.
+    if (!this.media || !this.conversations) return false;
+    if (deadline !== undefined && this.media.reader.endsSoon(deadline)) return false;
+    if (files.walk?.length) return true;
+    return files.read < this.filesPerCycle && this.nextDue() !== undefined;
+  }
+
+  /** What one call may read of the cycle's share. */
+  private fileBudget(files: FilesPass | undefined, deadline: number | undefined): ChatFileBudget {
+    const left = files ? this.filesPerCycle - files.read : 0;
+    return chatFileBudget(Math.max(0, Math.min(this.filesPerCall, left)), deadline);
+  }
+
+  private countRead(files: FilesPass | undefined, budget: ChatFileBudget, atLeast = 0): void {
+    if (!files) return;
+    files.read = budget.halted
+      ? this.filesPerCycle
+      : files.read + Math.max(atLeast, budget.attempted);
   }
   /**
    * Read the people listing. A refresh for `unseen` ids keeps the listing's
@@ -256,6 +342,9 @@ export class SlackSource {
    * earlier are read back from there, with each such thread's root and
    * whatever followed. A cycle visits days oldest first, so the rows of an
    * earlier root's day are the ones it just reconciled.
+   *
+   * Files due on the day are read while `budget` lasts. They are known by the
+   * rows, so the day's rendering is whole without them.
    */
   private async renderDay(
     client: SlackClient,
@@ -265,13 +354,9 @@ export class SlackSource {
     messages: Message[],
     floor: number,
     now: number,
+    budget: ChatFileBudget,
     signal?: AbortSignal,
-  ): Promise<{
-    documents: DocumentInput[];
-    dropped: string[];
-    analytics: TableWrite[];
-    changed: boolean;
-  }> {
+  ): Promise<RenderedDay> {
     const o = this.options;
     const owner = o.accountId;
     const ownerWhere = `source_account_id=${sql(owner)}`;
@@ -291,11 +376,21 @@ export class SlackSource {
       (id) => !people.ids.has(id) && !people.absent.has(id),
     );
     if (unseen.length) await this.refreshPeople(client, now, signal, unseen);
-    const documents = normalizeDay(c, day, rendered, this.people!.users, identity, {
+    const { users } = this.people!;
+    const reader = o.media?.reader;
+    const files = slackDayFiles(client, c, day, rendered, users, identity);
+    const heard = (await reader?.transcribe(files, budget, signal)) ?? new Map<string, never>();
+    const documents = normalizeDay(c, day, withHeardVoices(rendered, heard), users, identity, {
       providerId: o.providerId,
       sourceId: o.sourceId,
       session: o.session,
     });
+    // The day's first document is the parent of all its files.
+    const read = documents.length
+      ? await reader?.attachments(files, documents[0], budget, signal)
+      : undefined;
+    if (!documents.length) await reader?.forget(files);
+    const attached = read?.documents ?? [];
     const days = await this.rows(`SELECT hash, parts FROM slack_days WHERE ${scope}`);
     // The message rows are part of the signature, so a change to a thread
     // that only its later days render still updates the rows kept here.
@@ -305,14 +400,17 @@ export class SlackSource {
             JSON.stringify(messages) +
               JSON.stringify(
                 documents.map((d) => [d.externalId, d.contentHash, d.items, d.metadata]),
-              ),
+              ) +
+              (attached.length
+                ? JSON.stringify(attached.map((d) => [d.externalId, d.contentHash]))
+                : ""),
           )
         : "";
     const changed = days[0]?.hash !== hash;
     // A day that was rendered is known by its row's signature; a row that
     // states no part count stands for a single document.
     const storedParts = days[0]?.hash ? Math.max(1, Number(days[0].parts ?? 1) || 1) : 0;
-    const dropped: string[] = [];
+    const dropped: string[] = [...(read?.retired ?? [])];
     for (let part = documents.length + 1; part <= storedParts; part++)
       dropped.push(continuationExternalId(dayExternalId(c.id, day), part));
     const analytics: TableWrite[] = [];
@@ -351,7 +449,7 @@ export class SlackSource {
         ],
       });
     }
-    return { documents, dropped, analytics, changed };
+    return { documents: [...documents, ...attached], dropped, analytics, changed, files };
   }
 
   /**
@@ -391,12 +489,180 @@ export class SlackSource {
     return [...affected].sort().reverse();
   }
 
+  /**
+   * Where a conversation's history starts. A first import is bounded once, from
+   * the cycle that first sees the conversation, in whole UTC days. It never
+   * becomes a retention deadline; the data cutoff applies at day granularity
+   * throughout.
+   */
+  private floorOf(state: SlackCursor["channels"][string] | undefined, cut: number): number {
+    const ms = this.options.dataCutoff ? Date.parse(this.options.dataCutoff) : NaN;
+    const cutoff = Number.isFinite(ms) ? midnight(ms) : 0;
+    return state?.complete
+      ? cutoff
+      : Math.max(cutoff, midnight(cut - this.options.historyDays * DAY));
+  }
+
+  /** The rows stored under one day: its thread roots and every reply they have. */
+  private async storedDay(conversation: string, day: string): Promise<Message[]> {
+    const rows = await this.rows(
+      `SELECT raw FROM slack_messages WHERE source_account_id=${sql(this.options.accountId)} AND conversation_id=${sql(conversation)} AND day=${sql(day)} ORDER BY ts`,
+    );
+    return rows.map(storedMessage);
+  }
+
+  /** One step of the work on files: look for them in stored days, or read the ones due. */
+  private async filesStep(
+    runtime: { client: SlackClient; identity: Identity },
+    cur: SlackCursor,
+    now: number,
+    deadline: number | undefined,
+    signal: AbortSignal | undefined,
+  ): Promise<Page> {
+    const p = cur.pending!;
+    const files = p.files!;
+    const page: Page = { documents: [], cursor: cur, hasMore: true };
+    const write = (day: RenderedDay): void => {
+      if (!day.changed) return;
+      page.documents = [...(page.documents ?? []), ...day.documents];
+      page.deletedExternalIds = [...(page.deletedExternalIds ?? []), ...day.dropped];
+      page.analytics = [...((page.analytics as TableWrite[] | undefined) ?? []), ...day.analytics];
+    };
+    const { client, identity } = runtime;
+    if (files.walk?.length) {
+      try {
+        await this.walkStep(client, identity, cur, files, now, write, signal);
+      } catch (err) {
+        if (signal?.aborted) throw err;
+        if (err instanceof SyncError && (err.kind === "rate-limit" || err.kind === "auth"))
+          throw err;
+        log.warn(
+          `Looking for a stored conversation's files stopped: ${err instanceof Error ? err.message : String(err)}`,
+        );
+        // The next cycle goes over this conversation again, and when Slack
+        // refuses file reads altogether, over all of them.
+        delete files.days;
+        files.walk.shift();
+        if (err instanceof SyncError && err.kind === "permission") {
+          files.refused = true;
+          delete files.walk;
+        } else if (!files.walk.length) delete files.walk;
+      }
+      return page;
+    }
+    const due = this.nextDue();
+    if (!due) return page;
+    const reader = this.media!.reader;
+    const budget = this.fileBudget(files, deadline);
+    const c = this.conversations?.find(({ id }) => id === due.chatId);
+    if (!c) await reader.postpone(due.chatId, due.days, "conversation not listed");
+    else
+      try {
+        for (const day of due.days) {
+          const stored = await this.storedDay(c.id, day);
+          const floor = this.floorOf(cur.channels[c.id], p.cut);
+          const rendered = await this.renderDay(
+            client,
+            identity,
+            c,
+            day,
+            stored,
+            floor,
+            now,
+            budget,
+            signal,
+          );
+          write(rendered);
+          await reader.settle(rendered.files, !stored.some(hasBareFile), budget);
+        }
+      } catch (err) {
+        if (signal?.aborted || (err instanceof SyncError && err.kind === "auth")) throw err;
+        log.warn(
+          `The files of a conversation could not be read this cycle: ${err instanceof Error ? err.message : String(err)}`,
+        );
+        await reader.postpone(due.chatId, due.days, "conversation not read");
+        budget.halted = true;
+      }
+    // At least one, so a step that finds nothing to read still counts.
+    this.countRead(files, budget, 1);
+    return page;
+  }
+
+  /**
+   * Go over the stored days of one conversation that hold files, for the
+   * reader to know them. A row stored before files were read names a file
+   * without saying where it is, which is looked up and kept. Oldest first: a
+   * reply is rendered on its own day from the row its thread's day keeps.
+   */
+  private async walkStep(
+    client: SlackClient,
+    identity: Identity,
+    cur: SlackCursor,
+    files: FilesPass,
+    now: number,
+    write: (day: RenderedDay) => void,
+    signal: AbortSignal | undefined,
+  ): Promise<void> {
+    const walk = files.walk!;
+    const id = walk[0];
+    const c = this.conversations?.find((known) => known.id === id);
+    const state = cur.channels[id];
+    const done = (): void => {
+      walk.shift();
+      delete files.days;
+      if (!walk.length) delete files.walk;
+    };
+    if (!c || !state) return done();
+    const floor = this.floorOf(state, cur.pending!.cut);
+    files.days ??= await this.daysWithFiles(id, floor);
+    for (let seen = 0; seen < WALK_DAYS_PER_CALL && files.days.length; seen++) {
+      const day = files.days[0];
+      const { messages, left } = await completeFiles(
+        client,
+        await this.storedDay(id, day),
+        LOOKUPS_PER_CALL,
+        signal,
+      );
+      const rendered = await this.renderDay(
+        client,
+        identity,
+        c,
+        day,
+        messages,
+        floor,
+        now,
+        chatFileBudget(0),
+        signal,
+      );
+      if (!left) files.days.shift();
+      write(rendered);
+      // A later day can read the rows this one writes.
+      if (rendered.changed) return;
+    }
+    if (files.days.length) return;
+    cur.channels[id] = { ...state, files: true };
+    done();
+  }
+
+  /** The days a conversation's files are on or are stored under, oldest first. */
+  private async daysWithFiles(conversation: string, floor: number): Promise<string[]> {
+    const rows = await this.rows(
+      `SELECT DISTINCT day, floor(CAST(ts AS DOUBLE)/86400) AS written FROM slack_messages WHERE source_account_id=${sql(this.options.accountId)} AND conversation_id=${sql(conversation)} AND day>=${sql(utcDay(floor))} AND contains(CAST(raw AS VARCHAR), '"files"')`,
+    );
+    const days = rows.flatMap((r) => [String(r.day), utcDay(Number(r.written) * DAY)]);
+    return [...new Set(days)].sort();
+  }
+
   private async run(
     prior: SlackCursor | null,
-    signal?: AbortSignal,
-  ): Promise<StructuredSyncResult<SlackCursor>> {
+    signal: AbortSignal | undefined,
+    deadline: number | undefined,
+  ): Promise<Page> {
     const o = this.options;
     signal?.throwIfAborted();
+    // A resync reads every file again; what was read before stands until then.
+    if (prior) await o.media?.store.open();
+    else await o.media?.store.readAgain();
     const now = o.host.now().getTime();
     const cur: SlackCursor = prior
       ? structuredClone(prior)
@@ -422,7 +688,6 @@ export class SlackSource {
     if (!this.people || now - this.people.at >= USERS_TTL_MS)
       await this.refreshPeople(client, now, signal);
     const owner = o.accountId;
-    const ownerWhere = `source_account_id=${sql(owner)}`;
     if (!cur.pending) {
       // Archived conversations are listed too: nothing new is read from them,
       // but their days stay in the index, so a filter must be able to name them.
@@ -479,6 +744,15 @@ export class SlackSource {
         deep: !cur.lastDeepAt || now - cur.lastDeepAt >= DAY,
         queue: conversations,
       };
+      if (this.media) {
+        const walk = listed
+          .map(({ id }) => id)
+          .filter((id) => {
+            const state = cur.channels[id];
+            return state?.complete && state.repliesOnOwnDay && !state.files;
+          });
+        cur.pending.files = { read: 0, ...(walk.length ? { walk } : {}) };
+      }
       const analytics: TableWrite[] = [
         ...(markers.length ? [{ tableName: "slack_read_positions", records: markers }] : []),
         { tableName: "slack_usergroups", deletedKeys: [{ source_account_id: owner }] },
@@ -503,18 +777,18 @@ export class SlackSource {
     }
     const p = cur.pending;
     const c = p.queue[0];
+    if (!c && p.files && this.media && this.filesLeft(p.files, deadline))
+      return this.filesStep(runtime, cur, now, deadline, signal);
     if (!c) {
       delete cur.pending;
       return { cursor: cur, hasMore: false, documents: [] };
     }
+    // A conversation's first import reads no file, so every message comes first.
+    const budget = cur.channels[c.id]?.complete
+      ? this.fileBudget(p.files, deadline)
+      : chatFileBudget(0);
     let previous = cur.channels[c.id];
-    const cutoffMs = o.dataCutoff ? Date.parse(o.dataCutoff) : NaN;
-    const cutoff = Number.isFinite(cutoffMs) ? midnight(cutoffMs) : 0;
-    // A first import is bounded once, from the cycle that first sees the conversation, in whole UTC days.
-    // It never becomes a retention deadline; the data cutoff applies at day granularity throughout.
-    const floor = previous?.complete
-      ? cutoff
-      : Math.max(cutoff, midnight(p.cut - o.historyDays * DAY));
+    const floor = this.floorOf(previous, p.cut);
     const through = previous?.through ? Date.parse(previous.through) : 0;
     if (!p.day && previous?.complete && !previous.repliesOnOwnDay) {
       // A conversation an earlier build stored kept each reply in its root's
@@ -524,11 +798,7 @@ export class SlackSource {
       const queue = previous.relayout ?? (await this.legacyDays(c.id, floor));
       if (queue.length) {
         const day = queue[0];
-        const stored = (
-          await this.rows(
-            `SELECT raw FROM slack_messages WHERE ${ownerWhere} AND conversation_id=${sql(c.id)} AND day=${sql(day)} ORDER BY ts`,
-          )
-        ).map(storedMessage);
+        const stored = await this.storedDay(c.id, day);
         const { documents, dropped, analytics, changed } = await this.renderDay(
           client,
           identity,
@@ -537,6 +807,7 @@ export class SlackSource {
           stored,
           floor,
           now,
+          chatFileBudget(0),
           signal,
         );
         cur.channels[c.id] = { ...previous, relayout: queue.slice(1) };
@@ -592,10 +863,7 @@ export class SlackSource {
     const dayStart = Math.max(p.day ? Date.parse(p.day) : start, floor);
     const day = utcDay(dayStart);
     const end = Math.min(dayStart + DAY, p.cut);
-    const scope = `${ownerWhere} AND conversation_id=${sql(c.id)} AND day=${sql(day)}`;
-    const stored = (
-      await this.rows(`SELECT raw FROM slack_messages WHERE ${scope} ORDER BY ts`)
-    ).map(storedMessage);
+    const stored = await this.storedDay(c.id, day);
     // Stored rows stand in for a day only when an earlier cycle fetched that whole day.
     const threadOnly =
       previous?.complete &&
@@ -660,11 +928,15 @@ export class SlackSource {
       messages,
       floor,
       now,
+      budget,
       signal,
     );
+    this.countRead(p.files, budget);
     const newest = roots.reduce((max, m) => (m.ts > max ? m.ts : max), previous?.newest ?? "");
     cur.channels[c.id] = {
       ...previous,
+      // Every day from the first one on is rendered with its files known.
+      ...(!previous && this.media ? { files: true } : {}),
       ...(newest ? { newest } : {}),
       through: new Date(Math.max(through, end)).toISOString(),
     };
@@ -702,7 +974,7 @@ function finish(cur: SlackCursor, p: Pending): void {
   delete p.day;
   if (p.queue.length) return;
   if (p.deep) cur.lastDeepAt = p.cut;
-  delete cur.pending;
+  if (!p.files) delete cur.pending;
 }
 function skipHead(
   prior: SlackCursor,
@@ -713,7 +985,7 @@ function skipHead(
   const pending = cursor.pending!;
   const skipped = pending.queue.shift();
   delete pending.day;
-  if (!pending.queue.length) delete cursor.pending;
+  if (!pending.queue.length && !pending.files) delete cursor.pending;
   log.warn(`Conversation ${skipped?.id ?? "unknown"} skipped this cycle; preserving its history`);
   return {
     cursor,

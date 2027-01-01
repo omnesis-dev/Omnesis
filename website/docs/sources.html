@@ -455,8 +455,9 @@
                 </td>
                 <td>
                   Channels, private channels, DMs and group DMs you belong to, one conversation per
-                  UTC day with threads, edits and deletions. People and read positions are indexed.
-                  See <a href="#slack">Slack</a>.
+                  UTC day with threads, edits and deletions, the text of the pictures and files
+                  shared and the words of recorded clips. People and read positions are indexed. See
+                  <a href="#slack">Slack</a>.
                 </td>
               </tr>
               <tr>
@@ -529,9 +530,9 @@
           Add read-only <strong>user</strong> scopes: <code>channels:read</code>,
           <code>channels:history</code>, <code>groups:read</code>, <code>groups:history</code>,
           <code>im:read</code>, <code>im:history</code>, <code>mpim:read</code>,
-          <code>mpim:history</code>, <code>users:read</code>, <code>users:read.email</code>, and
-          <code>usergroups:read</code>. Install it in your workspace, run
-          <code>omnesis sources add slack</code>, and enter its User OAuth Token. Workspace
+          <code>mpim:history</code>, <code>users:read</code>, <code>users:read.email</code>,
+          <code>usergroups:read</code>, and <code>files:read</code>. Install it in your workspace,
+          run <code>omnesis sources add slack</code>, and enter its User OAuth Token. Workspace
           installation policies still apply. No write scopes are needed. Official tokens use Omnesis
           standard wrapped credential storage on the collector; they never enter source config,
           cursors, indexed content or logs.
@@ -545,9 +546,22 @@
           with changes then reconciles seven days of history and its recently active threads. Once a
           day every conversation reconciles 30 days, which is also when edits to thread replies in
           an otherwise unchanged conversation appear. Older edits and deletions are outside that
-          horizon. File names and links are indexed, not file contents. Archived conversations are
-          skipped. Rate limits may delay a cycle; internal customer-built apps retain Tier 3 limits,
-          while commercially distributed non-Marketplace apps can have much lower history limits.
+          horizon. Archived conversations are skipped. Rate limits may delay a cycle; internal
+          customer-built apps retain Tier 3 limits, while commercially distributed non-Marketplace
+          apps can have much lower history limits.
+        </p>
+        <p>
+          <strong>Clips, pictures and files.</strong> An audio clip, or any other recording, becomes
+          words in its conversation's day through your transcription model. The text of a document,
+          and the text in a picture, becomes an attachment document linked to the day it was shared
+          on. Messages come first and files follow, newest first, up to 200 files a sync, so a long
+          history fills in over several syncs. The app needs the <code>files:read</code> user scope:
+          without it messages sync as usual and the source says what to add. After adding a scope,
+          reinstall the app to your workspace. A file that does not download is tried again at
+          growing intervals for about a week, then left until a resync. Files are fetched from
+          Slack's own file host only; one linked from another service, such as Google Drive, keeps
+          its name and link. <code>extractAttachments: false</code> on the source leaves documents
+          and pictures unread; recordings are still transcribed.
         </p>
         <p>
           Unread messages are stored messages newer than the conversation read marker, excluding
@@ -2834,9 +2848,10 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
 
         <h3 id="attachment-previews">Previews of attachments</h3>
         <p>
-          Gmail, Google Drive, Outlook, OneDrive, IMAP, Maildir, Telegram, WhatsApp, Discord, Beeper
-          and Local Files can save a small preview of each photo, video and PDF they hold: the photo
-          itself, the first frame of a video, the first page of a PDF. It is off until you turn on
+          Gmail, Google Drive, Outlook, OneDrive, IMAP, Maildir, Telegram, WhatsApp, Discord, Slack,
+          Beeper and Local Files can save a small preview of each photo, video and PDF they hold:
+          the photo itself, the first frame of a video, the first page of a PDF. It is off until you
+          turn on
           <em>Save attachment previews</em> in the source's settings (<code
             >sources.&lt;id&gt;.attachmentPreviews</code
           >

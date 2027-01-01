@@ -3,7 +3,7 @@
 
 /** Fictional Slack server behind the HTTP transport seam, including real URL/body parsing. */
 import type { SourceAnalyticsAccess, TableWrite } from "@omnesis/source-sdk";
-import type { Conversation, Credential, Message, SlackUser } from "./types.js";
+import type { Conversation, Credential, Message, SlackFile, SlackUser } from "./types.js";
 export const IDENTITY = {
   team_id: "TEXAMPLE",
   user_id: "USELF00",
@@ -42,8 +42,48 @@ export class FakeSlack {
   outage = false;
   malformed = false;
   markers: Record<string, unknown>[] = [];
+  /** Every file ever shared, by id, and what the file host serves for it. */
+  files = new Map<string, { file: SlackFile; data: Uint8Array }>();
+  /** Downloads asked of the file host. */
+  downloads: Array<{ url: string; headers: Record<string, string> }> = [];
+  /** Answers of the file host instead of the file, consumed first-in first-out. */
+  downloadAnswers: Response[] = [];
+  /** The token has no leave to read files. */
+  filesDenied = false;
+  /** How many of the next file lookups end in a server error. */
+  failLookups = 0;
+
+  /** A file to put on a message, which the file host then serves `content` for. */
+  share(name: string, content: string, extra: Partial<SlackFile> = {}): SlackFile {
+    const id = `F${String(this.files.size + 1).padStart(7, "0")}`;
+    const data = new TextEncoder().encode(content);
+    const file: SlackFile = {
+      name,
+      permalink: `${IDENTITY.url}files/UOTHER0/${id}/${name}`,
+      id,
+      mimetype: "image/png",
+      size: data.byteLength,
+      url_private: `https://files.slack.com/files-pri/TEXAMPLE-${id}/${name}`,
+      ...extra,
+    };
+    this.files.set(id, { file, data });
+    return file;
+  }
+  private serveFile(url: string, init: RequestInit | undefined): Response {
+    this.downloads.push({
+      url,
+      headers: Object.fromEntries(new Headers(init?.headers).entries()),
+    });
+    const scripted = this.downloadAnswers.shift();
+    if (scripted) return scripted;
+    if (this.filesDenied)
+      return new Response("", { status: 302, headers: { Location: IDENTITY.url } });
+    const found = [...this.files.values()].find(({ file }) => file.url_private === url);
+    return found ? new Response(found.data.slice()) : new Response("", { status: 404 });
+  }
   fetch: typeof fetch = (input, init) => Promise.resolve(this.respond(String(input), init));
   private respond(url: string, init: RequestInit | undefined): Response {
+    if (url.startsWith("https://files.slack.com/")) return this.serveFile(url, init);
     const method = url.split("/").at(-1)!;
     const params = new URLSearchParams(String(init?.body));
     this.calls.push({ method, params, redirect: init?.redirect, url });
@@ -80,6 +120,13 @@ export class FakeSlack {
         ...this.conversations.find((c) => c.id === channel),
         last_read: "0000000000.000000",
       };
+    if (method === "files.info") {
+      if (this.failLookups-- > 0) return new Response("", { status: 503 });
+      if (this.filesDenied) return Response.json({ ok: false, error: "missing_scope" });
+      const found = this.files.get(params.get("file") ?? "");
+      if (!found) return Response.json({ ok: false, error: "file_not_found" });
+      data.file = found.file;
+    }
     if (method === "client.counts") data.channels = this.markers;
     if (method === "conversations.history" || method === "conversations.replies") {
       const oldest = Number(params.get("oldest")),
@@ -103,7 +150,7 @@ const instant = (value: unknown): number => Date.parse(String(value));
 /**
  * The row test a WHERE clause of the source's own dialect spells: equality
  * and bounds on quoted values, time bounds on `posted_at`, and "a thread's
- * root, or posted from an instant on".
+ * root, or posted from an instant on" and "the stored message contains".
  */
 function where(sql: string): (row: Row) => boolean {
   const tests: Array<(row: Row) => boolean> = [];
@@ -112,6 +159,8 @@ function where(sql: string): (row: Row) => boolean {
     const since = instant(rootOrSince[1]);
     tests.push((r) => r.ts === r.thread_ts || instant(r.posted_at) >= since);
   }
+  const holds = /contains\(CAST\(raw AS VARCHAR\), '([^']*)'\)/.exec(sql);
+  if (holds) tests.push((r) => String(r.raw).includes(holds[1]));
   const rest = rootOrSince ? sql.replace(rootOrSince[0], "") : sql;
   for (const m of rest.matchAll(/(\w+)(>=|<|=)(TIMESTAMPTZ )?'((?:[^']|'')*)'/g)) {
     const [, key, op, timed] = m;
@@ -142,6 +191,9 @@ export class MemoryAnalytics implements SourceAnalyticsAccess {
     // SQL promises no order without ORDER BY; reversing insertion order makes a missing one visible.
     if (/ORDER BY ts$/.test(sql)) rows.sort((a, b) => Number(a.ts) - Number(b.ts));
     else rows.reverse();
+    if (sql.includes("floor(CAST(ts AS DOUBLE)/86400) AS written"))
+      for (const [i, r] of rows.entries())
+        rows[i] = { ...r, written: Math.floor(Number(r.ts) / 86_400) };
     return Promise.resolve({ columns: [], rows: structuredClone(rows.slice(0, limit)) });
   }
   commit(writes: TableWrite | readonly TableWrite[] | undefined): void {
