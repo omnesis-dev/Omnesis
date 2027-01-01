@@ -83,6 +83,9 @@ export const PLAID_NO_INVESTMENTS_CODES: ReadonlySet<string> = new Set([
   "PRODUCTS_NOT_SUPPORTED",
 ]);
 
+/** The user did not grant the permissions the requested product needs. */
+export const PLAID_ACCESS_NOT_GRANTED = "ACCESS_NOT_GRANTED";
+
 /**
  * The page a `/transactions/sync` pagination run was on has been invalidated by
  * data changing underneath it. Plaid's remedy is to restart the run from the
@@ -104,11 +107,6 @@ const TRANSIENT_ERROR_CODES: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Conditions only the user can clear, by signing in again through Link update
- * mode. The collector parks the source in needs-auth and prompts, instead of
- * retrying every interval forever.
- */
-/**
  * The app credential itself is wrong — every connected bank fails at once, and
  * no amount of reconnecting one of them helps, because the operator has to fix
  * the credential.
@@ -117,13 +115,19 @@ const APP_CREDENTIAL_ERROR_CODES: ReadonlySet<string> = new Set([
   "INVALID_API_KEYS",
   "INVALID_CLIENT_ID",
   "INVALID_SECRET",
+  "UNAUTHORIZED_ENVIRONMENT",
 ]);
 
+/**
+ * Conditions only the user can clear, by signing in again through Link update
+ * mode. The collector parks the source in needs-auth and prompts, instead of
+ * retrying every interval forever.
+ */
 const AUTH_ERROR_CODES: ReadonlySet<string> = new Set([
   ...PLAID_ITEM_GONE_CODES,
   ...APP_CREDENTIAL_ERROR_CODES,
   "ITEM_LOGIN_REQUIRED",
-  "ACCESS_NOT_GRANTED",
+  PLAID_ACCESS_NOT_GRANTED,
   "USER_PERMISSION_REVOKED",
   "USER_ACCOUNT_REVOKED",
   "INVALID_CREDENTIALS",
@@ -137,6 +141,26 @@ const AUTH_ERROR_CODES: ReadonlySet<string> = new Set([
   "USER_INPUT_TIMEOUT",
   "INSUFFICIENT_CREDENTIALS",
   "NO_ACCOUNTS",
+]);
+
+/**
+ * Conditions no retry clears, each with what the operator can do about it.
+ */
+const PERMANENT_ERROR_ADVICE: ReadonlyMap<string, string> = new Map([
+  [
+    "TRANSACTIONS_SYNC_ITEM_LIMIT_EXCEEDED",
+    "This bank connection holds more transactions than Plaid can sync. Remove the source and " +
+      "connect the bank again with fewer accounts, or ask Plaid support about the limit.",
+  ],
+  [
+    "INSTITUTION_NO_LONGER_SUPPORTED",
+    "Plaid no longer supports this connection to the bank. Remove the source and connect the bank " +
+      "again, in case Plaid now reaches it another way.",
+  ],
+  [
+    "ITEM_NOT_SUPPORTED",
+    "The bank does not let Plaid read these accounts, so they cannot be synced.",
+  ],
 ]);
 
 /** Back-off when Plaid signals a rate limit without a `Retry-After` header. */
@@ -451,6 +475,8 @@ export class PlaidClient implements PlaidTransport {
         { errorCode: code },
       );
     }
+    const advice = code && PERMANENT_ERROR_ADVICE.get(code);
+    if (advice) return new PlaidApiError("unknown", `${advice}${suffix}`, { errorCode: code });
     return new PlaidApiError(
       "unknown",
       `Plaid request to ${path} failed (HTTP ${res.status})${suffix}.`,
@@ -468,7 +494,7 @@ export class PlaidClient implements PlaidTransport {
     }
     const parsed = plaidErrorResponseSchema.safeParse(json);
     const code = parsed.success ? parsed.data.error_code : undefined;
-    return code !== undefined && PLAID_ERROR_CODE_RE.test(code) ? code : undefined;
+    return code && PLAID_ERROR_CODE_RE.test(code) ? code : undefined;
   }
 }
 

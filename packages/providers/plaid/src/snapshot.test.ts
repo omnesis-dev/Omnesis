@@ -514,6 +514,33 @@ describe("PlaidSyncSource — a snapshot leg that fails", () => {
     expect(retry.cursor.phase).toBe("snapshot-balances");
   });
 
+  test("a failed balances read keeps the transactions cursor", async () => {
+    // Without it the next run replays the whole history and never learns what
+    // was removed in between.
+    const transport = balancesFailing(new PlaidApiError("transient", "down"));
+    const source = makeSync(transport, NOW);
+    const t = await source.syncStructured(null);
+    const b = await source.syncStructured(t.cursor);
+    expect(b.cursor.transactionsCursor).toBe("cursor-end");
+    await source.syncStructured(b.cursor);
+    expect(transport.txnCalls.at(-1)?.cursor).toBe("cursor-end");
+  });
+
+  test("declining to share investments does not stop the transactions", async () => {
+    const transport = new PhaseTransport(
+      { accounts: [balanceAccount()] },
+      { holdings: [], securities: [] },
+      null,
+      new PlaidApiError("auth", "not granted", { errorCode: "ACCESS_NOT_GRANTED" }),
+    );
+    const source = makeSync(transport, NOW);
+    const t = await source.syncStructured(null);
+    const b = await source.syncStructured(t.cursor);
+    const h = await source.syncStructured(b.cursor);
+    expect(h.cursor.phase).toBe("incremental");
+    expect(h.frontier).toEqual({ gaps: ["Investment holdings"] });
+  });
+
   test("a revoked consent is never swallowed — the source must park in needs-auth", async () => {
     const transport = balancesFailing(
       new PlaidApiError("auth", "Plaid rejected the request (ITEM_LOGIN_REQUIRED).", {

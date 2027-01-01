@@ -2427,8 +2427,8 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
                 <td>
                   Accounts, balances, and transactions from European banks as analytics tables, plus
                   transaction documents; one instance per connected bank. When the bank fails to
-                  return an account's balance, its transactions still sync and the source shows a
-                  notice until a later sync fetches the balance.
+                  return an account's balance or transactions, everything else still syncs and the
+                  source shows a notice until a later sync reads that account.
                 </td>
               </tr>
               <tr>
@@ -2440,7 +2440,8 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
                   Bank accounts, balances, and transactions as analytics tables, plus transaction
                   documents. Several keys can be connected, as long as they cover different bank
                   accounts — the same account reached twice would have the two connections overwrite
-                  each other.
+                  each other. When one account cannot be read, the others still sync and the source
+                  shows a notice naming it.
                 </td>
               </tr>
               <tr>

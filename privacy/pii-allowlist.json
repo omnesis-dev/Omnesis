@@ -8173,6 +8173,34 @@
       "reason": "reviewed invented test query"
     },
     {
+      "value": "Lunch Flow",
+      "paths": ["packages/collector/src/e2e/bank-bridges.e2e.test.ts"],
+      "reason": "Public name of the bank bridge the suite covers."
+    },
+    {
+      "value": "Northstar Bank",
+      "paths": [
+        "packages/collector/src/e2e/bank-bridges-fixture.ts",
+        "packages/collector/src/e2e/bank-bridges.e2e.test.ts"
+      ],
+      "reason": "Invented bank or merchant in the bank bridge E2E fixtures."
+    },
+    {
+      "value": "Northstar Hardware",
+      "paths": ["packages/collector/src/e2e/bank-bridges.e2e.test.ts"],
+      "reason": "Invented bank or merchant in the bank bridge E2E fixtures."
+    },
+    {
+      "value": "Riverside Grocers",
+      "paths": ["packages/collector/src/e2e/bank-bridges.e2e.test.ts"],
+      "reason": "Invented bank or merchant in the bank bridge E2E fixtures."
+    },
+    {
+      "value": "Stellar Sound",
+      "paths": ["packages/collector/src/e2e/bank-bridges.e2e.test.ts"],
+      "reason": "Invented bank or merchant in the bank bridge E2E fixtures."
+    },
+    {
       "value": "Fictional Northstar",
       "paths": ["packages/gateway/src/subscriptions/store.test.ts"],
       "reason": "reviewed invented fixture"

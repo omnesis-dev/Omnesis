@@ -122,6 +122,7 @@ export const bundles = {
     kind: "e2e",
     tests: [
       "apple-*.e2e.test.ts",
+      "bank-bridges.e2e.test.ts",
       "coinbase.e2e.test.ts",
       "finance.e2e.test.ts",
       "github-source.e2e.test.ts",

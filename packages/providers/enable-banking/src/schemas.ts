@@ -177,6 +177,11 @@ export const storedSessionSchema = z.object({
   valid_until: z.string(),
   aspsp: z.object({ name: z.string(), country: z.string() }),
   accounts: z.array(storedSessionAccountSchema),
+  /**
+   * Accounts of earlier consents that this one leaves out. Never synced: they
+   * keep their keys reserved for when a later consent lists them again.
+   */
+  absent_accounts: z.array(storedSessionAccountSchema).optional(),
 });
 
 // ── Analytics table schemas ─────────────────────────────────────────
@@ -274,7 +279,7 @@ export const bankBalancesSchema: AnalyticsTableSchema = {
       name: "balance_type",
       type: "VARCHAR",
       description:
-        "Balance type reported by the bank (CLBD closing booked, ITAV interim available, …)",
+        "Balance type reported by the bank (CLBD closing booked, ITAV interim available, …). An account that reports one type in several currencies stores the others as <type>:<currency>, such as CLBD:USD",
     },
     { name: "amount", type: "DECIMAL(18,4)", description: "Balance amount (exact decimal)" },
     { name: "currency", type: "VARCHAR", description: "Balance currency", nullable: true },
@@ -356,7 +361,7 @@ export const bankTransactionsSchema: AnalyticsTableSchema = {
       name: "transaction_key",
       type: "VARCHAR",
       description:
-        "Stable per-account transaction key (entry_reference, else transaction_id, else a content " +
+        "Stable per-account transaction key (entry_reference, else a content " +
         "hash over date/amount/currency/description/counterparty). Content-hash keys carry an " +
         "inherent caveat: a bank-side amendment to such a row changes its hash, so the amended " +
         "version inserts as a new row alongside the stale original.",

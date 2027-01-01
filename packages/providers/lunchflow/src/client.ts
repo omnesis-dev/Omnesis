@@ -39,6 +39,29 @@ export class LunchflowAccountGoneError extends Error {
   }
 }
 
+/**
+ * One account could not be read, for a reason that says nothing about the
+ * others: its bank has to be reconnected, its bank is down, or it has no
+ * balance yet. Lunch Flow names the reason in the body's `code`.
+ */
+export class LunchflowAccountUnavailableError extends SyncError {
+  constructor(
+    kind: SyncError["kind"],
+    message: string,
+    readonly errorCode: string | undefined,
+    retryAfterMs?: number,
+  ) {
+    super(kind, message, { retryAfterMs });
+    this.name = "LunchflowAccountUnavailableError";
+  }
+}
+
+/** The bank behind this account has to be reconnected in Lunch Flow. */
+export const LUNCHFLOW_RECONNECTION_REQUIRED = "reconnection_required";
+
+/** The bank has not produced a balance for this account yet. */
+export const LUNCHFLOW_BALANCE_UNAVAILABLE = "balance_unavailable";
+
 export interface LunchflowClientOptions {
   /**
    * The connection's key, or — for a connection whose key the broker holds —
@@ -90,7 +113,9 @@ export interface LunchflowTransport {
  * failures and 5xx responses get a short bounded retry before escaping to the
  * collector, unless a 5xx asks for a longer delay; auth and rate-limit errors
  * escape immediately. A per-account 404 surfaces as
- * `LunchflowAccountGoneError` so the caller can skip that account.
+ * `LunchflowAccountGoneError`, and any other failure of a per-account request
+ * as a `LunchflowAccountUnavailableError`, so the caller can skip that account.
+ * Key failures, rate limits and network failures reach every account.
  * Network/server error messages carry status + a safe summary only — never
  * API keys, bodies, account ids, or raw fetch causes.
  */
@@ -164,13 +189,15 @@ export class LunchflowClient implements LunchflowTransport {
         }
 
         if (response.status >= 500) {
-          await response.body?.cancel().catch(() => undefined);
+          const code = await readErrorCode(response);
+          const message = `Lunch Flow server error for ${safePath} (HTTP ${response.status})${code ? ` (${code})` : ""}.`;
+          // Asking again within seconds cannot produce a balance the bank has
+          // not given Lunch Flow.
+          if (code === LUNCHFLOW_BALANCE_UNAVAILABLE && opts.accountId !== undefined) {
+            throw new LunchflowAccountUnavailableError("transient", message, code);
+          }
           const retryAfterMs = parseRetryAfterMs(response.headers.get("retry-after"));
-          throw new SyncError(
-            "transient",
-            `Lunch Flow server error for ${safePath} (HTTP ${response.status}).`,
-            { retryAfterMs },
-          );
+          throw new LunchflowServerError(message, code, retryAfterMs);
         }
         return response;
       },
@@ -181,6 +208,7 @@ export class LunchflowClient implements LunchflowTransport {
         sleep: this.sleep,
         shouldRetry: (err) => {
           if (!(err instanceof SyncError)) return false;
+          if (err instanceof LunchflowAccountUnavailableError) return false;
           if (err.kind === "network") return true;
           return (
             err.kind === "transient" &&
@@ -196,7 +224,17 @@ export class LunchflowClient implements LunchflowTransport {
           );
         },
       },
-    );
+    ).catch((err: unknown) => {
+      if (opts.accountId !== undefined && err instanceof LunchflowServerError) {
+        throw new LunchflowAccountUnavailableError(
+          "transient",
+          err.message,
+          err.errorCode,
+          err.retryAfterMs,
+        );
+      }
+      throw err;
+    });
 
     if (!res.ok) {
       if (res.status === 404 && opts.accountId !== undefined) {
@@ -227,27 +265,68 @@ export class LunchflowClient implements LunchflowTransport {
           { retryAfterMs: retryAfterMs(res), quota: { kind: "account" } },
         );
       }
-      throw new SyncError(
-        "unknown",
-        `Lunch Flow request to ${safePath} failed (HTTP ${res.status}).`,
-      );
+      const code = await readErrorCode(res);
+      const message = `Lunch Flow request to ${safePath} failed (HTTP ${res.status})${code ? ` (${code})` : ""}.`;
+      if (opts.accountId !== undefined) {
+        throw new LunchflowAccountUnavailableError(
+          code === LUNCHFLOW_RECONNECTION_REQUIRED ? "auth" : "unknown",
+          message,
+          code,
+        );
+      }
+      throw new SyncError("unknown", message);
     }
+
+    // What one account's response looks like says nothing about the others'.
+    const unreadable = (message: string) =>
+      opts.accountId !== undefined
+        ? new LunchflowAccountUnavailableError("unknown", message, undefined)
+        : new SyncError("unknown", message);
 
     let json: unknown;
     try {
       json = await res.json();
     } catch {
-      throw new SyncError("unknown", `Lunch Flow returned a non-JSON response for ${safePath}.`);
+      throw unreadable(`Lunch Flow returned a non-JSON response for ${safePath}.`);
     }
 
     const parsed = schema.safeParse(json);
     if (!parsed.success) {
-      throw new SyncError(
-        "unknown",
+      throw unreadable(
         `Lunch Flow response for ${safePath} failed validation: ${formatZodIssues(parsed.error)}`,
       );
     }
     return parsed.data;
+  }
+}
+
+/** A 5xx answer, retried briefly before it reaches the caller. */
+class LunchflowServerError extends SyncError {
+  constructor(
+    message: string,
+    readonly errorCode: string | undefined,
+    retryAfterMs: number | undefined,
+  ) {
+    super("transient", message, { retryAfterMs });
+    this.name = "LunchflowServerError";
+  }
+}
+
+/**
+ * The machine-readable `code` of an error body. Only its documented shape is
+ * accepted, and the free-form `message` is never read: it can name an account.
+ */
+async function readErrorCode(res: Response): Promise<string | undefined> {
+  if (!res.headers.get("content-type")?.includes("json")) {
+    await res.body?.cancel().catch(() => undefined);
+    return undefined;
+  }
+  try {
+    const body = (await res.json()) as { code?: unknown } | null;
+    const code = body?.code;
+    return typeof code === "string" && /^[a-z][a-z0-9_]{0,63}$/.test(code) ? code : undefined;
+  } catch {
+    return undefined;
   }
 }
 

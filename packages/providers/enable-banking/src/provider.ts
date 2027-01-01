@@ -34,10 +34,12 @@ import type {
   AuthSession,
   FieldsChallenge,
 } from "@omnesis/source-sdk";
+import type { TransactionsStrategy } from "./client.js";
 import type {
   EbAspsp,
   EbSessionAccount,
   EbSessionResponse,
+  EbTransactionsPage,
   StoredSession,
   StoredSessionAccount,
 } from "./types.js";
@@ -244,25 +246,93 @@ function stableAccountKey(account: EbSessionAccount): string | null {
   return null;
 }
 
-function toStoredAccounts(accounts: EbSessionAccount[]): StoredSessionAccount[] {
-  const stored: StoredSessionAccount[] = [];
+/**
+ * The accounts a consent reaches, and how many it names but cannot read:
+ * Enable Banking leaves the uid out for an account whose balances and
+ * transactions it cannot fetch, such as a blocked or closed one.
+ *
+ * An `identification_hash` is derived from the account number, which the
+ * currency balances of one IBAN can share. Accounts that share one get the
+ * currency added, so neither overwrites the other's rows, history cache or
+ * watermark. `renewed` is the consent being renewed: an account keeps the key
+ * its rows are stored under, even one it shares, because a new key would store
+ * its history a second time. `absent` lists the accounts that had a key and are
+ * not in this consent.
+ */
+export function toStoredAccounts(
+  accounts: EbSessionAccount[],
+  renewed: Pick<StoredSession, "accounts" | "absent_accounts"> | null = null,
+): { stored: StoredSessionAccount[]; absent: StoredSessionAccount[]; unreadable: number } {
+  const listed: { hash: string; account: StoredSessionAccount }[] = [];
+  let unreadable = 0;
   for (const account of accounts) {
-    const accountKey = stableAccountKey(account);
-    if (!accountKey || !account.uid) {
+    const hash = stableAccountKey(account);
+    if (!hash || !account.uid) {
       log.warn("Skipping session account with no usable identity (missing uid and hashes)");
+      unreadable++;
       continue;
     }
-    stored.push({
-      account_key: accountKey,
+    const stored: StoredSessionAccount = {
+      account_key: hash,
       uid: account.uid,
       iban: account.account_id?.iban ?? null,
       currency: account.currency ?? null,
       name: account.name ?? null,
       cash_account_type: account.cash_account_type ?? null,
       product: account.product ?? null,
-    });
+    };
+    if (listed.some((other) => other.hash === hash && isSameAccount(other.account, stored))) {
+      log.warn("Skipping session account the consent lists twice");
+      continue;
+    }
+    listed.push({ hash, account: stored });
   }
-  return stored;
+
+  // Keys already in use first, each given out once.
+  const unclaimed = [...(renewed?.accounts ?? []), ...(renewed?.absent_accounts ?? [])];
+  const keys = new Map<StoredSessionAccount, string>();
+  const claim = (matches: (a: StoredSessionAccount, b: StoredSessionAccount) => boolean): void => {
+    for (const { hash, account } of listed) {
+      if (keys.has(account)) continue;
+      const index = unclaimed.findIndex(
+        (prior) =>
+          (prior.account_key === hash || prior.account_key.startsWith(`${hash}:`)) &&
+          matches(prior, account),
+      );
+      if (index >= 0) keys.set(account, unclaimed.splice(index, 1)[0].account_key);
+    }
+  };
+  claim(isSameAccount);
+  claim((a, b) => a.currency === b.currency);
+  // A bank may name the currency in one consent and not in the next.
+  claim((a, b) => a.currency === null || b.currency === null);
+
+  // A key whose account this consent leaves out still has that account's rows.
+  const taken = new Set([...keys.values(), ...unclaimed.map((prior) => prior.account_key)]);
+  for (const { hash, account } of listed) {
+    if (keys.has(account)) continue;
+    const suffixed = `${hash}:${account.currency ?? "other"}`;
+    let key = taken.has(hash) ? suffixed : hash;
+    for (let n = 2; taken.has(key); n++) key = `${suffixed}:${n}`;
+    taken.add(key);
+    keys.set(account, key);
+  }
+  return {
+    stored: listed.map(({ account }) => ({ ...account, account_key: keys.get(account)! })),
+    absent: unclaimed,
+    unreadable,
+  };
+}
+
+/** Whether two entries with one hash describe a single account. */
+function isSameAccount(a: StoredSessionAccount, b: StoredSessionAccount): boolean {
+  return (
+    a.uid === b.uid ||
+    (a.currency === b.currency &&
+      a.name === b.name &&
+      a.product === b.product &&
+      a.cash_account_type === b.cash_account_type)
+  );
 }
 
 // ── Connecting a bank ───────────────────────────────────────────────
@@ -349,12 +419,17 @@ export async function authenticateWith(
   }
 
   const accountId = bankAccountSlug(aspsp.name, country);
-  const storedAccounts = toStoredAccounts(consent.accounts);
+  const {
+    stored: storedAccounts,
+    absent,
+    unreadable,
+  } = toStoredAccounts(consent.accounts, loadSession(accountId, configDir));
   const stored: StoredSession = {
     session_id: consent.session_id,
     valid_until: consent.access?.valid_until ?? addDays(now(), CONSENT_VALIDITY_DAYS).toISOString(),
     aspsp: { name: aspsp.name, country },
     accounts: storedAccounts,
+    ...(absent.length > 0 ? { absent_accounts: absent } : {}),
   };
 
   // Persisted FIRST: the strong authentication is already spent, so a failure
@@ -390,6 +465,10 @@ export async function authenticateWith(
   log.info(
     `Authenticated with ${aspsp.name} (${country}) via Enable Banking — ${storedAccounts.length} account(s), session valid until ${stored.valid_until}`,
   );
+  const notices = [
+    ...(failures.length > 0 ? [historyNotice(failures)] : []),
+    ...(unreadable > 0 ? [unreadableAccountsNotice(unreadable)] : []),
+  ];
   return {
     accounts: [
       {
@@ -400,7 +479,7 @@ export async function authenticateWith(
         state: { status: "connected", expiresAt: stored.valid_until },
       },
     ],
-    ...(failures.length > 0 ? { notices: [historyNotice(failures)] } : {}),
+    ...(notices.length > 0 ? { notices } : {}),
   };
 }
 
@@ -602,6 +681,16 @@ function historyNotice(failures: PrefetchFailure[]): AuthNotice {
   };
 }
 
+/** Says that the bank named accounts it does not let anyone read. */
+function unreadableAccountsNotice(count: number): AuthNotice {
+  return {
+    title: count === 1 ? "One account cannot be read" : `${count} accounts cannot be read`,
+    detail:
+      "The bank listed it without a way to fetch its balances or transactions, which usually " +
+      "means it is blocked or closed. Your other accounts are connected.",
+  };
+}
+
 /**
  * What an Enable Banking refusal means for the operator.
  *
@@ -732,7 +821,10 @@ export async function authFlow(
 
   const session = await runConsent(client, match, creds.redirectUrl, callbacks, receiveCode, now);
   const accountId = bankAccountSlug(match.name, country);
-  const storedAccounts = toStoredAccounts(session.accounts);
+  const { stored: storedAccounts, absent } = toStoredAccounts(
+    session.accounts,
+    loadSession(accountId, deps.configDir),
+  );
 
   // Persist the session FIRST: the SCA is already spent, so a crash during
   // the prefetch below must not lose the consent — with session.json on
@@ -743,6 +835,7 @@ export async function authFlow(
     valid_until: session.access?.valid_until ?? addDays(now(), CONSENT_VALIDITY_DAYS).toISOString(),
     aspsp: { name: match.name, country },
     accounts: storedAccounts,
+    ...(absent.length > 0 ? { absent_accounts: absent } : {}),
   };
   saveSession(accountId, stored, deps.configDir);
 
@@ -825,12 +918,26 @@ async function prefetchFullHistory(
       await clearBootstrapCache(dir);
       let continuationKey: string | undefined;
       let pages = 0;
+      // Without dates, the default strategy lets the bank pick the period;
+      // `longest` asks for all of it.
+      let strategy: TransactionsStrategy = "longest";
       do {
         fetching = true;
-        const page = await client.getTransactions(account.uid, {
-          transactionStatus: "BOOK",
-          continuationKey,
-        });
+        let page: EbTransactionsPage;
+        try {
+          page = await client.getTransactions(account.uid, {
+            strategy,
+            transactionStatus: "BOOK",
+            continuationKey,
+          });
+        } catch (err) {
+          // This window opens once per consent, so a bank that cannot answer
+          // the longer request is asked the simpler one before giving up.
+          if (pages > 0 || !(err instanceof SyncError)) throw err;
+          if (err.kind !== "unknown" && err.kind !== "transient") throw err;
+          strategy = "default";
+          page = await client.getTransactions(account.uid, { strategy, transactionStatus: "BOOK" });
+        }
         fetching = false;
         writeBootstrapPage(dir, pages, page, configDir);
         pages++;

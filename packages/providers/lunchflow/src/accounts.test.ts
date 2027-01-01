@@ -2,10 +2,10 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { describe, expect, test } from "vitest";
-import { ProviderId, SourceId } from "@omnesis/types";
+import { ProviderId, SourceId, SyncError } from "@omnesis/types";
 import { rowsFor, tablesWritten } from "@omnesis/source-sdk/testing";
 import { LunchflowAccountsSource } from "./accounts.js";
-import { LunchflowAccountGoneError } from "./client.js";
+import { LunchflowAccountGoneError, LunchflowAccountUnavailableError } from "./client.js";
 import { validateLunchflowCursor } from "./types.js";
 import type { StructuredSyncResult } from "@omnesis/source-sdk";
 import type { GetTransactionsParams, LunchflowTransport } from "./client.js";
@@ -48,6 +48,8 @@ class FakeClient implements LunchflowTransport {
   transactionsByAccount = new Map<string, LunchflowTransaction[]>();
   balancesByAccount = new Map<string, LunchflowBalance>();
   goneAccounts = new Set<string>();
+  transactionErrors = new Map<string, Error>();
+  balanceErrors = new Map<string, Error>();
   transactionsCalls: Array<{ accountId: string; params?: GetTransactionsParams }> = [];
   balanceCalls: string[] = [];
 
@@ -60,11 +62,15 @@ class FakeClient implements LunchflowTransport {
   ): Promise<LunchflowTransaction[]> {
     this.transactionsCalls.push({ accountId, params });
     if (this.goneAccounts.has(accountId)) throw new LunchflowAccountGoneError(accountId);
+    const error = this.transactionErrors.get(accountId);
+    if (error) throw error;
     return this.transactionsByAccount.get(accountId) ?? [];
   }
   async getBalance(accountId: string): Promise<LunchflowBalance> {
     this.balanceCalls.push(accountId);
     if (this.goneAccounts.has(accountId)) throw new LunchflowAccountGoneError(accountId);
+    const error = this.balanceErrors.get(accountId);
+    if (error) throw error;
     return this.balancesByAccount.get(accountId) ?? { amount: 0, currency: "GBP" };
   }
 }
@@ -302,4 +308,106 @@ describe("per-UTC-day balance gating", () => {
     // The [account_id, snapshot_date] PK accrues daily history rather than overwriting.
     expect(cursor?.lastBalancesDate).toBe("2026-06-19");
   });
+});
+
+describe("an account that cannot be read", () => {
+  const serverError = new LunchflowAccountUnavailableError(
+    "transient",
+    "server error",
+    "internal_error",
+  );
+
+  test("is reported while the others sync, and keeps its place", async () => {
+    const client = makeFullClient();
+    client.transactionErrors.set("481", serverError);
+    const { pages, cursor } = await runTick(makeSource(client), {
+      phase: "accounts",
+      lastDates: { "481": "2026-06-01" },
+      lastBalancesDate: "2026-06-18",
+    });
+    expect(pages.flatMap((p) => p.issues ?? [])).toEqual([
+      expect.objectContaining({
+        code: "lunchflow-transactions-unavailable",
+        kind: "transient",
+        subject: ACCT_481.name,
+      }),
+    ]);
+    expect(client.transactionsCalls.map((c) => c.accountId)).toEqual(["481", "902"]);
+    expect(cursor?.lastDates?.["481"]).toBe("2026-06-01");
+  });
+
+  test("that has to be reconnected says so once per sync", async () => {
+    const client = makeFullClient();
+    const reconnect = new LunchflowAccountUnavailableError("auth", "x", "reconnection_required");
+    client.transactionErrors.set("902", reconnect);
+    client.balanceErrors.set("902", reconnect);
+    const { pages } = await runTick(makeSource(client), null);
+    const issues = pages.flatMap((p) => p.issues ?? []);
+    expect(issues).toHaveLength(1);
+    expect(issues[0]).toMatchObject({ code: "lunchflow-account-unread", subject: ACCT_902.name });
+    expect(issues[0].message).toContain("has to be reconnected");
+  });
+
+  test("a balance the bank has not produced yet is nothing to report", async () => {
+    const client = makeFullClient();
+    client.balanceErrors.set(
+      "902",
+      new LunchflowAccountUnavailableError("transient", "x", "balance_unavailable"),
+    );
+    const { pages } = await runTick(makeSource(client), null);
+    expect(pages.flatMap((p) => p.issues ?? [])).toEqual([]);
+    expect(recordsFor(pages, "lunchflow_balances")).toHaveLength(1);
+  });
+
+  test("a balance that failed is asked for again at the next sync, and reported until it arrives", async () => {
+    const client = makeFullClient();
+    client.balanceErrors.set("481", serverError);
+    const first = await runTick(makeSource(client), null);
+    const again = await runTick(makeSource(client), first.cursor);
+    for (const { pages } of [first, again]) {
+      expect(pages.flatMap((p) => p.issues ?? [])).toEqual([
+        expect.objectContaining({ code: "lunchflow-balance-unavailable" }),
+      ]);
+    }
+    client.balanceErrors.clear();
+    const clean = await runTick(makeSource(client), again.cursor);
+    expect(recordsFor(clean.pages, "lunchflow_balances")).toHaveLength(2);
+    expect(clean.pages.flatMap((p) => p.issues ?? [])).toEqual([]);
+
+    // Done for the day, and an account only the owner can fix does not reopen it.
+    client.balanceCalls = [];
+    await runTick(makeSource(client), clean.cursor);
+    expect(client.balanceCalls).toEqual([]);
+    client.goneAccounts.add("902");
+    const gone = await runTick(makeSource(client), { phase: "accounts" });
+    expect(gone.cursor?.lastBalancesDate).toBeDefined();
+  });
+
+  test("fails the sync when it is the only account, or when every account is affected", async () => {
+    const only = makeFullClient();
+    only.accounts = [ACCT_481];
+    only.transactionErrors.set("481", serverError);
+    await expect(runTick(makeSource(only), null)).rejects.toBe(serverError);
+
+    const outage = makeFullClient();
+    outage.transactionErrors.set("481", serverError);
+    outage.transactionErrors.set("902", serverError);
+    const source = makeSource(outage);
+    const { cursor } = await source.syncStructured(null);
+    await expect(source.syncStructured(cursor)).rejects.toBe(serverError);
+    await expect(source.syncStructured(cursor)).rejects.toBe(serverError);
+    expect(outage.transactionsCalls.map((c) => c.accountId)).toEqual(["481", "902", "481", "902"]);
+
+    const limited = makeFullClient();
+    const rateLimit = new SyncError("rate-limit", "slow down");
+    limited.transactionErrors.set("481", rateLimit);
+    await expect(runTick(makeSource(limited), null)).rejects.toBe(rateLimit);
+  });
+});
+
+test("a transaction dated ahead never moves the window past today", async () => {
+  const client = makeFullClient();
+  client.transactionsByAccount.set("481", [tx("ahead", "2026-12-24", -5)]);
+  const { cursor } = await runTick(makeSource(client), null);
+  expect(cursor?.lastDates?.["481"]).toBe("2026-06-18");
 });

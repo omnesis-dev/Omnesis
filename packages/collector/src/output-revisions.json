@@ -71,7 +71,7 @@
     }
   },
   "enable-banking-accounts": {
-    "revision": 1,
+    "revision": 2,
     "filters": {}
   },
   "github": {

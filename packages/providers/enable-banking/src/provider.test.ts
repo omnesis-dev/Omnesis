@@ -28,6 +28,7 @@ import {
   discoverAccounts,
   loadCredentials,
   normalizePrivateKeyPem,
+  toStoredAccounts,
 } from "./provider.js";
 import {
   bootstrapAccountDir,
@@ -45,7 +46,7 @@ import type {
   FieldsChallenge,
 } from "@omnesis/source-sdk";
 import type { EnableBankingClient } from "./client.js";
-import type { EnableBankingContext, StoredSession } from "./types.js";
+import type { EbSessionAccount, EnableBankingContext, StoredSession } from "./types.js";
 
 const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const PEM = privateKey.export({ type: "pkcs8", format: "pem" }) as string;
@@ -1162,5 +1163,84 @@ describe("authenticate — what a refusal means", () => {
     expect(failure.code).toBe("denied");
     // Nothing was stored: the consent never existed.
     expect(discoverAccounts(configDir)).toEqual([]);
+  });
+});
+
+describe("toStoredAccounts", () => {
+  const account = (uid: string | null, currency: string, hash = "hash-shared") =>
+    ({ uid, identification_hash: hash, currency }) as unknown as EbSessionAccount;
+  const keys = (...args: Parameters<typeof toStoredAccounts>) =>
+    toStoredAccounts(...args).stored.map((a) => `${a.currency}=${a.account_key}`);
+
+  test("accounts that share a hash get keys of their own, and keep them on renewal", () => {
+    const first = toStoredAccounts([account("u1", "EUR"), account("u2", "USD")]).stored;
+    expect(first.map((a) => a.account_key)).toEqual(["hash-shared", "hash-shared:USD"]);
+    // Listed in the other order, with new uids.
+    expect(keys([account("n2", "USD"), account("n1", "EUR")], { accounts: first })).toEqual([
+      "USD=hash-shared:USD",
+      "EUR=hash-shared",
+    ]);
+    // And when the consent leaves one out.
+    expect(keys([account("n2", "USD")], { accounts: first })).toEqual(["USD=hash-shared:USD"]);
+  });
+
+  test("two accounts in one currency both keep syncing across a renewal", () => {
+    const pot = (uid: string, name: string) => ({ ...account(uid, "EUR"), name });
+    const first = toStoredAccounts([pot("u1", "Everyday"), pot("u2", "Holiday")]).stored;
+    expect(first.map((a) => a.account_key)).toEqual(["hash-shared", "hash-shared:EUR"]);
+    expect(keys([pot("n1", "Everyday"), pot("n2", "Holiday")], { accounts: first })).toEqual([
+      "EUR=hash-shared",
+      "EUR=hash-shared:EUR",
+    ]);
+    // Listed in the other order, each still continues its own history.
+    expect(keys([pot("n2", "Holiday"), pot("n1", "Everyday")], { accounts: first })).toEqual([
+      "EUR=hash-shared:EUR",
+      "EUR=hash-shared",
+    ]);
+  });
+
+  test("an account listed twice is stored once", () => {
+    expect(keys([account("u1", "EUR"), account("u1", "EUR")])).toEqual(["EUR=hash-shared"]);
+    expect(keys([account("u1", "EUR"), account("u2", "EUR")])).toEqual(["EUR=hash-shared"]);
+  });
+
+  test("accounts already stored under one key keep it, so no history is stored twice", () => {
+    const [eur] = toStoredAccounts([account("u1", "EUR")]).stored;
+    const shared = [eur, { ...eur, uid: "u2", currency: "USD" }];
+    expect(keys([account("n1", "EUR"), account("n2", "USD")], { accounts: shared })).toEqual([
+      "EUR=hash-shared",
+      "USD=hash-shared",
+    ]);
+  });
+
+  test("an account left out of one renewal gets its key back from the next", () => {
+    const [eur] = toStoredAccounts([account("u1", "EUR")]).stored;
+    const shared = [eur, { ...eur, uid: "u2", currency: "USD" }];
+    const without = toStoredAccounts([account("n1", "EUR")], { accounts: shared });
+    expect(without.absent.map((a) => a.currency)).toEqual(["USD"]);
+    const again = toStoredAccounts([account("m1", "EUR"), account("m2", "USD")], {
+      accounts: without.stored,
+      absent_accounts: without.absent,
+    });
+    expect(again.stored.map((a) => a.account_key)).toEqual(["hash-shared", "hash-shared"]);
+    expect(again.absent).toEqual([]);
+  });
+
+  test("an account never takes the key of one this consent leaves out", () => {
+    const previous = toStoredAccounts([account("u1", "EUR")]).stored;
+    expect(keys([account("n2", "USD")], { accounts: previous })).toEqual(["USD=hash-shared:USD"]);
+  });
+
+  test("an account whose hash is its own keeps the plain key", () => {
+    expect(keys([account("u1", "EUR", "a"), account("u2", "EUR", "b")])).toEqual([
+      "EUR=a",
+      "EUR=b",
+    ]);
+  });
+
+  test("counts the accounts a bank lists but does not let anyone read", () => {
+    const result = toStoredAccounts([account("u1", "EUR", "a"), account(null, "EUR", "b")]);
+    expect(result.stored).toHaveLength(1);
+    expect(result.unreadable).toBe(1);
   });
 });

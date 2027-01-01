@@ -222,3 +222,30 @@ describe("EnableBankingClient", () => {
     expect(JSON.parse(String(init.body))).toEqual({ code: "the-code" });
   });
 });
+
+describe("EnableBankingClient error codes", () => {
+  const failure = (code: string, status: number) =>
+    makeClient(
+      vi.fn(async () => jsonResponse({ error: code }, { status })) as unknown as typeof fetch,
+    )
+      .getTransactions("uid-1")
+      .then(
+        () => undefined,
+        (err: unknown) => err,
+      );
+
+  test.each([
+    ["EXPIRED_SESSION", 400, "auth"],
+    ["CLOSED_SESSION", 422, "auth"],
+    ["REVOKED_SESSION", 400, "auth"],
+    ["ASPSP_PSU_ACTION_REQUIRED", 400, "auth"],
+    ["ASPSP_RATE_LIMIT_EXCEEDED", 400, "rate-limit"],
+    ["ASPSP_RATE_LIMIT_EXCEEDED", 403, "rate-limit"],
+    ["ASPSP_TIMEOUT", 408, "transient"],
+    ["ASPSP_TIMEOUT", 400, "transient"],
+    ["ACCOUNT_DOES_NOT_EXIST", 404, "unknown"],
+    ["ASPSP_ACCOUNT_NOT_ACCESSIBLE", 403, "unknown"],
+  ])("%s with HTTP %i is %s", async (code, status, kind) => {
+    expect(await failure(code, status)).toMatchObject({ kind });
+  });
+});

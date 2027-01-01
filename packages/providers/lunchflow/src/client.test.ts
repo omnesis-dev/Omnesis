@@ -6,6 +6,7 @@ import { SyncError } from "@omnesis/types";
 import {
   LUNCHFLOW_RATE_LIMIT_RETRY_MS,
   LunchflowAccountGoneError,
+  LunchflowAccountUnavailableError,
   LunchflowClient,
 } from "./client.js";
 
@@ -269,5 +270,54 @@ describe("LunchflowClient error mapping", () => {
     await expect(clientReturning(200, "<<not json>>").listAccounts()).rejects.toMatchObject({
       kind: "unknown",
     });
+  });
+});
+
+describe("LunchflowClient per-account failures", () => {
+  const json = { "content-type": "application/json" };
+  const failing = (status: number, code: string, captured: Captured[] = []) =>
+    clientReturning(
+      status,
+      { error: true, code, message: "Everyday is broken" },
+      { headers: json, captured, sleep: async () => undefined },
+    );
+
+  test.each([
+    [400, "reconnection_required", "auth", 1],
+    [500, "internal_error", "transient", 3],
+    [503, "balance_unavailable", "transient", 1],
+    [400, "invalid_request", "unknown", 1],
+  ])("HTTP %i %s concerns that account only", async (status, code, kind, requests) => {
+    const captured: Captured[] = [];
+    const err: unknown = await failing(status, code, captured)
+      .getBalance("481")
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(LunchflowAccountUnavailableError);
+    expect(err).toMatchObject({ kind, errorCode: code });
+    // The body's free text can name an account, so it is never repeated.
+    expect((err as Error).message).not.toContain("Everyday");
+    expect(captured).toHaveLength(requests);
+  });
+
+  test("the same failure on the accounts list concerns the connection", async () => {
+    const err: unknown = await failing(500, "internal_error")
+      .listAccounts()
+      .catch((e: unknown) => e);
+    expect(err).not.toBeInstanceOf(LunchflowAccountUnavailableError);
+    expect(err).toMatchObject({ kind: "transient" });
+  });
+
+  test("an unreadable response for one account concerns that account only", async () => {
+    await expect(
+      clientReturning(200, { wrong: "shape" }).getTransactions("481"),
+    ).rejects.toBeInstanceOf(LunchflowAccountUnavailableError);
+  });
+
+  test("a transaction id served as a number is kept as text", async () => {
+    const [transaction] = await clientReturning(200, {
+      transactions: [{ id: 42, amount: -1, date: "2026-06-01" }],
+      total: 1,
+    }).getTransactions("481");
+    expect(transaction.id).toBe("42");
   });
 });

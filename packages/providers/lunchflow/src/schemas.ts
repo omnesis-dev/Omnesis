@@ -57,7 +57,10 @@ export const lunchflowAccountsResponseSchema = z
  */
 export const lunchflowTransactionSchema = z
   .object({
-    id: z.string().nullish(),
+    id: z
+      .union([z.string(), z.number()])
+      .nullish()
+      .transform((id) => (typeof id === "number" ? String(id) : id)),
     accountId: z.union([z.number(), z.string()]).nullish(),
     amount: z.union([z.number(), z.string()]).nullish(),
     currency: z.string().nullish(),

@@ -12,6 +12,7 @@ import {
   normalizeAmountString,
   processTransactionsPage,
   signedTransactionAmount,
+  transactionBookingDate,
   transactionToDocument,
   transactionToRecord,
 } from "./normalizer.js";
@@ -109,14 +110,16 @@ describe("maskIban", () => {
 });
 
 describe("computeTransactionKey", () => {
-  test("prefers entry_reference, then transaction_id", () => {
+  test("prefers entry_reference, and never uses transaction_id", () => {
     const counts: Record<string, number> = {};
     expect(computeTransactionKey(txn(), "k", "-23.40", counts)).toBe("ref-1");
-    expect(computeTransactionKey(txn({ entry_reference: null }), "k", "-23.40", counts)).toBe(
-      "tid-1",
-    );
-    // No fallback hashes were consumed.
+    // No fallback hash was consumed.
     expect(Object.keys(counts)).toHaveLength(0);
+
+    // Enable Banking may hand out another transaction_id on every retrieval.
+    const keyWith = (transaction_id: string) =>
+      computeTransactionKey(txn({ entry_reference: null, transaction_id }), "k", "-23.40", {});
+    expect(keyWith("tid-1")).toBe(keyWith("tid-2"));
   });
 
   test("hash fallback is deterministic and appends the occurrence index", () => {
@@ -489,5 +492,43 @@ describe("processTransactionsPage", () => {
     expect(key1.endsWith("-0")).toBe(true);
     expect(key2.endsWith("-1")).toBe(true);
     expect(key1.slice(0, 64)).toBe(key2.slice(0, 64));
+  });
+});
+
+describe("dates a card account reports", () => {
+  test("the transaction date stands in for a missing booking date, before the value date", () => {
+    const card = txn({
+      booking_date: null,
+      transaction_date: "2026-05-14",
+      value_date: "2026-05-01",
+    });
+    expect(transactionBookingDate(card)).toBe("2026-05-14");
+    expect(transactionBookingDate({ ...card, transaction_date: null })).toBe("2026-05-01");
+  });
+});
+
+describe("a multi-currency account", () => {
+  test("keeps one balance per currency, the account's own under the plain type", () => {
+    const balance = (currency: string, amount: string) => ({
+      balance_type: "CLBD",
+      balance_amount: { currency, amount },
+      reference_date: "2026-05-14",
+    });
+    const opts = { accountKey: "k", sourceAccountId: "bank-de", snapshotDate: "2026-05-14" };
+    const types = (accountCurrency: string | null, ...balances: ReturnType<typeof balance>[]) =>
+      balancesToRecords(balances, { ...opts, accountCurrency }).records.map((r) => [
+        r.balance_type,
+        r.amount,
+      ]);
+    expect(types("EUR", balance("EUR", "10.00"), balance("USD", "20.00"))).toEqual([
+      ["CLBD", "10.00"],
+      ["CLBD:USD", "20.00"],
+    ]);
+    expect(types("XXX", balance("EUR", "10.00"), balance("USD", "20.00"))).toEqual([
+      ["CLBD:EUR", "10.00"],
+      ["CLBD:USD", "20.00"],
+    ]);
+    // One currency is an ordinary account, whatever the account itself says.
+    expect(types(null, balance("EUR", "10.00"))).toEqual([["CLBD", "10.00"]]);
   });
 });

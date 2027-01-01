@@ -15,6 +15,7 @@ import type {
   storedSessionSchema,
 } from "./schemas.js";
 import type { EnableBankingClient } from "./client.js";
+import type { SeenTransactions } from "./normalizer.js";
 
 // ── Raw API shapes (inferred from the boundary schemas) ─────────────
 
@@ -64,7 +65,9 @@ export interface EnableBankingContext {
  * Identity note: everything is keyed by `account_key` (Enable Banking's
  * `identification_hash`) — stable across sessions. The session-scoped `uid`
  * is looked up fresh from `session.json` on every page, so a re-consent
- * that replaces the session re-maps handles without touching identity.
+ * that replaces the session re-maps handles without touching identity. The
+ * per-account state below is filed under `stateKey`, which is the
+ * `account_key` unless several of the connection's accounts share one.
  */
 export interface EnableBankingCursor extends SyncCursor {
   phase: "accounts" | "bootstrap" | "balances" | "incremental";
@@ -91,14 +94,42 @@ export interface EnableBankingCursor extends SyncCursor {
   windowMaxBookingDate?: string;
   /**
    * Occurrence counters for hash-fallback transaction keys within the
-   * current account window (only tuples that actually lacked
-   * entry_reference/transaction_id — normally empty).
+   * current account window (only tuples that actually lacked an
+   * entry_reference).
    */
   windowHashCounts?: Record<string, number>;
-  /** Per-account (by account_key) latest booking_date a completed window reached. */
+  /**
+   * When the current window was last started over because its continuation key
+   * was refused. A bank that refuses every second page would otherwise be asked
+   * for the same window without end.
+   */
+  windowRestartedAt?: string;
+  /**
+   * Transactions the current account window has listed so far. Written by every
+   * page of a window, so a window in progress without it was started by a
+   * version that stored other keys.
+   */
+  windowSeen?: SeenTransactions;
+  /**
+   * Content keys an earlier version may have stored this window's transactions
+   * under, each with the booking date it gave them.
+   */
+  windowFormerKeys?: Record<string, string>;
+  /**
+   * Per-account (by `stateKey`) the transactions a window stored before it was
+   * given up, until a later window of that account completes.
+   */
+  unfinishedSeen?: Record<string, SeenTransactions>;
+  /**
+   * Per-account (by `stateKey`) the transactions listed by earlier windows
+   * that the next one covers again, so a transaction coming back under another
+   * key replaces its row instead of adding one.
+   */
+  recentSeen?: Record<string, SeenTransactions>;
+  /** Per-account (by `stateKey`) latest booking_date a completed window reached. */
   lastBookingDates?: Record<string, string>;
   /**
-   * Per-account (by account_key) how far back this account's history reached
+   * Per-account (by `stateKey`) how far back this account's history reached
    * when it was first walked.
    *
    * Recorded because the absence of a watermark does not distinguish the two
