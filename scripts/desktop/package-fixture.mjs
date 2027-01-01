@@ -82,7 +82,7 @@ export async function preparePackageFixture({ source, output }) {
     const files = execFileSync(
       "git",
       ["ls-files", "--cached", "--others", "--exclude-standard", "-z"],
-      { cwd: source },
+      { cwd: source, maxBuffer: 256 * 1024 * 1024 },
     )
       .toString("utf8")
       .split("\0")
