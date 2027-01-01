@@ -214,10 +214,10 @@ export async function prepareOrientation(
     return brain ? source.read(input, stop) : source.retained?.(input, stop);
   };
   // Usage, history and task projections can commit in a short burst.
-  // Ordinary reads sample the version counter after two collisions. A
-  // refresh against a live journal already signals a competing write, so
-  // wait for a quiet interval first. Both require a stable version across
-  // the full worker read, even if the returned text is byte-identical.
+  // After a collision, a read in the gap between writes can qualify and
+  // then lose the entire view at binding. Sample before each retry. A
+  // refresh against a live journal already signals a competing write.
+  // Every worker read still needs a stable version from start to finish.
   const stable = async (
     at: number,
     stop: AbortSignal,
@@ -235,7 +235,7 @@ export async function prepareOrientation(
       if (stop.aborted || !permitted()) return;
       let version = source.dataVersion();
       if (!Number.isSafeInteger(version) || version < 0) return;
-      if (mode === "dispatch" || budget.reads >= 2) {
+      if (mode === "dispatch" || budget.reads > 0) {
         // One short gap between commits can fool the first sample. Save
         // the last worker read for two consecutive quiet intervals, still
         // inside the original sample, read and wall-clock budgets.

@@ -1891,12 +1891,14 @@ on the same authorized conversation. A slow optional profile read cannot
 extend the deadline for choosing a highlight.
 
 An unrelated write can change the database version while the agent checks
-a highlight. After two interrupted reads the gateway briefly samples that
-version before spending another full read. When refreshing a view with a
-live journal, it starts sampling on the first interruption. It reserves
-the fourth read for two consecutive quiet intervals. Each check still has
-200 ms and at most four reads. The version must stay stable for a full read. Each background
-batch that changes links invalidates the graph snapshot in the same
+a highlight. After the first interrupted read, the gateway checks the
+version at eight-millisecond intervals. It waits for one quiet interval
+before trying again and two before its last attempt. A refresh with a live
+journal starts with the same check. Each check has at most 16 intervals,
+four full reads and 200 ms in total. The version must stay stable for a
+full read. A write just before dispatch can still withhold the whole view.
+
+Each background batch that changes links invalidates the graph snapshot in the same
 transaction, including when it yields partway through an original.
 Finishing a scan without changing links leaves the snapshot current.
 Later requests in the same turn must also reproduce the original text exactly.

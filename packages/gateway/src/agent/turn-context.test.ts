@@ -547,6 +547,40 @@ it("retries a short burst of concurrent edits within the original deadline, then
   expect(inputs[1]!.systemPrompt).toContain("# Where and when");
 });
 
+it("waits out a burst after the first interrupted overview read, before selecting any highlights", async () => {
+  vi.useFakeTimers();
+  const { state, reads, read } = orientationFixture();
+  const schedule = vi.fn(() => Promise.resolve([]));
+  reads.ownerOrientation!.schedule = schedule;
+  reads.ownerOrientation!.dispatchStamp = () => String(state.version);
+  read.mockImplementationOnce(() => {
+    state.version++;
+    return Promise.resolve("two bookings");
+  });
+  // A rapid second read could finish between writes. If it selects that
+  // transient version, a subsequent write withdraws the whole view.
+  read.mockResolvedValue("two bookings");
+  for (const ms of [3, 9]) setTimeout(() => state.version++, ms);
+  setTimeout(() => {
+    state.version++;
+    read.mockResolvedValue("one remaining appointment");
+  }, 15);
+  const pending = prepareTurnContext(reads, owner, "agenda", () => true, "UTC")!(
+    new AbortController().signal,
+  );
+  await vi.advanceTimersByTimeAsync(16);
+  expect(read).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(16);
+  const context = await pending;
+  const guard = context.guardStart!();
+  const prompt = guard.readSections!().systemPromptSection;
+  expect(prompt).toContain("one remaining appointment");
+  expect(prompt).not.toContain("two bookings");
+  expect(guard()).toBe(true);
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(schedule).toHaveBeenCalledTimes(1);
+});
+
 it("lets a burst of usage writes settle before spending another dispatch read", async () => {
   vi.useFakeTimers();
   const { state, reads, read } = orientationFixture();
@@ -559,7 +593,8 @@ it("lets a burst of usage writes settle before spending another dispatch read", 
     if (Date.now() - start < 20) state.version++;
     return "private orientation turn";
   });
-  // Several short writes land while the first two worker results are in flight.
+  // The first worker read collides. Only the cheap counter needs to
+  // observe the remaining writes before a second read can succeed.
   for (const ms of [4, 10, 16])
     setTimeout(() => {
       state.version++;
@@ -568,7 +603,7 @@ it("lets a burst of usage writes settle before spending another dispatch read", 
   await vi.advanceTimersByTimeAsync(60);
   await pending;
   expect(context.systemPromptSection).toContain("private orientation turn");
-  expect(read).toHaveBeenCalledTimes(4);
+  expect(read).toHaveBeenCalledTimes(3); // Admission and two refresh reads.
 });
 
 it.each(["edit", "opt-out", "cancel", "moving", "invalid"] as const)(
@@ -602,7 +637,7 @@ it.each(["edit", "opt-out", "cancel", "moving", "invalid"] as const)(
     await context.refresh!();
     expect(context.systemPromptSection).not.toContain("private");
     expect(read).toHaveBeenCalledTimes(count);
-    expect(count).toBe(change === "moving" ? 5 : change === "edit" ? 4 : 3);
+    expect(count).toBe(change === "moving" ? 5 : change === "edit" ? 3 : 2);
   },
 );
 
@@ -626,7 +661,7 @@ it("saves the last full reads while the background writer keeps committing", asy
   await vi.advanceTimersByTimeAsync(32);
   await pending;
   expect(context.systemPromptSection).toContain("private orientation turn");
-  expect(read).toHaveBeenCalledTimes(4);
+  expect(read).toHaveBeenCalledTimes(3);
 });
 
 it("reserves the last read across two writes spaced farther apart than one sample", async () => {
@@ -656,7 +691,7 @@ it("reserves the last read across two writes spaced farther apart than one sampl
   expect(context.systemPromptSection).toContain("private orientation turn");
 });
 
-it("gives up without a third worker read when no two stamps agree", async () => {
+it("never repeats the contested read when no two stamps agree", async () => {
   vi.useFakeTimers();
   const { state, reads, read } = orientationFixture();
   const context = await prepareTurnContext(reads, owner, "turn", () => true, "UTC")!(
@@ -676,7 +711,7 @@ it("gives up without a third worker read when no two stamps agree", async () => 
   await pending;
   await context.refresh!();
   expect(context.systemPromptSection).not.toContain("private orientation turn");
-  expect(read).toHaveBeenCalledTimes(3);
+  expect(read).toHaveBeenCalledTimes(2); // Admission and the contested read.
 });
 
 it("uses the original context deadline on retry and cancels a late worker", async () => {
