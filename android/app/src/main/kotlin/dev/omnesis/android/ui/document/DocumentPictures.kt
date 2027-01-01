@@ -21,6 +21,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -69,8 +70,11 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -90,6 +94,7 @@ import dev.omnesis.android.transport.dto.DocumentAttachment
 import dev.omnesis.android.transport.dto.DocumentCaption
 import dev.omnesis.android.transport.dto.DocumentPreview
 import dev.omnesis.android.transport.dto.DocumentSummary
+import java.text.NumberFormat
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.max
 import kotlinx.coroutines.Dispatchers
@@ -427,17 +432,21 @@ fun DocumentPictureViewer(preview: DocumentPreview, title: String, onClose: () -
 
 /**
  * A document's attachments as tiles that open their own document: the picture
- * of those that have one, the file type's icon for the others.
+ * of those that have one, the file type's icon for the others. When [others]
+ * more are not in [attachments], a last tile counts them and calls [onOpenOthers].
  */
 @Composable
 fun AttachmentPictures(
     attachments: List<DocumentAttachment>,
     onOpenDocument: (String) -> Unit,
     modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(),
+    others: Int = 0,
+    onOpenOthers: () -> Unit = {},
 ) {
     if (attachments.isEmpty()) return
     val c = OmTheme.colors
-    LazyRow(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {
+    LazyRow(modifier.fillMaxWidth(), contentPadding = contentPadding, horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {
         items(attachments, key = { it.id }) { attachment ->
             Column(
                 Modifier
@@ -464,6 +473,30 @@ fun AttachmentPictures(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+            }
+        }
+        if (others > 0) {
+            item("others") {
+                val label = pluralStringResource(R.plurals.document_more_attachments, others, others)
+                Box(
+                    Modifier
+                        .size(ATTACHMENT_WIDTH, ATTACHMENT_HEIGHT)
+                        .clip(RoundedCornerShape(OmRadius.small))
+                        .background(c.bgTertiary)
+                        .clickable(role = Role.Button, onClick = onOpenOthers)
+                        .semantics { contentDescription = label }
+                        .testTag("document.otherAttachments"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val count = "+" + NumberFormat.getIntegerInstance().format(others)
+                    Text(
+                        count,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = c.textSecondary,
+                        modifier = Modifier.clearAndSetSemantics {},
+                    )
+                }
             }
         }
     }

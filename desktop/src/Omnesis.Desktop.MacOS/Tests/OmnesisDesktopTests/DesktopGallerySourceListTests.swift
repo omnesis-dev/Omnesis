@@ -300,6 +300,12 @@ final class DesktopGallerySourceListTests: XCTestCase {
             try await page.choose("Recent Items", from: "source-actions-notes:local")
             try await page.shows("Trail notes")
         }
+        try await photographNotes("recent-files", Gallery.recentChats("notes:local")) { page in
+            try await page.choose("Recent Items", from: "source-actions-notes:local")
+            try await page.shows("Saturday plan.pdf")
+            try await page.shows("+25")
+            try await page.hides("walk.jpg")
+        }
         try await photographNotes("recent-unavailable", [
             "GET /sources/notes:local/recent": .status(503, #"{"error":"unavailable"}"#),
         ]) { page in

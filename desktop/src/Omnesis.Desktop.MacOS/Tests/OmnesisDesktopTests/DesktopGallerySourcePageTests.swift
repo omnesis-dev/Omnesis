@@ -151,6 +151,15 @@ final class DesktopGallerySourcePageTests: XCTestCase {
         }
     }
 
+    func testFilesOfWhatIsNew() async throws {
+        try await photograph(
+            "page-recent-files", Gallery.source("notes:local"), [Gallery.report("notes:local")], Gallery.recentChats("notes:local")
+        ) { page in
+            try await page.reveal("source-recent-more-files-supper")
+            try await page.shows("Saturday plan.pdf")
+        }
+    }
+
     func testImportingOlderHistory() async throws {
         try await photograph(
             "page-history-import", Gallery.source("notes:local"), [Gallery.report("notes:local")],

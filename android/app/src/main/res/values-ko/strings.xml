@@ -1947,6 +1947,9 @@
     <string name="add_source_scope_missing">이 휴대폰은 소스를 관리할 수 없습니다.</string>
     <string name="add_source_empty_body">여기에서 첫 소스를 추가하세요.</string>
     <string name="document_picture_matched">이미지로 찾음</string>
+    <plurals name="document_more_attachments">
+        <item quantity="other">첨부 파일 %1$d개 더 보기</item>
+    </plurals>
     <string name="document_picture_of">%1$s 이미지</string>
     <string name="document_picture_enlarge">이미지 확대</string>
     <string name="document_picture_close">닫기</string>

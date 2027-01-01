@@ -295,7 +295,7 @@ class SearchClientTest {
 
         val request = server.takeRequest()
         assertEquals("GET", request.method)
-        assertEquals("/sources/core-location-visits:local/recent?limit=30", request.path)
+        assertEquals("/sources/core-location-visits:local/recent?limit=30&attachments=nested", request.path)
         assertEquals("Bearer tok", request.getHeader("Authorization"))
     }
 
@@ -348,7 +348,7 @@ class SearchClientTest {
 
         assertEquals("recent/next", page.pageInfo.nextCursor)
         assertEquals(
-            "/sources/notes:local/recent?limit=30&cursor=recent%2Fcurrent",
+            "/sources/notes:local/recent?limit=30&attachments=nested&cursor=recent%2Fcurrent",
             server.takeRequest().path,
         )
     }

@@ -128,6 +128,10 @@ export const sources = {
   "sources.recent.rowsFrom": "（来自 {table}）",
   "sources.recent.rowsHint": "该数据源没有文档。显示它写入的分析表中最新的行。",
   "sources.recent.openSql": "在 SQL 中打开",
+  "sources.recent.files": "附件",
+  "sources.recent.moreFiles": {
+    "other": "还有 {count} 个附件"
+  },
   "sources.recent.nothingYet": "暂无内容",
   "sources.recent.internalEmpty": "这里还没有内容。新项目会在捕获后显示。",
   "sources.recent.externalEmpty": "该数据源尚未生成任何文档或行。请在{sourcesLink}中触发同步，或查看 collector 日志。",

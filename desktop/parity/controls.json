@@ -1,6 +1,8 @@
 {
   "comment": "Controls of the macOS application without one of the same name in packages/desktop-ui. `renamed` gives the other name; `macosOnly` gives the reason there is none.",
   "renamed": {
+    "source-recent-file-*": "source-recent-files-*",
+    "source-recent-more-files-*": "source-recent-files-*",
     "device-request-failure": "waiting-devices-failure",
     "setup-out-of-reach": "setup-requirement-*",
     "memory-library-size": "memory-library",

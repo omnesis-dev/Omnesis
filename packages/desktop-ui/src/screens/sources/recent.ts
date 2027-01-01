@@ -8,6 +8,8 @@ import { Model } from "../../runtime/model.js";
 import { Screen } from "../../app/navigator.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { openDocument } from "../links.js";
+import { attachment } from "../library/document-content.js";
+import { fileSymbol } from "../library/document-facts.js";
 import { itemTitle } from "../library/item-title.js";
 import { accountLabel, sourceIcon, sourceName } from "./identity.js";
 import type { App } from "../../app/app.js";
@@ -16,6 +18,9 @@ import type { SourceRow } from "../../library/library.js";
 const REFRESH_MS = 15_000;
 const FEW = 5;
 const MANY = 50;
+/** The most tiles an item's files have in its row. With more files, the last one leads to the rest. */
+const TILES = 6;
+const REST = "rest";
 
 const recent = z.object({
   // Absent for a source that keeps no documents.
@@ -27,12 +32,25 @@ const recent = z.object({
         sourceCreatedAt: z.string().nullish(),
         sourceUpdatedAt: z.string().nullish(),
         preview: previewRef.nullish().catch(undefined),
+        // Only from a library that lists an item's files with it.
+        latestAt: z.string().nullish(),
+        attachments: z.array(attachment).default([]).catch([]),
+        attachmentCount: z.number().nullish(),
       }),
     )
     .default([]),
 });
 
 type RecentItem = z.infer<typeof recent>["documents"][number];
+
+/** The later of two times. An item was last added to when its newest file arrived. */
+function latest(
+  first: string | null | undefined,
+  second: string | null | undefined,
+): string | undefined {
+  if (!first || !second) return first || second || undefined;
+  return Date.parse(second) > Date.parse(first) ? second : first;
+}
 
 /** The newest items of a source, following along while it collects. */
 export class RecentItems extends Model {
@@ -90,18 +108,54 @@ export class RecentItems extends Model {
       },
       shown.map((item) => {
         const { preview } = item;
-        const changed = item.sourceUpdatedAt ?? item.sourceCreatedAt;
-        return ui.row({
-          name: `source-recent-${item.id}`,
-          title: itemTitle(item.title),
-          subtitle: changed ? this.#app.formats.relative(changed) : undefined,
-          onActivate: () => openDocument(this.#app, item.id, item),
-          trailing: this.#app.library.imageUnderstanding
-            ? this.#pictures.thumbnail(preview, item.title)
-            : this.#pictures.whole(preview, "", 40),
-        });
+        const changed = latest(item.sourceUpdatedAt ?? item.sourceCreatedAt, item.latestAt);
+        return ui.row(
+          {
+            name: `source-recent-${item.id}`,
+            title: itemTitle(item.title),
+            subtitle: changed ? this.#app.formats.relative(changed) : undefined,
+            onActivate: () => openDocument(this.#app, item.id, item),
+            trailing: this.#app.library.imageUnderstanding
+              ? this.#pictures.thumbnail(preview, item.title)
+              : this.#pictures.whole(preview, "", 40),
+          },
+          this.#files(item),
+        );
       }),
     );
+  }
+
+  #files(item: RecentItem): Children {
+    const count = Math.max(item.attachmentCount ?? 0, item.attachments.length);
+    if (count === 0) return null;
+    const files = item.attachments.slice(0, count > TILES ? TILES - 1 : TILES);
+    const rest = count - files.length;
+    return ui.thumbnails({
+      name: `source-recent-files-${item.id}`,
+      label: "Attachments",
+      items: [
+        ...files.map(({ id, title, preview, mimeType }) => ({
+          id,
+          title: itemTitle(title, "Untitled attachment"),
+          asset: preview ? this.#pictures.asset(preview) : undefined,
+          symbol: fileSymbol(mimeType),
+        })),
+        ...(rest > 0
+          ? [
+              {
+                id: REST,
+                title: rest === 1 ? "1 more attachment" : `${rest} more attachments`,
+                more: `+${rest}`,
+              },
+            ]
+          : []),
+      ],
+      onSelect: (id) => {
+        const file = files.find((each) => each.id === id);
+        if (file) openDocument(this.#app, file.id, file);
+        else openDocument(this.#app, item.id, item);
+      },
+    });
   }
 
   async #read(): Promise<void> {
@@ -109,13 +163,18 @@ export class RecentItems extends Model {
     try {
       const { documents } = await this.#app.library.api.json(
         "GET",
-        `/sources/${pathPart(this.#sourceId)}/recent${query({ limit: this.#all ? MANY : FEW + 1 })}`,
+        `/sources/${pathPart(this.#sourceId)}/recent${query({ limit: this.#all ? MANY : FEW + 1, attachments: "nested" })}`,
         recent,
       );
       // An answer to an earlier question may hold fewer items than are asked for now.
       if (this.disposed || read !== this.#reads) return;
       this.#items = documents;
-      this.#pictures.load(documents.map(({ preview }) => preview));
+      this.#pictures.load(
+        documents.flatMap(({ preview, attachments }) => [
+          preview,
+          ...attachments.slice(0, TILES).map((file) => file.preview),
+        ]),
+      );
       this.#failed = false;
       this.changed();
     } catch (error) {

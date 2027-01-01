@@ -537,6 +537,125 @@ internal sealed class ChipsView : GtkView<ChipsProps>
     }
 }
 
+internal sealed class ThumbnailsView : GtkView<ThumbnailsProps>
+{
+    private readonly ThumbnailsEvents events;
+    private readonly Kit kit;
+    private readonly Gtk.Box box = Gtk.Box.New(Gtk.Orientation.Horizontal, 0);
+    private readonly List<ThumbnailButton> buttons = [];
+
+    public ThumbnailsView(ThumbnailsEvents events, Kit kit)
+    {
+        this.events = events;
+        this.kit = kit;
+        new WrapLayout(10, 10).Attach(box);
+        AtEnd(() => buttons.ForEach(button => button.Dispose()));
+    }
+
+    public override Gtk.Widget Widget => box;
+
+    public override void Update(ThumbnailsProps props, PropertyChanges changes)
+    {
+        box.SetAccessibleLabel(props.Label);
+        // The id is what a press reports, so files of one id are one file.
+        Thumbnail[] items = props.Items.DistinctBy(item => item.Id).ToArray();
+        foreach (ThumbnailButton gone in buttons.Where(button => items.All(item => item.Id != button.Id)).ToArray())
+        {
+            buttons.Remove(gone);
+            box.Remove(gone.Widget);
+            gone.Dispose();
+        }
+
+        for (int index = 0; index < items.Length; index++)
+        {
+            Thumbnail item = items[index];
+            int at = buttons.FindIndex(button => button.Id == item.Id);
+            ThumbnailButton button = at < 0 ? new ThumbnailButton(item.Id, kit, events) : buttons[at];
+            if (at >= 0) buttons.RemoveAt(at);
+            buttons.Insert(index, button);
+            Gtk.Widget? before = index == 0 ? null : buttons[index - 1].Widget;
+            if (at < 0) box.InsertChildAfter(button.Widget, before);
+            else if (at != index) box.ReorderChildAfter(button.Widget, before);
+            button.Show(item);
+        }
+    }
+
+#if AUTOMATION
+    protected override IEnumerable<AutomationPart> Parts() => buttons.SelectMany(button => button.Parts());
+#endif
+
+    private sealed class ThumbnailButton : IDisposable
+    {
+        private const int Width = 96;
+        private const int Height = 68;
+        private const int LongestSide = 320;
+        private readonly Kit kit;
+        private readonly Gtk.Picture picture = Gtk.Picture.New();
+        private readonly IconImage icon;
+        private readonly Gtk.Label more = Gtk.Label.New(null);
+        private readonly Gtk.Overlay frame = Gtk.Overlay.New();
+        private readonly Gtk.Label title = Gtk.Label.New(null);
+        private Thumbnail? shown;
+
+        public ThumbnailButton(string id, Kit kit, ThumbnailsEvents events)
+        {
+            Id = id;
+            this.kit = kit;
+            icon = new IconImage(kit.Assets, kit.Appearance, 24, 24);
+            picture.SetContentFit(Gtk.ContentFit.Cover);
+            picture.SetCanShrink(true);
+            more.AddCssClass("heading");
+            more.AddCssClass("dim-label");
+            // The frame has the size of the picture's place, whatever the picture's own size is.
+            Gtk.Box place = Gtk.Box.New(Gtk.Orientation.Horizontal, 0);
+            place.SetSizeRequest(Width, Height);
+            frame.SetChild(place);
+            frame.AddOverlay(picture);
+            frame.AddOverlay(icon.Widget);
+            frame.AddOverlay(more);
+            frame.SetOverflow(Gtk.Overflow.Hidden);
+            frame.AddCssClass("omn-thumbnail-frame");
+            title.AddCssClass("caption");
+            title.SetEllipsize(Pango.EllipsizeMode.End);
+            title.SetWidthChars(1);
+            title.SetMaxWidthChars(1);
+            title.SetXalign(0);
+            title.SetHexpand(true);
+            Gtk.Box content = Gtk.Box.New(Gtk.Orientation.Vertical, 4);
+            content.Append(frame);
+            content.Append(title);
+            Widget.SetChild(content);
+            Widget.SetValign(Gtk.Align.Start);
+            Widget.AddCssClass("omn-thumbnail");
+            Widget.OnClicked += (_, _) => events.Select(id);
+        }
+
+        public string Id { get; }
+
+        public Gtk.Button Widget { get; } = Gtk.Button.New();
+
+        public void Show(Thumbnail item)
+        {
+            shown = item;
+            Gdk.Texture? texture = kit.Assets.Find(item.Asset) is { } asset ? Textures.Load(asset, LongestSide) : null;
+            picture.SetPaintable(texture);
+            picture.SetVisible(texture is not null);
+            icon.Show(texture is null && item.More is null ? item.Symbol : null);
+            more.SetText(item.More ?? "");
+            more.SetVisible(item.More is not null);
+            title.SetText(item.More is null ? item.Title : "");
+            Widget.SetTooltipText(item.Title);
+            Widget.SetAccessibleLabel(item.Title);
+        }
+
+        public void Dispose() => icon.Dispose();
+
+#if AUTOMATION
+        public IEnumerable<AutomationPart> Parts() => Automation.Geometry.Part(Widget, Id, shown?.Title, false);
+#endif
+    }
+}
+
 internal sealed class EmptyView : GtkView<EmptyProps>
 {
     // A card that hugs this would otherwise grow to the length of the message on one line.

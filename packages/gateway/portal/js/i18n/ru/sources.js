@@ -140,6 +140,13 @@ export const sources = {
   "sources.recent.rowsFrom": "(из {table})",
   "sources.recent.rowsHint": "У этого источника нет документов. Показаны новейшие строки из аналитической таблицы, в которую он пишет.",
   "sources.recent.openSql": "Открыть в SQL",
+  "sources.recent.files": "Прикреплённые файлы",
+  "sources.recent.moreFiles": {
+    "one": "Ещё {count} прикреплённый файл",
+    "few": "Ещё {count} прикреплённых файла",
+    "many": "Ещё {count} прикреплённых файлов",
+    "other": "Ещё {count} прикреплённого файла"
+  },
   "sources.recent.nothingYet": "Пока ничего",
   "sources.recent.internalEmpty": "Здесь пока ничего нет — новые элементы появятся по мере сохранения.",
   "sources.recent.externalEmpty": "Этот источник ещё не создал ни документов, ни строк. Запустите синхронизацию на странице {sourcesLink} или проверьте журналы collector.",

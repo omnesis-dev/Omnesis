@@ -74,4 +74,13 @@ data class RecentDocument(
     val sourceUpdatedAt: String? = null,
     @Serializable(with = DocumentPreviewSerializer::class)
     val preview: DocumentPreview? = null,
-)
+    /** When the newest of the document and its attachments is from. Null on a gateway that lists attachments on their own. */
+    val latestAt: String? = null,
+    /** The newest files attached to the document. */
+    val attachments: List<DocumentAttachment> = emptyList(),
+    /** How many files are attached, counting those not in [attachments]. */
+    val attachmentCount: Int = 0,
+) {
+    /** How many attached files are not in [attachments]. */
+    val otherAttachments: Int get() = (attachmentCount - attachments.size).coerceAtLeast(0)
+}

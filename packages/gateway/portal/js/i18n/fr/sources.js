@@ -132,6 +132,11 @@ export const sources = {
   "sources.recent.rowsFrom": "(de {table})",
   "sources.recent.rowsHint": "Aucun document pour cette source. Affichage des lignes les plus récentes de la table analytique qu’elle alimente.",
   "sources.recent.openSql": "Ouvrir dans SQL",
+  "sources.recent.files": "Fichiers joints",
+  "sources.recent.moreFiles": {
+    "one": "{count} autre fichier joint",
+    "other": "{count} autres fichiers joints"
+  },
   "sources.recent.nothingYet": "Rien pour l’instant",
   "sources.recent.internalEmpty": "Rien ici pour l’instant — les nouveaux éléments apparaîtront au fil des captures.",
   "sources.recent.externalEmpty": "Cette source n’a produit aucun document ni aucune ligne. Lancez une synchronisation depuis {sourcesLink} ou consultez les journaux du collector.",

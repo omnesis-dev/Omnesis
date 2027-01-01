@@ -264,6 +264,9 @@ internal abstract unsafe class LayoutRule
 {
     protected const int Horizontal = (int)Gtk.Orientation.Horizontal;
     protected const int Vertical = (int)Gtk.Orientation.Vertical;
+
+    /// <summary>The width at which GTK checks the height a widget gives without one.</summary>
+    private const int Widest = 1 << 20;
     private static readonly Dictionary<nint, LayoutRule> Rules = [];
 
     public void Attach(Gtk.Widget widget)
@@ -320,8 +323,11 @@ internal abstract unsafe class LayoutRule
             return;
         }
 
-        int width = forSize >= 0 ? forSize : rule.Width(children).Natural;
-        *minimum = *natural = rule.Height(children, width);
+        // Without a width, the answer must do for every width from the natural one up: GTK compares it with the
+        // height at the widest, and pictures are higher where they are wider.
+        *minimum = *natural = forSize >= 0
+            ? rule.Height(children, forSize)
+            : Math.Max(rule.Height(children, rule.Width(children).Natural), rule.Height(children, Widest));
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]

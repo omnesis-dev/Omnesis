@@ -128,6 +128,10 @@ export const sources = {
   "sources.recent.rowsFrom": "（{table}より）",
   "sources.recent.rowsHint": "このソースのドキュメントはありません。ソースが書き込む分析テーブルの最新の行を表示しています。",
   "sources.recent.openSql": "SQLで開く",
+  "sources.recent.files": "添付ファイル",
+  "sources.recent.moreFiles": {
+    "other": "ほかに添付ファイル {count} 件"
+  },
   "sources.recent.nothingYet": "まだ何もありません",
   "sources.recent.internalEmpty": "まだ何もありません。新しい項目は取り込まれると表示されます。",
   "sources.recent.externalEmpty": "このソースはまだドキュメントも行も生成していません。{sourcesLink}から同期を実行するか、collectorのログを確認してください。",

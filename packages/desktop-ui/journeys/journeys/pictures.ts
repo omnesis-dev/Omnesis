@@ -43,11 +43,15 @@ async function environment(): Promise<(name: string) => string> {
   };
 }
 
-/** Adds a computer that stopped with a watch waiting on it, and a phone nobody has used for weeks. */
-async function addSilentDevices(): Promise<void> {
+/**
+ * Runs a stage of `packages/collector/src/e2e` against the library: `source-dates-stage` adds a
+ * computer that stopped with a watch waiting on it and a phone nobody has used for weeks,
+ * `conversation-files-stage` a computer with chats that hold files.
+ */
+async function play(name: "source-dates-stage" | "conversation-files-stage"): Promise<void> {
   const value = await environment();
   const certificate = value("NODE_EXTRA_CA_CERTS");
-  const program = new URL("../../../collector/src/e2e/source-dates-stage.ts", import.meta.url);
+  const program = new URL(`../../../collector/src/e2e/${name}.ts`, import.meta.url);
   await promisify(execFile)(
     process.execPath,
     [
@@ -369,7 +373,7 @@ export const picturesJourneys: readonly Journey[] = [
     areas: ["sources"],
     starts: "pictures",
     async run(stage) {
-      await addSilentDevices();
+      await play("source-dates-stage");
       const open = async (source: string): Promise<void> => {
         await stage.click("sidebar-place-sources");
         await stage.click("sources-table", { part: `${source}:local` });
@@ -402,6 +406,37 @@ export const picturesJourneys: readonly Journey[] = [
       await stage.read(/^On .*: It has stopped reporting$/u);
       await stage.gone(again);
       await stage.picture("waited-for-again");
+    },
+  },
+  {
+    id: "recent-files",
+    title: "See the files of a chat inside its row, open one, then open the chat for the rest",
+    areas: ["sources"],
+    starts: "pictures",
+    async run(stage) {
+      await play("conversation-files-stage");
+      await stage.click("sidebar-place-sources");
+      await stage.click("sources-table", {
+        part: await stage.part("sources-table", "Example Chat"),
+      });
+      await stage.read(/^Rowing club$/u);
+      await stage.read(/^Harvest supper$/u);
+      const filesOf = async (chat: string) =>
+        (await stage.titled("source-recent-", chat)).replace(
+          "source-recent-",
+          "source-recent-files-",
+        );
+      const club = await filesOf("Rowing club");
+      const plan = await stage.part(club, "Saturday plan.pdf");
+      await stage.picture("files");
+      await stage.click(club, { part: plan });
+      await stage.read(/^Saturday plan\.pdf$/u);
+      await stage.picture("file");
+      await stage.back();
+      const supper = await filesOf("Harvest supper");
+      await stage.click(supper, { part: await stage.part(supper, "25 more attachments") });
+      await stage.read(/Here is everything from last night/u);
+      await stage.picture("chat");
     },
   },
 ];

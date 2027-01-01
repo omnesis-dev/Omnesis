@@ -1330,7 +1330,10 @@ export const setDeviceAccessLevel = (deviceId, levelId, expectedLevelRevision) =
 
 /**
  * Recent items for a source. Returns one of:
- *   { kind: "documents", documents: [...] }   — documents ordered newest-first
+ *   { kind: "documents", documents: [...] }   — documents ordered newest-first,
+ *     each with the newest files attached to it in `attachments` and how many
+ *     there are in `attachmentCount` (both absent on an older gateway, which
+ *     lists every file as a document of its own)
  *   { kind: "analytics", table, displayName, columns, columnDefs, rows } —
  *     fallback for pure-structured sources (Screen Time, Notion databases).
  *     `columnDefs` is the AnalyticsCatalogEntry.columns array,
@@ -1339,7 +1342,7 @@ export const setDeviceAccessLevel = (deviceId, levelId, expectedLevelRevision) =
  */
 export const getSourceRecent = (sourceId, limit = 25, cursor) =>
   request("GET", `/sources/${encodeURIComponent(sourceId)}/recent`, {
-    query: { limit, cursor },
+    query: { limit, cursor, attachments: "nested" },
   });
 
 // --- Sources (gateway admin API + sync status) ---

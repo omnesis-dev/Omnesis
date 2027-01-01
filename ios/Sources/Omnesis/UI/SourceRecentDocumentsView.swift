@@ -103,19 +103,7 @@ struct SourceRecentDocumentsView: View {
                 ScrollView {
                     LazyVStack(spacing: 0) {
                         ForEach(Array(docs.enumerated()), id: \.element.id) { idx, doc in
-                            NavigationLink {
-                                DocumentDetailView(
-                                    documentId: doc.id,
-                                    presetTitle: doc.title,
-                                    onDeleted: { removeDoc(id: $0) }
-                                )
-                            } label: {
-                                RecentDocumentRow(doc: doc, store: store)
-                                    .padding(.horizontal, Theme.Spacing.md)
-                                    .padding(.vertical, 10)
-                            }
-                            .buttonStyle(.plain)
-                            .contextMenu {
+                            RecentDocumentItem(doc: doc, store: store, onDeleted: removeDoc(id:)) {
                                 if isReadOnly {
                                     if let link = manageNotesLink(for: doc) {
                                         Button {
@@ -133,7 +121,7 @@ struct SourceRecentDocumentsView: View {
                                 }
                             }
                             if idx < docs.count - 1 {
-                                Divider().background(Theme.borderLight).padding(.leading, 57).padding(.trailing, Theme.Spacing.md)
+                                RecentDocumentDivider()
                             }
                         }
                         ListPagingFooter(
@@ -436,12 +424,128 @@ private struct RecentAnalyticsTableRow: View {
     }
 }
 
-/// One document row in a source's recent items: icon, title, type and age,
-/// a content excerpt, and the document's preview thumbnail when it has one.
+/// One document in a source's recent items: its row, which opens it, and under
+/// that the files attached to it, which open on their own. `menu` is the row's
+/// long-press menu.
 /// The doc-type stripe sits in a leading overlay so rows of different
 /// heights never shift the icon column.
 @available(iOS 17.0, *)
-struct RecentDocumentRow: View {
+struct RecentDocumentItem<Menu: View>: View {
+    let doc: RecentDocument
+    let store: AppStore
+    var onDeleted: (String) -> Void = { _ in }
+    @ViewBuilder let menu: () -> Menu
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            NavigationLink {
+                DocumentDetailView(documentId: doc.id, presetTitle: doc.title, onDeleted: onDeleted)
+            } label: {
+                RecentDocumentRow(doc: doc, store: store)
+                    .padding(.horizontal, Theme.Spacing.md)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .contextMenu(menuItems: menu)
+            if !doc.attachments.isEmpty {
+                RecentDocumentAttachments(doc: doc)
+            }
+        }
+        .overlay(alignment: .leading) {
+            Theme.docTypeAccent(doc.documentType)
+                .frame(width: 3)
+                .clipShape(RoundedRectangle(cornerRadius: 1.5))
+                .padding(.leading, Theme.Spacing.md)
+        }
+        .padding(.vertical, 10)
+    }
+}
+
+/// Where a recent document's words start: after its stripe and source icon.
+private let recentDocumentTextInset: CGFloat = 57
+
+@available(iOS 17.0, *)
+private struct RecentDocumentDivider: View {
+    var body: some View {
+        Divider()
+            .background(Theme.borderLight)
+            .padding(.leading, recentDocumentTextInset)
+            .padding(.trailing, Theme.Spacing.md)
+    }
+}
+
+/// The files attached to a recent document, in a line that scrolls sideways:
+/// each one's picture, or its type's placeholder, over its name. A last tile
+/// leads to the document for the files not shown.
+@available(iOS 17.0, *)
+private struct RecentDocumentAttachments: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    let doc: RecentDocument
+
+    private var scale: CGFloat {
+        DocumentAttachmentTile.scale(at: dynamicTypeSize)
+    }
+
+    private var tileSize: CGSize {
+        CGSize(width: DocumentAttachmentTile.baseSize.width * scale, height: DocumentAttachmentTile.baseSize.height * scale)
+    }
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            LazyHStack(alignment: .top, spacing: Theme.Spacing.sm * scale) {
+                ForEach(doc.attachments) { attachment in
+                    NavigationLink {
+                        DocumentDetailView(documentId: attachment.id, presetTitle: attachment.displayName)
+                    } label: {
+                        tile(attachment)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(attachment.displayName)
+                }
+                if doc.otherAttachments > 0 {
+                    NavigationLink {
+                        DocumentDetailView(documentId: doc.id, presetTitle: doc.title)
+                    } label: {
+                        others
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("More attachments: \(doc.otherAttachments)")
+                }
+            }
+        }
+        .contentMargins(.leading, recentDocumentTextInset, for: .scrollContent)
+        .contentMargins(.trailing, Theme.Spacing.md, for: .scrollContent)
+        .scrollClipDisabled()
+        .menuRevealExcluded()
+    }
+
+    private func tile(_ attachment: DocumentAttachment) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            AttachmentThumbnail(attachment: attachment, size: tileSize, scale: scale, cornerRadius: Theme.Radius.medium)
+            Text(attachment.displayName)
+                .scaledFont(size: 11)
+                .foregroundStyle(Theme.textSecondary)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1, reservesSpace: true)
+                .truncationMode(.middle)
+        }
+        .frame(width: tileSize.width, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+
+    private var others: some View {
+        Text(verbatim: "+\(doc.otherAttachments.formatted())")
+            .scaledFont(size: 15, weight: .semibold)
+            .foregroundStyle(Theme.textSecondary)
+            .frame(width: tileSize.width, height: tileSize.height)
+            .background(Theme.bgTertiary, in: RoundedRectangle(cornerRadius: Theme.Radius.medium))
+    }
+}
+
+/// A recent document's own row: icon, title, type and age, a content excerpt,
+/// and the document's preview thumbnail when it has one.
+@available(iOS 17.0, *)
+private struct RecentDocumentRow: View {
     let doc: RecentDocument
     let store: AppStore
 
@@ -470,16 +574,11 @@ struct RecentDocumentRow: View {
         }
         .padding(.leading, 13)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .overlay(alignment: .leading) {
-            Theme.docTypeAccent(doc.documentType)
-                .frame(width: 3)
-                .clipShape(RoundedRectangle(cornerRadius: 1.5))
-        }
     }
 
     @ViewBuilder
     private var metaRow: some View {
-        let parts = [docTypeLabel(doc.documentType), formatTimeAgo(doc.sourceCreatedAt)].compactMap { $0 }
+        let parts = [docTypeLabel(doc.documentType), formatTimeAgo(doc.latestAt ?? doc.sourceCreatedAt)].compactMap { $0 }
         if !parts.isEmpty {
             Text(parts.joined(separator: " · "))
                 .scaledFont(size: 11)
@@ -507,6 +606,15 @@ struct RecentDocumentRow: View {
     NavigationStack {
         SourceRecentPreviewWrapper(arm: .documents(PreviewMocks.recentDocumentsWithPreviews))
             .environment(AppStore.preview())
+            .environment(\.documentPreviewSource, PreviewMocks.documentPreviewSource)
+    }
+}
+
+@available(iOS 17.0, *)
+#Preview("Source recent — conversations with attachments") {
+    NavigationStack {
+        SourceRecentPreviewWrapper(arm: .documents(PreviewMocks.recentConversationsWithAttachments))
+            .environment(AppStore.preview(sources: PreviewMocks.sources))
             .environment(\.documentPreviewSource, PreviewMocks.documentPreviewSource)
     }
 }
@@ -564,6 +672,7 @@ struct SourceRecentPreviewWrapper: View {
     @Environment(AppStore.self) private var store
     let arm: RecentItemsResponse
     var paging = CursorPagingState(nextCursor: "preview-next")
+    var scheme = ColorScheme.dark
 
     var body: some View {
         Group {
@@ -572,11 +681,9 @@ struct SourceRecentPreviewWrapper: View {
                 ScrollView {
                     LazyVStack(spacing: 0) {
                         ForEach(Array(docs.enumerated()), id: \.element.id) { idx, doc in
-                            RecentDocumentRow(doc: doc, store: store)
-                                .padding(.horizontal, Theme.Spacing.md)
-                                .padding(.vertical, 10)
+                            RecentDocumentItem(doc: doc, store: store) {}
                             if idx < docs.count - 1 {
-                                Divider().background(Theme.borderLight).padding(.leading, 57).padding(.trailing, Theme.Spacing.md)
+                                RecentDocumentDivider()
                             }
                         }
                     }
@@ -622,7 +729,7 @@ struct SourceRecentPreviewWrapper: View {
         .background(Theme.bgPrimary.ignoresSafeArea())
         .navigationTitle("Recent")
         .navigationBarTitleDisplayMode(.inline)
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(scheme)
     }
 }
 #endif

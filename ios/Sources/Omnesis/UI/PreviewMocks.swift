@@ -8789,6 +8789,54 @@ extension PreviewMocks {
         ),
     ]
 
+    /// Conversations with what was sent in them: pictures and a PDF, more
+    /// files than the row shows, one file without a preview, and none.
+    static let recentConversationsWithAttachments: [RecentDocument] = [
+        recentConversation(
+            "chat-crew", "Trail crew", "Maya Reeves: The ridge path is clear again, photos attached.", hoursAgo: 2,
+            attachments: [
+                attachmentsWithPreviews[0],
+                attachmentsWithPreviews[1],
+                attachment("att-plan", "Saturday-plan.pdf", mime: "application/pdf", pages: 3),
+            ]
+        ),
+        recentConversation(
+            "chat-supper", "Harvest supper", "Jamie Lopez: Here are all the pictures from last night.", hoursAgo: 5,
+            attachments: attachmentsWithPreviews.reversed() + attachmentsWithoutPreviews + attachmentsLongFilename, count: 34
+        ),
+        recentConversation("chat-lin", "David Lin", "Me: See you at the studio at ten.", hoursAgo: 9),
+        recentConversation(
+            "chat-sarah", "Sarah Mendez", "Sarah Mendez: The signed agreement, for your files.", hoursAgo: 26,
+            attachments: [attachmentsWithoutPreviews[2]]
+        ),
+    ]
+
+    private static func recentConversation(
+        _ id: String,
+        _ title: String,
+        _ text: String,
+        hoursAgo: Double,
+        attachments: [DocumentAttachment] = [],
+        count: Int? = nil
+    )
+        -> RecentDocument {
+        let time = ISO8601DateFormatter().string(from: Date().addingTimeInterval(-3600 * hoursAgo))
+        return RecentDocument(
+            id: id,
+            sourceId: sourceWhatsApp.id,
+            externalId: id,
+            title: title,
+            contentPreview: text,
+            documentType: "conversation",
+            relevanceScore: nil,
+            sourceCreatedAt: time,
+            sourceUpdatedAt: time,
+            latestAt: time,
+            attachments: attachments,
+            attachmentCount: count ?? attachments.count
+        )
+    }
+
     /// Attachments whose sources captured a preview for each: two photos,
     /// a video and a PDF.
     static let attachmentsWithPreviews: [DocumentAttachment] = [

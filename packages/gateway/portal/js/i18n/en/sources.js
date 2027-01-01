@@ -127,6 +127,11 @@ export const sources = {
   "sources.recent.rowsFrom": "(from {table})",
   "sources.recent.rowsHint": "No documents for this source. Showing the newest rows from the analytics table it writes to.",
   "sources.recent.openSql": "Open in SQL",
+  "sources.recent.files": "Attached files",
+  "sources.recent.moreFiles": {
+    "one": "{count} more attached file",
+    "other": "{count} more attached files"
+  },
   "sources.recent.nothingYet": "Nothing yet",
   "sources.recent.internalEmpty": "Nothing here yet — new items will appear as they are captured.",
   "sources.recent.externalEmpty": "This source hasn’t produced any documents or rows. Trigger a sync from {sourcesLink} or check the collector’s logs.",

@@ -1,9 +1,0 @@
-{
-  "journeys": ["sources"],
-  "notNeeded": {
-    "portal": "Only four sentences of the Mac app change. Linux and Windows already say them this way; the web portal and the phones never had the replaced sentences.",
-    "ios": "Only four sentences of the Mac app change. Linux and Windows already say them this way; the web portal and the phones never had the replaced sentences.",
-    "android": "Only four sentences of the Mac app change. Linux and Windows already say them this way; the web portal and the phones never had the replaced sentences.",
-    "linux-windows": "Only four sentences of the Mac app change. Linux and Windows already say them this way; the web portal and the phones never had the replaced sentences."
-  }
-}

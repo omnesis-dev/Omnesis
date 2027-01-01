@@ -41,10 +41,10 @@ import {
   sourceFrontierReportSchema,
   upsertWithCursorBody,
 } from "../schemas/index.js";
-import { toRecentDocumentDto, toListedDocumentDto } from "../dto/document-dto.js";
+import { toAttachmentDto, toListedDocumentDto, toRecentDocumentDto } from "../dto/document-dto.js";
 import { assertExternalDocumentWrite, isGatewayInternalSource } from "../../internal-sources.js";
 import { withCaptionsOnRows } from "../../data/caption-view.js";
-import { documentsMetadataCodec, syncStateCursorCodec } from "../../data/json-columns.js";
+import { syncStateCursorCodec } from "../../data/json-columns.js";
 import { documentIdPrefixFilter, likePrefixSeek } from "../../data/like-prefix-seek.js";
 import { getExtractedDatesForDocument } from "../../enrichment/dates/storage.js";
 import { documentContinuationView, documentItemViews } from "../../domain/document-item-view.js";
@@ -623,7 +623,12 @@ export function mountDocumentCoreRoutes(app: RouteApp, deps: DocumentRoutesDeps)
     });
   });
 
-  // Unified "recent items" — documents else analytics fallback
+  // Unified "recent items" — documents else analytics fallback. With
+  // `attachments=nested`, a file attached to a document is listed inside it:
+  // each document carries its newest `attachments`, how many it has in
+  // `attachmentCount`, and the time of the newest of them all in `latestAt`,
+  // which is what the list is ordered by. A caller that does not ask gets every
+  // attachment as a document of its own.
   app.get("/sources/:sourceId/recent", scope.read(), async (c) => {
     const sourceId = c.req.param("sourceId");
     const limit = clampLimit(c.req.query("limit"), { default: 10, max: 100 });
@@ -642,7 +647,32 @@ export function mountDocumentCoreRoutes(app: RouteApp, deps: DocumentRoutesDeps)
               }
             : { kind: "analytics", table: cursor.table, after: cursor.after }
           : undefined,
+        { nestAttachments: c.req.query("attachments") === "nested" },
       );
+      if (result.kind === "nested") {
+        const documents = result.items.map((item) => ({
+          ...toRecentDocumentDto(item.document),
+          latestAt: item.latestAt,
+          attachments: withPreviews(
+            item.attachments.map((row) => toAttachmentDto(row, item.document.external_id)),
+            previews,
+            ownId,
+          ),
+          attachmentCount: item.attachmentCount,
+        }));
+        return c.json({
+          kind: "documents",
+          internal: isGatewayInternalSource(sourceId),
+          documents: withPreviews(documents, previews, ownId),
+          pageInfo: buildPage([], {
+            hasMore: result.next !== null,
+            limit,
+            nextCursor: result.next
+              ? encodePageCursor("source-recent", { kind: "documents", sourceId, ...result.next })
+              : undefined,
+          }).pageInfo,
+        });
+      }
       if (result.kind === "documents") {
         const last = result.items.at(-1);
         const nextCursor =
@@ -1153,26 +1183,7 @@ export function mountDocumentRefsRoute(
     const readableRows = rows.filter((row) =>
       isKnowledgeDocumentReadable(db, row.id, parent.source_id),
     );
-    const children = readableRows.map((r) => {
-      const meta = documentsMetadataCodec.parseWithFallback(r.metadata, { rowId: r.id }) as {
-        extra?: Record<string, unknown>;
-        sourceUrl?: string;
-        appUrl?: string;
-      };
-      const extra = meta.extra ?? {};
-      return {
-        id: r.id,
-        externalId: r.external_id,
-        title: r.title,
-        attachmentId: r.external_id.slice(parent.external_id.length + 5),
-        mimeType: extra.mimeType ?? null,
-        sizeBytes: extra.sizeBytes ?? null,
-        pages: extra.pages ?? null,
-        truncated: extra.truncated ?? false,
-        sourceUrl: meta.sourceUrl ?? null,
-        appUrl: meta.appUrl ?? null,
-      };
-    });
+    const children = readableRows.map((row) => toAttachmentDto(row, parent.external_id));
 
     return c.json({ attachments: withPreviews(children, previews, ownId) });
   });
