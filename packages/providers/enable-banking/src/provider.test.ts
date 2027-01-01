@@ -1176,24 +1176,24 @@ describe("toStoredAccounts", () => {
     const first = toStoredAccounts([account("u1", "EUR"), account("u2", "USD")]).stored;
     expect(first.map((a) => a.account_key)).toEqual(["hash-shared", "hash-shared:USD"]);
     // Listed in the other order, with new uids.
-    expect(keys([account("n2", "USD"), account("n1", "EUR")], first)).toEqual([
+    expect(keys([account("n2", "USD"), account("n1", "EUR")], { accounts: first })).toEqual([
       "USD=hash-shared:USD",
       "EUR=hash-shared",
     ]);
     // And when the consent leaves one out.
-    expect(keys([account("n2", "USD")], first)).toEqual(["USD=hash-shared:USD"]);
+    expect(keys([account("n2", "USD")], { accounts: first })).toEqual(["USD=hash-shared:USD"]);
   });
 
   test("two accounts in one currency both keep syncing across a renewal", () => {
     const pot = (uid: string, name: string) => ({ ...account(uid, "EUR"), name });
     const first = toStoredAccounts([pot("u1", "Everyday"), pot("u2", "Holiday")]).stored;
     expect(first.map((a) => a.account_key)).toEqual(["hash-shared", "hash-shared:EUR"]);
-    expect(keys([pot("n1", "Everyday"), pot("n2", "Holiday")], first)).toEqual([
+    expect(keys([pot("n1", "Everyday"), pot("n2", "Holiday")], { accounts: first })).toEqual([
       "EUR=hash-shared",
       "EUR=hash-shared:EUR",
     ]);
     // Listed in the other order, each still continues its own history.
-    expect(keys([pot("n2", "Holiday"), pot("n1", "Everyday")], first)).toEqual([
+    expect(keys([pot("n2", "Holiday"), pot("n1", "Everyday")], { accounts: first })).toEqual([
       "EUR=hash-shared:EUR",
       "EUR=hash-shared",
     ]);
@@ -1207,15 +1207,28 @@ describe("toStoredAccounts", () => {
   test("accounts already stored under one key keep it, so no history is stored twice", () => {
     const [eur] = toStoredAccounts([account("u1", "EUR")]).stored;
     const shared = [eur, { ...eur, uid: "u2", currency: "USD" }];
-    expect(keys([account("n1", "EUR"), account("n2", "USD")], shared)).toEqual([
+    expect(keys([account("n1", "EUR"), account("n2", "USD")], { accounts: shared })).toEqual([
       "EUR=hash-shared",
       "USD=hash-shared",
     ]);
   });
 
+  test("an account left out of one renewal gets its key back from the next", () => {
+    const [eur] = toStoredAccounts([account("u1", "EUR")]).stored;
+    const shared = [eur, { ...eur, uid: "u2", currency: "USD" }];
+    const without = toStoredAccounts([account("n1", "EUR")], { accounts: shared });
+    expect(without.absent.map((a) => a.currency)).toEqual(["USD"]);
+    const again = toStoredAccounts([account("m1", "EUR"), account("m2", "USD")], {
+      accounts: without.stored,
+      absent_accounts: without.absent,
+    });
+    expect(again.stored.map((a) => a.account_key)).toEqual(["hash-shared", "hash-shared"]);
+    expect(again.absent).toEqual([]);
+  });
+
   test("an account never takes the key of one this consent leaves out", () => {
     const previous = toStoredAccounts([account("u1", "EUR")]).stored;
-    expect(keys([account("n2", "USD")], previous)).toEqual(["USD=hash-shared:USD"]);
+    expect(keys([account("n2", "USD")], { accounts: previous })).toEqual(["USD=hash-shared:USD"]);
   });
 
   test("an account whose hash is its own keeps the plain key", () => {

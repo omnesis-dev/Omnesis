@@ -1045,31 +1045,35 @@ function withStatePerAccount(
   );
   const current = new Set(session.accounts.map((account) => stateKey(session, account)));
   const unclaimed = [...held].filter((key) => !current.has(key));
-  const moves: { from: string; to: string }[] = [];
-  for (const account of session.accounts) {
-    const to = stateKey(session, account);
-    if (held.has(to)) continue;
-    const find = (matches: (currency: string | null) => boolean) =>
-      unclaimed.findIndex((key) => {
+  const moves = new Map<string, string>();
+  const missing = () =>
+    session.accounts
+      .map((account) => ({ account, to: stateKey(session, account) }))
+      .filter(({ to }) => !held.has(to) && !moves.has(to));
+  const claim = (matches: (a: string | null, b: string | null) => boolean): void => {
+    for (const { account, to } of missing()) {
+      const index = unclaimed.findIndex((key) => {
         const parsed = parseStateKey(key);
-        return parsed?.accountKey === account.account_key && matches(parsed.currency);
+        return (
+          parsed?.accountKey === account.account_key && matches(parsed.currency, account.currency)
+        );
       });
-    let index = find((currency) => currency === account.currency);
-    if (index < 0) index = find((currency) => currency === null || account.currency === null);
-    if (index >= 0) {
-      moves.push({ from: unclaimed.splice(index, 1)[0], to });
-    } else if (held.has(account.account_key)) {
-      // Filed when the accounts sharing the key were not told apart: it is
-      // every one of theirs.
-      moves.push({ from: account.account_key, to });
+      if (index >= 0) moves.set(to, unclaimed.splice(index, 1)[0]);
     }
+  };
+  claim((a, b) => a === b);
+  claim((a, b) => a === null || b === null);
+  for (const { account, to } of missing()) {
+    // Filed when the accounts sharing the key were not told apart: it is every
+    // one of theirs.
+    if (held.has(account.account_key)) moves.set(to, account.account_key);
   }
-  if (moves.length === 0) return cursor;
+  if (moves.size === 0) return cursor;
   const move = <T>(state: Record<string, T> | undefined): Record<string, T> | undefined => {
     if (!state) return state;
     const next = { ...state };
-    for (const { from } of moves) delete next[from];
-    for (const { from, to } of moves) if (from in state) next[to] = state[from];
+    for (const from of moves.values()) delete next[from];
+    for (const [to, from] of moves) if (from in state) next[to] = state[from];
     return next;
   };
   return {

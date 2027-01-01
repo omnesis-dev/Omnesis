@@ -254,14 +254,15 @@ function stableAccountKey(account: EbSessionAccount): string | null {
  * An `identification_hash` is derived from the account number, which the
  * currency balances of one IBAN can share. Accounts that share one get the
  * currency added, so neither overwrites the other's rows, history cache or
- * watermark. `previous` is the consent being renewed: an account keeps the key
+ * watermark. `renewed` is the consent being renewed: an account keeps the key
  * its rows are stored under, even one it shares, because a new key would store
- * its history a second time.
+ * its history a second time. `absent` lists the accounts that had a key and are
+ * not in this consent.
  */
 export function toStoredAccounts(
   accounts: EbSessionAccount[],
-  previous: readonly StoredSessionAccount[] = [],
-): { stored: StoredSessionAccount[]; unreadable: number } {
+  renewed: Pick<StoredSession, "accounts" | "absent_accounts"> | null = null,
+): { stored: StoredSessionAccount[]; absent: StoredSessionAccount[]; unreadable: number } {
   const listed: { hash: string; account: StoredSessionAccount }[] = [];
   let unreadable = 0;
   for (const account of accounts) {
@@ -288,7 +289,7 @@ export function toStoredAccounts(
   }
 
   // Keys already in use first, each given out once.
-  const unclaimed = [...previous];
+  const unclaimed = [...(renewed?.accounts ?? []), ...(renewed?.absent_accounts ?? [])];
   const keys = new Map<StoredSessionAccount, string>();
   const claim = (matches: (a: StoredSessionAccount, b: StoredSessionAccount) => boolean): void => {
     for (const { hash, account } of listed) {
@@ -318,6 +319,7 @@ export function toStoredAccounts(
   }
   return {
     stored: listed.map(({ account }) => ({ ...account, account_key: keys.get(account)! })),
+    absent: unclaimed,
     unreadable,
   };
 }
@@ -417,15 +419,17 @@ export async function authenticateWith(
   }
 
   const accountId = bankAccountSlug(aspsp.name, country);
-  const { stored: storedAccounts, unreadable } = toStoredAccounts(
-    consent.accounts,
-    loadSession(accountId, configDir)?.accounts,
-  );
+  const {
+    stored: storedAccounts,
+    absent,
+    unreadable,
+  } = toStoredAccounts(consent.accounts, loadSession(accountId, configDir));
   const stored: StoredSession = {
     session_id: consent.session_id,
     valid_until: consent.access?.valid_until ?? addDays(now(), CONSENT_VALIDITY_DAYS).toISOString(),
     aspsp: { name: aspsp.name, country },
     accounts: storedAccounts,
+    ...(absent.length > 0 ? { absent_accounts: absent } : {}),
   };
 
   // Persisted FIRST: the strong authentication is already spent, so a failure
@@ -817,9 +821,9 @@ export async function authFlow(
 
   const session = await runConsent(client, match, creds.redirectUrl, callbacks, receiveCode, now);
   const accountId = bankAccountSlug(match.name, country);
-  const { stored: storedAccounts } = toStoredAccounts(
+  const { stored: storedAccounts, absent } = toStoredAccounts(
     session.accounts,
-    loadSession(accountId, deps.configDir)?.accounts,
+    loadSession(accountId, deps.configDir),
   );
 
   // Persist the session FIRST: the SCA is already spent, so a crash during
@@ -831,6 +835,7 @@ export async function authFlow(
     valid_until: session.access?.valid_until ?? addDays(now(), CONSENT_VALIDITY_DAYS).toISOString(),
     aspsp: { name: match.name, country },
     accounts: storedAccounts,
+    ...(absent.length > 0 ? { absent_accounts: absent } : {}),
   };
   saveSession(accountId, stored, deps.configDir);
 

@@ -177,6 +177,11 @@ export const storedSessionSchema = z.object({
   valid_until: z.string(),
   aspsp: z.object({ name: z.string(), country: z.string() }),
   accounts: z.array(storedSessionAccountSchema),
+  /**
+   * Accounts of earlier consents that this one leaves out. Never synced: they
+   * keep their keys reserved for when a later consent lists them again.
+   */
+  absent_accounts: z.array(storedSessionAccountSchema).optional(),
 });
 
 // ── Analytics table schemas ─────────────────────────────────────────
