@@ -102,6 +102,7 @@ import dev.omnesis.android.ui.privacy.WatchTaskFailure
 import dev.omnesis.android.ui.privacy.auditRawJsonText
 import dev.omnesis.android.ui.privacy.privacyCitationRows
 import dev.omnesis.android.ui.privacy.privacyHeldAnswerTint
+import java.time.LocalDate
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
@@ -1296,6 +1297,9 @@ class PrivacyScreenshotTest {
         ),
     )
 
+    /** Headings name the year only outside the current one, so the day is fixed, after every sample event. */
+    private val screenshotDay = { LocalDate.of(2026, 7, 31) }
+
     @Composable
     private fun privacy(
         state: PrivacyUiState,
@@ -1312,6 +1316,7 @@ class PrivacyScreenshotTest {
                 initialActivityFilter = filter,
                 directState = directState,
                 initialKind = kind,
+                today = screenshotDay,
             )
         }
     }
@@ -1847,6 +1852,7 @@ class PrivacyScreenshotTest {
             state = state,
             onBack = {},
             onRetry = {},
+            today = screenshotDay,
         )
     }
 
