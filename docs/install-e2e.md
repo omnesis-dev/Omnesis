@@ -213,6 +213,16 @@ records no arguments, paths or environment. The samples are printed, through
 the same redactor, after every run of those lanes, so a slow lane shows
 whether the machine ran out of memory or CPU and which process took it.
 
+The Docker single-host lanes and the Linux single-host lane install
+`scripts/install-e2e/keep-core.sh` as the Docker host's core dump handler
+(`scripts/install-e2e/docker-cores.sh`; the Docker host is Colima's VM on a
+Mac). A gateway, collector or CLI that dies by a signal such as SIGSEGV, in a
+container or under its service manager, leaves its core beside a copy of
+every file it had mapped. After the lane, gdb reads them in a throwaway
+container and prints the backtraces, registers and the memory behind each
+frame (`scripts/ci/native-crash-stacks.sh`), through the same redactor.
+Before the install, a node process made to segfault proves the capture works.
+
 Every hosted Mac lane that boots a gateway turns Spotlight indexing off
 (`sudo mdutil -a -i off`) before checkout. A hosted Mac has 3 vCPUs, and
 Spotlight indexing the fresh install's `node_modules` and the gateway's

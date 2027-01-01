@@ -141,6 +141,14 @@ project_containers() {
 }
 
 [ "$SCENARIO" = linux ] || prefetch_images
+# A daemon that crashes natively leaves its core and the files it mapped on
+# the Docker host; the workflow's report step prints their stacks (#1979). The
+# image only runs the capture's own throwaway containers: on linux the base
+# the workflow preloads, on mac the release just pulled.
+group "Keep native crash cores on the Docker host"
+if [ "$SCENARIO" = linux ]; then CORE_IMAGE=node:24-slim; else CORE_IMAGE="$REGISTRY_HOST/omnesis-dev/omnesis-combined:$PREFETCHED_TAG"; fi
+"$E2E_DIR/docker-cores.sh" enable "$CORE_IMAGE"
+endgroup
 group "Install the newest published release (Docker, combined)"
 await_registry "$REGISTRY_HOST"
 installer || die "the published install failed"
