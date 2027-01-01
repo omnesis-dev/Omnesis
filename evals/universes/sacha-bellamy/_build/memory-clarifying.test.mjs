@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { readFileSync, mkdtempSync, rmSync } from "node:fs";
+import { readFileSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { it, expect, vi } from "vitest";
@@ -74,7 +74,7 @@ it("keeps the same actions and removes the declaration before the next call", as
   expect(await reader("base", "user", signal, previous)).toEqual({ ...usage, text: "" });
 });
 it("never mixes model conditions when resuming an attempted story", () => {
-  const root = mkdtempSync(join(tmpdir(), "card-study-"));
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "card-study-")));
   try {
     const pilot = measurement("pilot", "compare", root, "dry", []);
     const first = pilot.data.branches[0].first;

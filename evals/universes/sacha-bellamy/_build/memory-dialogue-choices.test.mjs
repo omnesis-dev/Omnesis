@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, onTestFinished } from "vitest";
@@ -13,7 +13,7 @@ import { score } from "../../../brain-life/dialogue-trace.mts";
 
 function fixture() {
   const data = choices([]);
-  const root = mkdtempSync(join(tmpdir(), "choice-proof-"));
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "choice-proof-")));
   onTestFinished(() => rmSync(root, { recursive: true, force: true }));
   const log = journal(root, "dry", data.rows, data.probes, data.split);
   const report = () => choiceReport(root, log, data);

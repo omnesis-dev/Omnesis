@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it, expect, vi } from "vitest";
@@ -240,7 +240,7 @@ it("only continues a non-fused direct answer after exact matching receipts", asy
   expect(base).toHaveBeenCalledOnce();
 });
 it("cannot mix the earlier prompt comparison, the new reader and its control", () => {
-  const root = mkdtempSync(join(tmpdir(), "workshop-slots-"));
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "workshop-slots-")));
   try {
     const capture = study("pilot", "draft", root, "dry", []);
     expect(capture.data.branches).toHaveLength(16);

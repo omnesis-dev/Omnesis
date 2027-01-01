@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi, onTestFinished } from "vitest";
@@ -129,7 +129,7 @@ it("checks all 60 transfer development cutoffs against the live source intervals
 // Use the real dialogue state machine and quotation ledger. These two
 // substitutes cannot launch a subprocess, contact a gateway or run inference.
 function rig(citationFields = {}) {
-  const scratch = mkdtempSync(join(tmpdir(), "dated-dialogue-"));
+  const scratch = realpathSync(mkdtempSync(join(tmpdir(), "dated-dialogue-")));
   const stdout = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
   const stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
   const previous = process.exitCode;

@@ -7,6 +7,7 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -33,7 +34,7 @@ const originals = [...tripsDocuments, ...editionsDocuments, ...yardDocuments, ..
 const words = (text) => text.trim().split(/\s+/u).length;
 const json = (path) => JSON.parse(readFileSync(path, "utf8"));
 function scratch() {
-  const dir = mkdtempSync(join(tmpdir(), "judge-controls-"));
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "judge-controls-")));
   onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
 }

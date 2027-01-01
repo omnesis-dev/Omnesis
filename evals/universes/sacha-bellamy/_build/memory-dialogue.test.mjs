@@ -4,7 +4,15 @@
 import { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { createServer } from "node:http";
-import { chmodSync, existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi, onTestFinished } from "vitest";
@@ -711,7 +719,7 @@ it("requires an explicit live guard, correct mode, bounded subset and a manual e
 });
 
 it("resumes without re-billing completed or interrupted questions or mixing manifests", () => {
-  const root = mkdtempSync(join(tmpdir(), "dialogue-contract-"));
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "dialogue-contract-")));
   const probes = ["one", "two", "three"].map((id) => ({ id, question }));
   const open = (mode = "dry", rows = []) => journal(root, mode, rows, probes);
   try {
@@ -1215,7 +1223,7 @@ it("requires a matching, delivered, fully cited reply to end on a tool round", a
 });
 
 it("keeps a legacy clean score gradeable and a paid abort ungraded and reserved", async () => {
-  const root = mkdtempSync(join(tmpdir(), "dialogue-legacy-"));
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "dialogue-legacy-")));
   onTestFinished(() => rmSync(root, { recursive: true, force: true }));
   const old = { id: "case", kind: "history", question, gold: [{ id: "doc", anchor: "Félix" }] };
   const aborted = { ...old, id: "interrupted" };
@@ -1490,7 +1498,7 @@ const verdict = {
 };
 
 async function sealed(mode = "live", events = [...reads, ...citations, ...end]) {
-  const root = mkdtempSync(join(tmpdir(), "dialogue-judge-"));
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "dialogue-judge-")));
   onTestFinished(() => rmSync(root, { recursive: true, force: true }));
   const probe = { id: "case", kind: "history", question, gold: [{ id: "doc", anchor: "Félix" }] };
   const log = journal(root, mode, [], [probe]);
@@ -1973,7 +1981,7 @@ it("binds dialogue capture to the reader, history guard and model-visible previe
 });
 
 it("permits replay and grading but refuses to resume a previous capture protocol", () => {
-  const root = mkdtempSync(join(tmpdir(), "dialogue-protocol-"));
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "dialogue-protocol-")));
   onTestFinished(() => rmSync(root, { recursive: true, force: true }));
   const probes = [{ id: "one", question }];
   const open = (mode) => journal(root, mode, [], probes);
