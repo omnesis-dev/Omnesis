@@ -42,10 +42,14 @@ awk '$6 ~ /^\// && NF == 6 { print $6 }' "/proc/$pid/maps" 2>/dev/null | sort -u
   while IFS= read -r file; do
     mkdir -p "$core.root${file%/*}" && cp "/proc/$pid/root$file" "$core.root$file" 2>/dev/null || true
   done
-# The root's own links (/lib -> usr/lib on a merged-/usr system): the loader
-# names libraries by those paths, the mappings by the files they reach.
+# The loader names libraries by links (/lib -> usr/lib on a merged-/usr
+# system, libstdc++.so.6 -> libstdc++.so.6.0.33), the mappings by the files
+# they reach: keep the root's links and those beside each mapped file.
 for link in "/proc/$pid/root"/*; do
   [ ! -L "$link" ] || cp -P "$link" "$core.root/" 2>/dev/null || true
+done
+find "$core.root" -mindepth 1 -type d 2>/dev/null | while IFS= read -r kept; do
+  find "/proc/$pid/root${kept#"$core.root"}" -maxdepth 1 -type l -exec cp -P {} "$kept/" \; 2>/dev/null || true
 done
 # Sparse: the pipe carries every page the core skips as zeros.
 dd of="$core" bs=1M iflag=fullblock conv=sparse status=none

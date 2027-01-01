@@ -176,6 +176,8 @@ describe("install lanes keep the native stacks of crashed processes (#1979)", ()
         });
         expect(result.status, result.stderr).toBe(0);
         expect(result.stdout).toContain("signal: 11");
+        // Every library, the loader included, was found in the copy.
+        expect(result.stdout).not.toContain("Could not load shared library symbols");
         expect(result.stdout).toContain(`Executable: ${cores}/${kept[0]}.root${program}`);
         expect(result.stdout).toMatch(
           /^#0 +0x[0-9a-f]+ \S*libc\.so[^ ]*\+0x[0-9a-f]+ \(\S*strlen/m,
