@@ -1,0 +1,9 @@
+{
+  "journeys": ["assistants"],
+  "notNeeded": {
+    "portal": "Nothing about assistants changed: the iPhone keeps the rule for what a re-paired integration is told beside its access-level rules. The portal and Android have the same rule on their Devices pages, and the desktop apps make no code for an integration.",
+    "android": "Nothing about assistants changed: the iPhone keeps the rule for what a re-paired integration is told beside its access-level rules. The portal and Android have the same rule on their Devices pages, and the desktop apps make no code for an integration.",
+    "macos": "Nothing about assistants changed: the iPhone keeps the rule for what a re-paired integration is told beside its access-level rules. The portal and Android have the same rule on their Devices pages, and the desktop apps make no code for an integration.",
+    "linux-windows": "Nothing about assistants changed: the iPhone keeps the rule for what a re-paired integration is told beside its access-level rules. The portal and Android have the same rule on their Devices pages, and the desktop apps make no code for an integration."
+  }
+}
