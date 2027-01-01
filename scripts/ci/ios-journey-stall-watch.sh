@@ -15,7 +15,9 @@
 # three failures the xcodebuild log reports, this takes, at the same moment,
 # a stack sample of the simulator's trustd and securityd, of the app and of
 # the test runner, and the simulator's security and network log for the
-# minutes before. It runs until it is killed.
+# minutes before. RunningBoard's log for those minutes goes beside it: it
+# decides which processes may run, and a launch fails when it is too busy to
+# grant the app's background assertion. It runs until it is killed.
 set -uo pipefail
 
 udid="${1:?simulator udid}"
@@ -65,6 +67,8 @@ capture() {
         AND (subsystem BEGINSWITH "com.apple.network" OR subsystem BEGINSWITH "com.apple.CFNetwork"
              OR subsystem BEGINSWITH "com.apple.security" OR subsystem == "com.apple.securityd"))' \
     >"$dir/simulator-network.log" 2>&1
+  xcrun simctl spawn "$udid" log show --last 5m --info --style compact \
+    --predicate 'process == "runningboardd"' >"$dir/runningboard.log" 2>&1
   wait
 }
 

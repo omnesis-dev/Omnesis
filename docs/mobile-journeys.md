@@ -166,9 +166,10 @@ and which menu actions ran: the journeys launch the app with
 `DEMO_TOUCH_LOG=1`, which only a DEBUG build reads. `network-stalls/` holds,
 for each of the first three failures, a stack sample of the simulator's
 trustd and securityd, the app and the test runner, taken as the failure is
-reported, with the simulator's security and network log for the minutes
-before, and `network-stalls/trust-service.log` holds trustd's log since the
-simulator booted.
+reported, with the simulator's security and network log and RunningBoard's
+log (`runningboard.log`) for the minutes before, and
+`network-stalls/trust-service.log` holds trustd's log since the simulator
+booted.
 
 Every TLS handshake in the simulator, the app's and the test runner's, waits
 for the simulator's trust service (trustd) to evaluate the gateway's
@@ -271,3 +272,18 @@ attempt's result bundle is kept beside the second, its name ending in
 `-destination-lost.xcresult`.
 The wrapper never retries a test failure: a failed journey gets the one retry
 described above, from xcodebuild itself, and a failed cloud pairing test none.
+
+Once XCTest has launched the app, the test runner asks the simulator's
+RunningBoard for a background assertion that keeps the app running while the
+runner drives it, and waits ten seconds for it, a limit XCTest fixes. It is
+usually granted in milliseconds, but a loaded hosted simulator's RunningBoard
+can be busy for about a minute, and the launch then fails with "Timed out while
+acquiring background assertion" before the journey has done anything.
+xcodebuild's own retry of the journey starts a second later, inside the same
+busy minute. So the journeys launch the app through `LaunchingUITestCase`
+(`ios/UITests/OmnesisDemoUITests/`): when that timeout is the only issue a
+launch recorded, it terminates the app, waits for it to exit and 30 seconds
+more, prints a `Journey launch:` line, and launches it once more. Any other
+launch failure, or the timeout again, fails the journey as before.
+`LaunchingUITestCaseTests` checks that decision with scripted launches and runs
+with the stable journeys.

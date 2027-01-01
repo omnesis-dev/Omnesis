@@ -26,7 +26,7 @@
 # reporting days and weeks ago. An answer given there stands, so a second try
 # is on a new gateway as well.
 #
-# iOS runs `MobileJourneyUITests`, `SourceFilterFolderGestureUITests`,
+# iOS runs `MobileJourneyUITests` (with `LaunchingUITestCaseTests`), `SourceFilterFolderGestureUITests`,
 # `SourceDatesJourneyUITests` and then `PictureJourneyUITests` on the simulator named by
 # OMNESIS_JOURNEY_IOS_SIMULATOR. Android needs an emulator already
 # booted and visible to adb — the CI lane boots one; locally, start your AVD
@@ -37,7 +37,9 @@
 # simulators and emulators have known one-off flakes; a journey that fails
 # every attempt fails the run. On iOS, an XCTest runner that fails to
 # initialize or that the simulator kills before it connects, or a simulator
-# Xcode cannot find, before any journey starts gets one more xcodebuild run. The screen is recorded for the whole run.
+# Xcode cannot find, before any journey starts gets one more xcodebuild run,
+# and an app launch that times out acquiring its background assertion is made
+# once more inside the journey. The screen is recorded for the whole run.
 # Everything worth reading after a failure lands in OMNESIS_JOURNEY_ARTIFACTS:
 # the recording, per-failure screenshots, test reports / the xcresult bundle,
 # the iOS app's touch log, the simulator's trust service and network state
@@ -304,6 +306,8 @@ print(json.dumps(config))
   # killed before it connects, or a simulator Xcode loses, before any journey
   # starts gets one more attempt
   # (`xcodebuild-ui-tests.mjs`, which says so on stderr); a journey that fails is retried by xcodebuild itself.
+  # An app launch the simulator was too busy to keep running is made once more
+  # inside the journey (`LaunchingUITestCase`), which prints a `Journey launch:` line.
   local status=0
   set +e
   TEST_RUNNER_OMNESIS_JOURNEY_CONFIG="$config" node "$ROOT/scripts/ci/xcodebuild-ui-tests.mjs" \
@@ -316,7 +320,7 @@ print(json.dumps(config))
     -resultBundlePath "$result" \
     ${retry[@]+"${retry[@]}"} \
     "${tests[@]}" \
-    | grep -E --line-buffered '^(Test Case|Test Suite|Testing|Executed|\*\*)|error:'
+    | grep -E --line-buffered '^(Test Case|Test Suite|Testing|Executed|\*\*)|error:|Journey launch:'
   status="${PIPESTATUS[0]}"
   set -e
   kill "$watcher" 2>/dev/null || true
@@ -808,7 +812,7 @@ fi
 start_gateway
 wait_for_corpus
 if [[ "$only" != "$IOS_FILTER_CLASS"* ]]; then
-  run_ios stable MobileJourneyUITests
+  run_ios stable MobileJourneyUITests LaunchingUITestCaseTests
 fi
 if [[ -z "$only" || "$only" == "$IOS_FILTER_CLASS"* ]]; then
   sync_filter_lists

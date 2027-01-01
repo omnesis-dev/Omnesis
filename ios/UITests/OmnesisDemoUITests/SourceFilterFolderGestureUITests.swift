@@ -4,7 +4,7 @@
 import XCTest
 
 /// Real touch input against the paired app and the collector's folder catalogue.
-final class SourceFilterFolderGestureUITests: XCTestCase {
+final class SourceFilterFolderGestureUITests: LaunchingUITestCase {
     private var app: XCUIApplication!
 
     override func setUpWithError() throws {
@@ -34,7 +34,7 @@ final class SourceFilterFolderGestureUITests: XCTestCase {
         let gateway = try bootstrap.ownerGateway(pairingJSON: pairing)
         let level = try gateway.prepareFolderScrollLevel()
         app.launchEnvironment["DEMO_PAIRING_JSON"] = pairing
-        app.launch()
+        launch(app)
         openSettings()
         // Settings lists Access once the gateway has said it supports editing levels, right under Policies.
         reveal(app.buttons["Policies"], within: app)

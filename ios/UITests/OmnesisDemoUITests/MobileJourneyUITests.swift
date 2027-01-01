@@ -34,7 +34,7 @@ final class MobileJourneyUITests: JourneyUITestCase {
             notificationApp.launchEnvironment["DEMO_RESET_PAIRING"] = "1"
             notificationApp.launchEnvironment["DEMO_PLAIN_GLASS"] = "1"
             notificationApp.launchEnvironment["DEMO_PUSH_TAP"] = mode
-            notificationApp.launch()
+            launch(notificationApp)
             XCTAssertTrue(
                 notificationApp.navigationBars["Devices"].waitForExistence(timeout: 30),
                 "The pairing reminder did not open device management (\(mode))"
@@ -48,7 +48,7 @@ final class MobileJourneyUITests: JourneyUITestCase {
         let payload = try gateway.mintPairingPayload(deviceName: deviceName)
 
         app.launchEnvironment["DEMO_RESET_PAIRING"] = "1"
-        app.launch()
+        launch(app)
 
         tap(app.buttons["onboarding.pair"], "the onboarding Pair button")
         // Pairing opens on its three ways in; the code is scanned from the gateway.
