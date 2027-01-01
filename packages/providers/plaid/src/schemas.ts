@@ -161,10 +161,10 @@ export type PlaidItemRemoveResponse = z.infer<typeof plaidItemRemoveResponseSche
  * correctly. Never surfaced verbatim to the user (it can echo request context).
  */
 export const plaidErrorResponseSchema = z.object({
-  error_type: z.string().optional(),
-  error_code: z.string().optional(),
-  error_message: z.string().optional(),
-  request_id: z.string().optional(),
+  error_type: z.string().nullish(),
+  error_code: z.string().nullish(),
+  error_message: z.string().nullish(),
+  request_id: z.string().nullish(),
 });
 
 // ── /transactions/sync ──────────────────────────────────────────────
@@ -239,8 +239,15 @@ export const plaidTransactionsSyncResponseSchema = z
   .passthrough();
 export type PlaidTransactionsSyncResponse = z.infer<typeof plaidTransactionsSyncResponseSchema>;
 
-/** The `transactions_update_status` value meaning every requested day has been pulled. */
-export const PLAID_HISTORICAL_UPDATE_COMPLETE = "HISTORICAL_UPDATE_COMPLETE";
+/**
+ * The `transactions_update_status` values meaning Plaid is still pulling the
+ * item's history. Every other value, `TRANSACTIONS_UPDATE_STATUS_UNKNOWN`
+ * included, gives no reason to expect more right now.
+ */
+export const PLAID_HISTORY_PENDING_STATUSES: ReadonlySet<string> = new Set([
+  "NOT_READY",
+  "INITIAL_UPDATE_COMPLETE",
+]);
 
 /**
  * Validate a page's transaction rows individually. A row Plaid serves in a

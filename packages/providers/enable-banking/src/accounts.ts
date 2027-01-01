@@ -11,6 +11,8 @@ import {
   balancesToRecords,
   laterDate,
   processTransactionsPage,
+  seenSince,
+  supersededKeys,
 } from "./normalizer.js";
 import {
   bootstrapAccountDir,
@@ -25,6 +27,7 @@ import {
 import type { HistoryCoverage, StructuredSyncResult } from "@omnesis/source-sdk";
 import type { DocumentInput, ProviderId, SourceId, SyncIssue } from "@omnesis/types";
 import type { EnableBankingTransport, TransactionsStrategy } from "./client.js";
+import type { SeenTransactions } from "./normalizer.js";
 import type {
   EbTransactionsPage,
   EnableBankingCursor,
@@ -43,6 +46,9 @@ const INCREMENTAL_OVERLAP_DAYS = 7;
  * strategy, which returns what they do serve instead of failing.
  */
 const FALLBACK_WINDOW_DAYS = 90;
+
+/** How long after a refused continuation key a window may start over again. */
+const WINDOW_RESTART_INTERVAL_MS = 60 * 60 * 1000;
 
 /**
  * Enable Banking captures full transaction history only in the few minutes
@@ -100,6 +106,17 @@ export interface EnableBankingAccountsSourceOptions {
 }
 
 type Result = StructuredSyncResult<EnableBankingCursor>;
+
+/** One normalized transactions page and the window state it leaves behind. */
+interface ProcessedPage {
+  records: Record<string, unknown>[];
+  documents: DocumentInput[];
+  /** Keys of stored rows this page replaces. */
+  retiredKeys: string[];
+  windowMaxBookingDate?: string;
+  windowHashCounts: Record<string, number>;
+  windowSeen: SeenTransactions;
+}
 
 /**
  * Hybrid structured source for one connected bank (one Enable Banking
@@ -161,8 +178,7 @@ export class EnableBankingAccountsSource {
       cursor: {
         phase: "bootstrap",
         accountIndex: 0,
-        lastBookingDates: cursor?.lastBookingDates ?? {},
-        bootstrapReach: cursor?.bootstrapReach,
+        ...carriedState(cursor),
       },
       hasMore: true,
     };
@@ -191,8 +207,7 @@ export class EnableBankingAccountsSource {
       return {
         cursor: {
           phase: "balances",
-          lastBookingDates: cursor.lastBookingDates ?? {},
-          bootstrapReach: cursor.bootstrapReach,
+          ...carriedState(cursor),
         },
         hasMore: true,
       };
@@ -239,6 +254,7 @@ export class EnableBankingAccountsSource {
         continuationKey: undefined,
         windowMaxBookingDate: undefined,
         windowHashCounts: undefined,
+        windowSeen: undefined,
       });
     }
 
@@ -256,8 +272,7 @@ export class EnableBankingAccountsSource {
       return this.bootstrapPage(session, {
         phase: "bootstrap",
         accountIndex: 0,
-        lastBookingDates: cursor.lastBookingDates ?? {},
-        bootstrapReach: cursor.bootstrapReach,
+        ...carriedState(cursor),
       });
     }
 
@@ -271,8 +286,7 @@ export class EnableBankingAccountsSource {
         session,
         { ...cursor, bootstrapSessionId: marker.sessionId },
         account,
-        [],
-        [],
+        emptyPage(cursor),
         {
           coverage: "unknown",
           detail: FULL_HISTORY_COVERAGE_DETAIL,
@@ -288,14 +302,9 @@ export class EnableBankingAccountsSource {
     if (isLastPage) {
       return this.advanceBootstrapAccount(
         session,
-        {
-          ...cursor,
-          windowMaxBookingDate: processed.windowMaxBookingDate,
-          bootstrapSessionId: marker.sessionId,
-        },
+        { ...cursor, bootstrapSessionId: marker.sessionId },
         account,
-        processed.records,
-        processed.documents,
+        processed,
         {
           coverage: "unknown",
           detail: FULL_HISTORY_COVERAGE_DETAIL,
@@ -304,8 +313,7 @@ export class EnableBankingAccountsSource {
       );
     }
     return {
-      analytics: { tableName: bankTransactionsSchema.tableName, records: processed.records },
-      documents: processed.documents,
+      ...this.transactionOutput(account, processed),
       progress: {
         phase: "bootstrap",
         processed: processed.records.length,
@@ -318,10 +326,8 @@ export class EnableBankingAccountsSource {
         accountIndex,
         cachePageIndex: pageIndex + 1,
         bootstrapSessionId: marker.sessionId,
-        windowMaxBookingDate: processed.windowMaxBookingDate,
-        windowHashCounts: processed.windowHashCounts,
-        lastBookingDates: cursor.lastBookingDates ?? {},
-        bootstrapReach: cursor.bootstrapReach,
+        ...windowState(processed),
+        ...carriedState(cursor),
       },
       hasMore: true,
     };
@@ -345,7 +351,7 @@ export class EnableBankingAccountsSource {
         continuationKey: cursor.continuationKey,
       });
     } catch (err) {
-      if (isStaleContinuationFailure(err, cursor.continuationKey)) {
+      if (this.mayRestartWindow(err, cursor)) {
         return this.restartWindowAfterStaleContinuation(
           account,
           dateFrom,
@@ -353,20 +359,29 @@ export class EnableBankingAccountsSource {
             phase: "bootstrap",
             accountIndex,
             bootstrapSessionId: cursor.bootstrapSessionId,
-            lastBookingDates: cursor.lastBookingDates ?? {},
-            bootstrapReach: cursor.bootstrapReach,
+            ...carriedState(cursor),
           },
           err,
         );
       }
-      throw err;
+      const issue = this.transactionsIssue(session, account, err);
+      const moreAccounts = accountIndex + 1 < session.accounts.length;
+      return {
+        issues: [issue],
+        cursor: {
+          phase: moreAccounts ? "bootstrap" : "balances",
+          accountIndex: moreAccounts ? accountIndex + 1 : undefined,
+          bootstrapSessionId: moreAccounts ? cursor.bootstrapSessionId : undefined,
+          ...carriedState(cursor),
+        },
+        hasMore: true,
+      };
     }
     const processed = this.processPage(session, account, cursor, page.transactions);
 
     if (page.continuation_key) {
       return {
-        analytics: { tableName: bankTransactionsSchema.tableName, records: processed.records },
-        documents: processed.documents,
+        ...this.transactionOutput(account, processed),
         progress: {
           phase: "bootstrap",
           processed: processed.records.length,
@@ -377,20 +392,18 @@ export class EnableBankingAccountsSource {
           accountIndex,
           continuationKey: page.continuation_key,
           bootstrapSessionId: cursor.bootstrapSessionId,
-          windowMaxBookingDate: processed.windowMaxBookingDate,
-          windowHashCounts: processed.windowHashCounts,
-          lastBookingDates: cursor.lastBookingDates ?? {},
-          bootstrapReach: cursor.bootstrapReach,
+          windowRestartedAt: cursor.windowRestartedAt,
+          ...windowState(processed),
+          ...carriedState(cursor),
         },
         hasMore: true,
       };
     }
     return this.advanceBootstrapAccount(
       session,
-      { ...cursor, windowMaxBookingDate: processed.windowMaxBookingDate },
+      cursor,
       account,
-      processed.records,
-      processed.documents,
+      processed,
       fallbackWindowCoverage(account.account_key),
     );
   }
@@ -400,35 +413,24 @@ export class EnableBankingAccountsSource {
     session: StoredSession,
     cursor: EnableBankingCursor,
     account: StoredSessionAccount,
-    records: Record<string, unknown>[],
-    documents: DocumentInput[],
+    processed: ProcessedPage,
     coverage: { coverage: HistoryCoverage; detail: string; coverageSubject?: string },
   ): Result {
     const accountIndex = cursor.accountIndex ?? 0;
-    const lastBookingDates = promoteWatermark(
-      cursor.lastBookingDates,
-      account.account_key,
-      cursor.windowMaxBookingDate,
-    );
+    const completed = this.completeWindow(cursor, account, processed, undefined);
     const moreAccounts = accountIndex + 1 < session.accounts.length;
     return {
-      analytics: { tableName: bankTransactionsSchema.tableName, records },
-      documents,
+      ...this.transactionOutput(account, processed, completed.supersededKeys),
       progress: {
         phase: moreAccounts ? "bootstrap" : "balances",
-        processed: records.length,
+        processed: processed.records.length,
         ...coverage,
       },
       cursor: {
         phase: moreAccounts ? "bootstrap" : "balances",
         accountIndex: moreAccounts ? accountIndex + 1 : undefined,
         bootstrapSessionId: moreAccounts ? cursor.bootstrapSessionId : undefined,
-        lastBookingDates,
-        // Every account's walk ends here, so this is where the record of how
-        // far each one reached would be lost — and it was, silently, because
-        // every cursor field is optional and a typecheck cannot see a missing
-        // one. See `baseIncrementalCursor` below for the same hazard.
-        bootstrapReach: cursor.bootstrapReach,
+        ...completed.carried,
       },
       hasMore: true,
     };
@@ -450,8 +452,7 @@ export class EnableBankingAccountsSource {
       issues,
       cursor: {
         phase: "incremental",
-        lastBookingDates: cursor.lastBookingDates ?? {},
-        bootstrapReach: cursor.bootstrapReach,
+        ...carriedState(cursor),
         // A balance that could not be fetched is fetched again next tick.
         lastBalancesDate: issues.length === 0 ? snapshotDate : cursor.lastBalancesDate,
       },
@@ -520,12 +521,13 @@ export class EnableBankingAccountsSource {
     }
 
     const account = session.accounts[accountIndex];
-    const lastBookingDate = cursor.lastBookingDates?.[account.account_key];
+    const today = utcDateOf(this.now());
+    const lastBookingDate = earlierDate(cursor.lastBookingDates?.[account.account_key], today);
     // Accounts first seen after bootstrap (e.g. added on re-consent) have no
     // watermark — use the 90-day fallback window rather than full history.
     const dateFrom = lastBookingDate
       ? minusDays(lastBookingDate, INCREMENTAL_OVERLAP_DAYS)
-      : minusDays(utcDateOf(this.now()), FALLBACK_WINDOW_DAYS);
+      : minusDays(today, FALLBACK_WINDOW_DAYS);
     // Three cases, and the watermark alone separates only two of them.
     //
     // An account walked from the prefetch cache holds its full history and has
@@ -556,7 +558,7 @@ export class EnableBankingAccountsSource {
         strategy: windowStrategy ?? (lastBookingDate ? "default" : "longest"),
       }));
     } catch (err) {
-      if (isStaleContinuationFailure(err, cursor.continuationKey)) {
+      if (this.mayRestartWindow(err, cursor)) {
         return this.restartWindowAfterStaleContinuation(
           account,
           dateFrom,
@@ -568,14 +570,28 @@ export class EnableBankingAccountsSource {
           err,
         );
       }
-      throw err;
+      // The watermark stays where it was, so the next sync asks for the whole
+      // window again.
+      const issue = this.transactionsIssue(session, account, err);
+      const moreAccounts = accountIndex + 1 < session.accounts.length;
+      return {
+        issues: [issue],
+        cursor: moreAccounts
+          ? {
+              ...baseIncrementalCursor(cursor),
+              incStage: "transactions",
+              incrementalAccountIndex: accountIndex + 1,
+            }
+          : baseIncrementalCursor(cursor),
+        hasMore: moreAccounts,
+      };
     }
     const processed = this.processPage(session, account, cursor, page.transactions);
 
     if (page.continuation_key) {
       return {
-        analytics: { tableName: bankTransactionsSchema.tableName, records: processed.records },
-        documents: processed.documents,
+        ...this.transactionOutput(account, processed),
+        issues: [],
         progress: coverage
           ? { phase: "incremental", processed: processed.records.length, ...coverage }
           : undefined,
@@ -585,34 +601,32 @@ export class EnableBankingAccountsSource {
           incrementalAccountIndex: accountIndex,
           continuationKey: page.continuation_key,
           windowStrategy,
-          windowMaxBookingDate: processed.windowMaxBookingDate,
-          windowHashCounts: processed.windowHashCounts,
+          windowRestartedAt: cursor.windowRestartedAt,
+          ...windowState(processed),
         },
         hasMore: true,
       };
     }
 
     // Window complete for this account — promote the watermark.
-    const lastBookingDates = promoteWatermark(
-      cursor.lastBookingDates,
-      account.account_key,
-      processed.windowMaxBookingDate,
-    );
+    const completed = this.completeWindow(cursor, account, processed, dateFrom);
     const moreAccounts = accountIndex + 1 < session.accounts.length;
     return {
-      analytics: { tableName: bankTransactionsSchema.tableName, records: processed.records },
-      documents: processed.documents,
+      ...this.transactionOutput(account, processed, completed.supersededKeys),
+      // Said on every page: an empty list is what clears the report of an
+      // account that could not be read on an earlier sync.
+      issues: [],
       progress: coverage
         ? { phase: "incremental", processed: processed.records.length, ...coverage }
         : undefined,
       cursor: moreAccounts
         ? {
             ...baseIncrementalCursor(cursor),
-            lastBookingDates,
+            ...completed.carried,
             incStage: "transactions",
             incrementalAccountIndex: accountIndex + 1,
           }
-        : { ...baseIncrementalCursor(cursor), lastBookingDates },
+        : { ...baseIncrementalCursor(cursor), ...completed.carried },
       hasMore: moreAccounts,
     };
   }
@@ -655,6 +669,46 @@ export class EnableBankingAccountsSource {
   // ── Shared helpers ────────────────────────────────────────────────
 
   /**
+   * Whether a failed request should start its window over: its continuation
+   * key was refused, and the window has not already started over recently. Past
+   * that the key is not what is wrong, and the failure is the account's.
+   */
+  private mayRestartWindow(err: unknown, cursor: EnableBankingCursor): boolean {
+    const refused = err instanceof SyncError && err.kind === "unknown";
+    if (cursor.continuationKey === undefined || !refused) return false;
+    if (cursor.windowRestartedAt === undefined) return true;
+    const sinceRestart = this.now().getTime() - Date.parse(cursor.windowRestartedAt);
+    return !(sinceRestart < WINDOW_RESTART_INTERVAL_MS);
+  }
+
+  /**
+   * The report for an account whose transactions could not be fetched, so the
+   * bank's other accounts still sync. Throws instead when the failure stops
+   * the whole connection, or when this account is all the connection has and
+   * the sync would otherwise call itself a success.
+   */
+  private transactionsIssue(
+    session: StoredSession,
+    account: StoredSessionAccount,
+    err: unknown,
+  ): SyncIssue {
+    if (!isAccountScopedFailure(err) || session.accounts.length === 1) throw err;
+    const subject = accountSubject(account);
+    log.warn(
+      `Transactions for ${this.accountId} ${subject} unavailable (${err.message}); syncing the other accounts`,
+    );
+    return {
+      code: "transactions-unavailable",
+      scope: "partition",
+      kind: err.kind,
+      count: 1,
+      subject,
+      message: `The transactions of ${subject} could not be refreshed: ${err.message}`,
+      ...(err.remediation ? { remediation: err.remediation } : {}),
+    };
+  }
+
+  /**
    * A transactions request carrying a continuation key was rejected with a
    * non-auth, non-rate-limit 4xx — the key is dead (expired query handle,
    * or minted against a replaced session). Retrying it would wedge the
@@ -672,7 +726,7 @@ export class EnableBankingAccountsSource {
       `Continuation key for ${this.accountId} account …${account.account_key.slice(-6)} was rejected (${(err as Error).message}); restarting the window from ${dateFrom}`,
     );
     return {
-      cursor: restartCursor,
+      cursor: { ...restartCursor, windowRestartedAt: this.now().toISOString() },
       hasMore: true,
     };
   }
@@ -704,7 +758,7 @@ export class EnableBankingAccountsSource {
         balances = await this.client.getBalances(account.uid);
       } catch (err) {
         if (!isAccountScopedFailure(err)) throw err;
-        const subject = `account …${account.account_key.slice(-6)}`;
+        const subject = accountSubject(account);
         log.warn(
           `Balances for ${this.accountId} ${subject} unavailable (${err.message}); syncing transactions anyway`,
         );
@@ -723,6 +777,7 @@ export class EnableBankingAccountsSource {
         accountKey: account.account_key,
         sourceAccountId: this.accountId,
         snapshotDate,
+        accountCurrency: account.currency,
       });
       for (const reason of result.skipped) {
         log.error(`Skipping balance entry for ${this.accountId}: ${reason}`);
@@ -737,12 +792,7 @@ export class EnableBankingAccountsSource {
     account: StoredSessionAccount,
     cursor: EnableBankingCursor,
     transactions: Parameters<typeof processTransactionsPage>[0],
-  ): {
-    records: Record<string, unknown>[];
-    documents: DocumentInput[];
-    windowMaxBookingDate?: string;
-    windowHashCounts: Record<string, number>;
-  } {
+  ): ProcessedPage {
     const hashCounts = { ...(cursor.windowHashCounts ?? {}) };
     const processed = processTransactionsPage(transactions, {
       account,
@@ -764,25 +814,101 @@ export class EnableBankingAccountsSource {
     log.debug(
       `entry_reference present on ${processed.entryRefPresent}/${processed.total} transactions for ${this.accountId}`,
     );
-    const windowMax = laterDate(cursor.windowMaxBookingDate, processed.maxBookingDate);
+    const windowMaxBookingDate = laterDate(cursor.windowMaxBookingDate, processed.maxBookingDate);
+    const previous = cursor.recentSeen?.[account.account_key];
+    let windowSeen = { ...(cursor.windowSeen ?? {}), ...processed.seen };
+    if (!previous && windowMaxBookingDate) {
+      // A first walk covers years and has nothing to compare against; only
+      // what the next window will list again is worth carrying.
+      windowSeen = seenSince(windowSeen, this.overlapStart(windowMaxBookingDate));
+    }
     return {
       records: processed.records,
       documents: processed.documents,
-      windowMaxBookingDate: windowMax,
+      // Rows stored by an earlier version can sit under another key. Once an
+      // account has a recorded window, its rows are all under current ones.
+      retiredKeys: previous ? [] : processed.formerKeys,
+      windowMaxBookingDate,
       windowHashCounts: hashCounts,
+      windowSeen,
     };
   }
-}
 
-/**
- * Whether a transactions fetch failed because its continuation key is dead.
- * The client maps non-auth, non-rate-limit 4xx statuses to
- * `SyncError("unknown")`; when the request carried a continuation key, that
- * kind means the key itself was rejected (auth and rate-limit failures keep
- * their own routing, and 5xx/network errors stay retryable as-is).
- */
-function isStaleContinuationFailure(err: unknown, continuationKey: string | undefined): boolean {
-  return continuationKey !== undefined && err instanceof SyncError && err.kind === "unknown";
+  /** Where the window after one that reached `bookingDate` starts. */
+  private overlapStart(bookingDate: string): string {
+    return minusDays(
+      earlierDate(bookingDate, utcDateOf(this.now())) ?? bookingDate,
+      INCREMENTAL_OVERLAP_DAYS,
+    );
+  }
+
+  /**
+   * Close an account's window: promote its watermark, and retire the rows the
+   * bank now lists under another key. `dateFrom` is where the window began, or
+   * undefined for a first walk.
+   */
+  private completeWindow(
+    cursor: EnableBankingCursor,
+    account: StoredSessionAccount,
+    processed: ProcessedPage,
+    dateFrom: string | undefined,
+  ): { carried: ReturnType<typeof carriedState>; supersededKeys: string[] } {
+    const key = account.account_key;
+    const carried = carriedState(cursor);
+    // Never past today: a bank can book ahead, and a window starting from a
+    // future date would skip everything booked before it.
+    const watermark = laterDate(
+      earlierDate(carried.lastBookingDates[key], utcDateOf(this.now())),
+      earlierDate(processed.windowMaxBookingDate, utcDateOf(this.now())),
+    );
+    const previous = carried.recentSeen?.[key] ?? {};
+    const superseded = supersededKeys(previous, processed.windowSeen, dateFrom ?? "");
+    const gone = new Set(superseded);
+    const listed = {
+      ...Object.fromEntries(Object.entries(previous).filter(([k]) => !gone.has(k))),
+      ...processed.windowSeen,
+    };
+    return {
+      supersededKeys: superseded,
+      carried: {
+        ...carried,
+        lastBookingDates: watermark
+          ? { ...carried.lastBookingDates, [key]: watermark }
+          : carried.lastBookingDates,
+        recentSeen: {
+          ...(carried.recentSeen ?? {}),
+          [key]: watermark ? seenSince(listed, this.overlapStart(watermark)) : listed,
+        },
+      },
+    };
+  }
+
+  /** A page's rows and documents, with the ones they replace removed. */
+  private transactionOutput(
+    account: StoredSessionAccount,
+    processed: ProcessedPage,
+    superseded: string[] = [],
+  ): Pick<Result, "analytics" | "documents" | "deletedExternalIds"> {
+    const retired = [...processed.retiredKeys, ...superseded];
+    return {
+      analytics: {
+        tableName: bankTransactionsSchema.tableName,
+        records: processed.records,
+        ...(retired.length > 0
+          ? {
+              deletedKeys: retired.map((transaction_key) => ({
+                account_key: account.account_key,
+                transaction_key,
+              })),
+            }
+          : {}),
+      },
+      documents: processed.documents,
+      ...(retired.length > 0
+        ? { deletedExternalIds: retired.map((key) => `${account.account_key}:${key}`) }
+        : {}),
+    };
+  }
 }
 
 /**
@@ -794,31 +920,57 @@ function isAccountScopedFailure(err: unknown): err is SyncError {
   return err instanceof SyncError && (err.kind === "transient" || err.kind === "unknown");
 }
 
-/** Incremental cursor with all transient in-tick/window state cleared. */
+/** The name an account goes by where its full number must not appear. */
+function accountSubject(account: StoredSessionAccount): string {
+  return `account …${account.account_key.slice(-6)}`;
+}
+
 /**
- * The cursor an incremental stage hands to the next one.
+ * What every cursor carries from one account, stage and tick to the next.
  *
- * Built field by field rather than spread, so anything not named here is
- * dropped at the first stage transition — which is silent, and survives a
- * typecheck, because every field is optional.
+ * Cursors are built field by field rather than spread, so that window state
+ * never leaks into the next window. Every field is optional, so a typecheck
+ * cannot see one left out: a field that has to survive belongs here.
  */
-function baseIncrementalCursor(cursor: EnableBankingCursor): EnableBankingCursor {
+function carriedState(cursor: EnableBankingCursor | null) {
   return {
-    phase: "incremental",
-    lastBookingDates: cursor.lastBookingDates ?? {},
-    lastBalancesDate: cursor.lastBalancesDate,
-    bootstrapReach: cursor.bootstrapReach,
+    lastBookingDates: cursor?.lastBookingDates ?? {},
+    bootstrapReach: cursor?.bootstrapReach,
+    recentSeen: cursor?.recentSeen,
   };
 }
 
-function promoteWatermark(
-  lastBookingDates: Record<string, string> | undefined,
-  accountKey: string,
-  windowMax: string | undefined,
-): Record<string, string> {
-  const next = { ...(lastBookingDates ?? {}) };
-  const existing = next[accountKey];
-  const promoted = laterDate(existing, windowMax);
-  if (promoted) next[accountKey] = promoted;
-  return next;
+/** What a window carries from one of its pages to the next. */
+function windowState(processed: ProcessedPage) {
+  return {
+    windowMaxBookingDate: processed.windowMaxBookingDate,
+    windowHashCounts: processed.windowHashCounts,
+    windowSeen: processed.windowSeen,
+  };
+}
+
+/** A page that adds nothing to the window `cursor` is in. */
+function emptyPage(cursor: EnableBankingCursor): ProcessedPage {
+  return {
+    records: [],
+    documents: [],
+    retiredKeys: [],
+    windowMaxBookingDate: cursor.windowMaxBookingDate,
+    windowHashCounts: cursor.windowHashCounts ?? {},
+    windowSeen: cursor.windowSeen ?? {},
+  };
+}
+
+/** Incremental cursor with all transient in-tick/window state cleared. */
+function baseIncrementalCursor(cursor: EnableBankingCursor): EnableBankingCursor {
+  return {
+    phase: "incremental",
+    lastBalancesDate: cursor.lastBalancesDate,
+    ...carriedState(cursor),
+  };
+}
+
+/** The earlier of a date that may be absent and a limit. */
+function earlierDate(date: string | undefined, limit: string): string | undefined {
+  return date !== undefined && date > limit ? limit : date;
 }

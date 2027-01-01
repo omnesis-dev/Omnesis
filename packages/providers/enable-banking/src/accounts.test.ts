@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { clearSecretFileKeyCacheForTests, ensureInstallRootKey } from "@omnesis/core";
 import { ProviderId, SourceId, SyncError } from "@omnesis/types";
-import { rowsFor, tablesWritten } from "@omnesis/source-sdk/testing";
+import { deletionKeysFor, rowsFor, tablesWritten } from "@omnesis/source-sdk/testing";
 import { EnableBankingAccountsSource, minusDays, utcDateOf } from "./accounts.js";
 import {
   bootstrapAccountDir,
@@ -574,9 +574,9 @@ describe("phase: incremental", () => {
         remediation: expect.objectContaining({ summary: "Your bank returned an error" }),
       },
     ]);
-    // Only the balances page assessed issues; the transactions pages do not
-    // claim the failure has cleared.
-    expect(run.pages.filter((p) => p.issues !== undefined)).toHaveLength(1);
+    // The collector adds up the issues of a run's pages, so the transactions
+    // pages that follow report nothing of their own and clear nothing either.
+    expect(run.pages.flatMap((p) => p.issues ?? [])).toHaveLength(1);
 
     // The snapshot date is not advanced, so the next tick fetches balances
     // again; once the bank answers, the page reports the issue cleared.
@@ -703,19 +703,93 @@ describe("phase: incremental", () => {
     expect(rowsFor(retryPage, "bank_transactions")).toHaveLength(1);
   });
 
-  test("an unknown failure WITHOUT a continuation key still propagates", async () => {
-    const failing = new (class extends FakeClient {
-      override async getTransactions(): Promise<EbTransactionsPage> {
-        throw new SyncError("unknown", "Enable Banking request failed (HTTP 400).");
+  /** A client whose transactions requests fail for one account. */
+  function failingFor(uid: string, err: Error): FakeClient {
+    return new (class extends FakeClient {
+      override async getTransactions(
+        requested: string,
+        params: GetTransactionsParams = {},
+      ): Promise<EbTransactionsPage> {
+        if (requested !== uid) return super.getTransactions(requested, params);
+        this.transactionsCalls.push({ uid: requested, params });
+        throw err;
       }
     })();
-    const source = new EnableBankingAccountsSource(failing, providerId, sourceId, ACCOUNT_ID, {
-      now: () => NOW,
-      configDir,
+  }
+
+  test("one account the bank refuses is reported while the others sync", async () => {
+    client = failingFor(
+      "uid-eur-1",
+      new EnableBankingRequestError("refused", 404, "ACCOUNT_DOES_NOT_EXIST"),
+    );
+    client.transactionPagesByUid.set("uid-usd-1", [
+      { transactions: [txn({ booking_date: "2026-05-30" })] },
+    ]);
+    const { pages, cursor } = await runTick(makeSource(), incrementalCursor());
+
+    expect(pages.flatMap((p) => rowsFor(p, "bank_transactions"))).toHaveLength(1);
+    expect(pages.flatMap((p) => p.issues ?? [])).toEqual([
+      expect.objectContaining({
+        code: "transactions-unavailable",
+        subject: "account …sh-eur",
+        kind: "unknown",
+      }),
+    ]);
+    // Only the account that was read moves on.
+    expect(cursor?.lastBookingDates).toEqual({
+      "hash-eur": "2026-05-25",
+      "hash-usd": "2026-05-30",
     });
-    await expect(source.syncStructured(incrementalCursor())).rejects.toMatchObject({
+
+    // The next clean sync says so, which is what clears the report.
+    client = new FakeClient();
+    const clean = await runTick(makeSource(), cursor);
+    expect(clean.pages.some((p) => p.issues !== undefined)).toBe(true);
+    expect(clean.pages.flatMap((p) => p.issues ?? [])).toEqual([]);
+  });
+
+  test("a connection whose only account is refused fails the sync", async () => {
+    const session = makeSession();
+    session.accounts = session.accounts.slice(0, 1);
+    saveSession(ACCOUNT_ID, session, configDir);
+    client = failingFor("uid-eur-1", new SyncError("unknown", "refused"));
+    await expect(makeSource().syncStructured(incrementalCursor())).rejects.toMatchObject({
       kind: "unknown",
     });
+  });
+
+  test("a continuation key that keeps being refused restarts the window once, not forever", async () => {
+    client = new (class extends FakeClient {
+      override async getTransactions(
+        uid: string,
+        params: GetTransactionsParams = {},
+      ): Promise<EbTransactionsPage> {
+        this.transactionsCalls.push({ uid, params });
+        if (params.continuationKey) throw new SyncError("unknown", "refused");
+        return uid === "uid-eur-1"
+          ? { transactions: [txn()], continuation_key: "ck-1" }
+          : { transactions: [] };
+      }
+    })();
+    const { pages } = await runTick(makeSource(), incrementalCursor());
+    expect(client.transactionsCalls.filter((c) => c.uid === "uid-eur-1")).toHaveLength(4);
+    expect(pages.flatMap((p) => p.issues ?? [])).toHaveLength(1);
+  });
+
+  test("a transaction dated ahead never moves the window past today", async () => {
+    client.transactionPagesByUid.set("uid-eur-1", [
+      { transactions: [txn({ booking_date: "2026-09-01" })] },
+    ]);
+    const first = await runTick(makeSource(), incrementalCursor());
+    expect(first.cursor?.lastBookingDates?.["hash-eur"]).toBe(utcDateOf(NOW));
+
+    // A cursor already carrying a future date recovers on its own.
+    client = new FakeClient();
+    await runTick(
+      makeSource(),
+      incrementalCursor({ lastBookingDates: { "hash-eur": "2027-01-01" } }),
+    );
+    expect(client.transactionsCalls[0].params.dateFrom).toBe(minusDays(utcDateOf(NOW), 7));
   });
 
   test("an auth failure on a continuation request keeps its auth routing", async () => {
@@ -946,5 +1020,78 @@ describe("a bank that serves less than the requested period", () => {
     expect(eurCalls()).toEqual([
       expect.objectContaining({ dateFrom: "2026-05-18", strategy: "default" }),
     ]);
+  });
+});
+
+describe("a bank that changes a transaction's identifier", () => {
+  const start: EnableBankingCursor = {
+    phase: "incremental",
+    lastBookingDates: { "hash-eur": "2026-05-25", "hash-usd": "2026-05-20" },
+    lastBalancesDate: "2026-06-01",
+  };
+  const sync = async (cursor: EnableBankingCursor | null, transactions: EbTransaction[]) => {
+    client.transactionPagesByUid.set("uid-eur-1", [{ transactions }]);
+    const run = await runTick(makeSource(), cursor);
+    return {
+      cursor: run.cursor,
+      deleted: run.pages.flatMap((p) => deletionKeysFor(p, "bank_transactions")),
+      documents: run.pages.flatMap((p) => p.deletedExternalIds ?? []),
+    };
+  };
+  const purchase = (ref: string, overrides: Partial<EbTransaction> = {}) =>
+    txn({
+      entry_reference: ref,
+      booking_date: "2026-05-28",
+      value_date: "2026-05-27",
+      ...overrides,
+    });
+
+  test("replaces the row and the document when a reference is re-issued", async () => {
+    const first = await sync(start, [purchase("old")]);
+    expect(first.deleted).toEqual([]);
+    // The booking date moves along with the reference; the value date does not.
+    const second = await sync(first.cursor, [purchase("new", { booking_date: "2026-05-29" })]);
+    expect(second.deleted).toEqual([{ account_key: "hash-eur", transaction_key: "old" }]);
+    expect(second.documents).toEqual(["hash-eur:old"]);
+    // Settled: the next sync has nothing left to replace.
+    expect((await sync(second.cursor, [purchase("new")])).deleted).toEqual([]);
+  });
+
+  test("keeps the stored row while its replacement cannot be read", async () => {
+    const first = await sync(start, [purchase("old")]);
+    const unreadable = purchase("new", {
+      transaction_id: "old",
+      transaction_amount: { currency: "EUR", amount: "not-a-number" },
+    });
+    expect((await sync(first.cursor, [unreadable])).deleted).toEqual([]);
+    const withoutReference = { ...unreadable, entry_reference: null };
+    expect((await sync(start, [withoutReference])).deleted).toEqual([]);
+  });
+
+  test("keeps two real purchases that look the same", async () => {
+    const first = await sync(start, [purchase("a")]);
+    const second = await sync(first.cursor, [purchase("a"), purchase("b")]);
+    expect(second.deleted).toEqual([]);
+  });
+
+  test("keeps a transaction the bank merely leaves out", async () => {
+    const first = await sync(start, [purchase("a")]);
+    expect((await sync(first.cursor, [])).deleted).toEqual([]);
+    const other = purchase("b", { transaction_amount: { currency: "EUR", amount: "99.00" } });
+    expect((await sync(first.cursor, [other])).deleted).toEqual([]);
+  });
+
+  test("a transaction_id that changes on every fetch makes no new row", async () => {
+    const unstable = (id: string) => purchase("", { entry_reference: null, transaction_id: id });
+    const first = await sync(start, [unstable("tid-1")]);
+    // A row stored under the id itself is retired the first time round.
+    expect(first.deleted).toEqual([{ account_key: "hash-eur", transaction_key: "tid-1" }]);
+    client.transactionPagesByUid.set("uid-eur-1", [{ transactions: [unstable("tid-2")] }]);
+    const run = await runTick(makeSource(), first.cursor);
+    const keys = run.pages
+      .flatMap((p) => rowsFor(p, "bank_transactions"))
+      .map((r) => r.transaction_key);
+    expect(Object.keys(first.cursor?.recentSeen?.["hash-eur"] ?? {})).toEqual(keys);
+    expect(run.pages.flatMap((p) => deletionKeysFor(p, "bank_transactions"))).toEqual([]);
   });
 });

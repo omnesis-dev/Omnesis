@@ -30,14 +30,16 @@
  * invalidated by data changing underneath the run
  * (`TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION`), whose documented remedy is
  * to restart from the cursor the run BEGAN with, which is carried on the cursor
- * as `loopStartCursor`.
+ * as `loopStartCursor`. An empty string there means the run began with no cursor.
+ * Pending rows the invalidated pages added are checked off as the replay adds
+ * them again, and the ones it does not are deleted.
  */
 
 import { createLogger } from "@omnesis/core";
 import { PLAID_SYNC_MUTATION_CODE, PlaidApiError } from "./client.js";
 import { processTransactions } from "./normalizer.js";
 import {
-  PLAID_HISTORICAL_UPDATE_COMPLETE,
+  PLAID_HISTORY_PENDING_STATUSES,
   parseTransactionRows,
   plaidTransactionsSchema,
 } from "./schemas.js";
@@ -74,6 +76,12 @@ export const PLAID_BACKFILL_WAIT_MS = 10 * 60 * 1000;
 
 /** How long a page that carries no progress holds before asking Plaid again. */
 const PLAID_WAIT_PACE_MS = 20_000;
+
+/**
+ * Pending transactions followed across a restart. An item has a few dozen at
+ * most; the cap keeps the cursor small whatever Plaid serves.
+ */
+export const PLAID_MAX_TRACKED_PENDING = 1_000;
 
 /** Restarts one sync will absorb before leaving a churning item to the next. */
 export const PLAID_MAX_PAGINATION_RESTARTS = 5;
@@ -167,7 +175,7 @@ export class PlaidTransactionsSource {
         // On the first page of a run there is no separate starting cursor —
         // the cursor in hand IS where the run began, and dropping it would
         // replay the item's whole history.
-        const restartFrom = cursor?.loopStartCursor ?? cursor?.transactionsCursor;
+        const restartFrom = runStart(cursor);
         const restarts = (cursor?.paginationRestarts ?? 0) + 1;
         // An item whose data keeps moving under the run would otherwise restart
         // for the whole sync window. Give the rest to the next scheduled run.
@@ -198,6 +206,10 @@ export class PlaidTransactionsSource {
             loopStartCursor: giveUp ? undefined : restartFrom,
             lastSnapshotDate: cursor?.lastSnapshotDate,
             paginationRestarts: giveUp ? undefined : restarts,
+            unconfirmedPendingIds: trackedIds([
+              ...(cursor?.unconfirmedPendingIds ?? []),
+              ...(cursor?.runPendingIds ?? []),
+            ]),
           },
           hasMore: !giveUp || SNAPSHOT_PHASES.has(next),
         };
@@ -232,19 +244,29 @@ export class PlaidTransactionsSource {
     // both are addressed by transaction_id, which Plaid keys per item. The
     // gateway scopes a page's deletes by the source instance, so a delete never
     // reaches a sibling item's rows.
-    const deletedIds = page.removed.map((r) => r.transaction_id);
+    const removedIds = page.removed.map((r) => r.transaction_id);
+
+    // A pending row an invalidated run added is settled once this run lists it.
+    // The run's last page settles the rest: Plaid no longer has them.
+    const listed = new Set([...rowIds(page.added), ...rowIds(page.modified), ...removedIds]);
+    const unconfirmed = (cursor?.unconfirmedPendingIds ?? []).filter((id) => !listed.has(id));
+    const deletedIds = page.has_more ? removedIds : [...removedIds, ...unconfirmed];
+    const removed = new Set(removedIds);
+    const runPending = [...(cursor?.runPendingIds ?? []), ...pendingIds(page.added)].filter(
+      (id) => !removed.has(id),
+    );
     const deletedKeys = deletedIds.map((transaction_id) => ({
       item_id: this.itemId,
       transaction_id,
     }));
     const deletedExternalIds = deletedIds.map((id) => `${this.itemId}:${id}`);
 
-    // Plaid is still filling in the item's history when the status is short of
-    // complete: keep asking rather than idling, until the wait runs out.
+    // Plaid is still filling in the item's history: keep asking rather than
+    // idling, until the wait runs out.
     const backfilling =
       !page.has_more &&
       page.transactions_update_status !== undefined &&
-      page.transactions_update_status !== PLAID_HISTORICAL_UPDATE_COMPLETE;
+      PLAID_HISTORY_PENDING_STATUSES.has(page.transactions_update_status);
     const waitSince = backfilling
       ? (cursor?.backfillWaitSince ?? this.now().toISOString())
       : undefined;
@@ -293,17 +315,50 @@ export class PlaidTransactionsSource {
       cursor: {
         phase: nextPhase,
         transactionsCursor: page.next_cursor,
-        // The run's restart point: the cursor it began with, kept for as long
-        // as the pagination run continues and dropped once it is caught up.
-        loopStartCursor: morePages
-          ? (cursor?.loopStartCursor ?? cursor?.transactionsCursor)
-          : undefined,
+        // What a restart needs, kept for as long as the pagination run
+        // continues. Polling for history Plaid is still pulling begins a new
+        // run from the cursor just reached.
+        ...(page.has_more
+          ? {
+              loopStartCursor: runStart(cursor),
+              paginationRestarts: cursor?.paginationRestarts,
+              runPendingIds: trackedIds(runPending),
+              unconfirmedPendingIds: trackedIds(unconfirmed),
+            }
+          : {}),
         lastSnapshotDate: cursor?.lastSnapshotDate,
         backfillWaitSince: keepWaiting ? waitSince : undefined,
       },
       hasMore,
     };
   }
+}
+
+/**
+ * The delta cursor the current pagination run began with. On a run's first page
+ * that is the cursor in hand; an item's very first run begins with none, which
+ * is recorded as `""` so that later pages still know where to restart.
+ */
+function runStart(cursor: PlaidCursor | null): string {
+  return cursor?.loopStartCursor ?? cursor?.transactionsCursor ?? "";
+}
+
+/** The ids to carry on the cursor: unique, capped, and absent when there are none. */
+function trackedIds(ids: readonly string[]): string[] | undefined {
+  const unique = [...new Set(ids)].slice(0, PLAID_MAX_TRACKED_PENDING);
+  return unique.length > 0 ? unique : undefined;
+}
+
+/** Transaction ids of raw page rows, readable or not, so a malformed row still counts as listed. */
+function rowIds(rows: readonly unknown[]): string[] {
+  return rows.flatMap((row) => {
+    const id = (row as { transaction_id?: unknown } | null)?.transaction_id;
+    return typeof id === "string" ? [id] : [];
+  });
+}
+
+function pendingIds(rows: readonly unknown[]): string[] {
+  return rowIds(rows.filter((row) => (row as { pending?: unknown } | null)?.pending === true));
 }
 
 /**

@@ -36,6 +36,7 @@
 import { assertNever, createLogger } from "@omnesis/core";
 import { SyncError } from "@omnesis/types";
 import { plaidBalancesSchema, plaidHoldingsSchema } from "./schemas.js";
+import { PLAID_ACCESS_NOT_GRANTED, PlaidApiError } from "./client.js";
 import { PlaidSnapshotSource, utcDateOf } from "./snapshot.js";
 import { PlaidTransactionsSource } from "./transactions.js";
 import type { AnalyticsTableSchema, StructuredSyncResult, SyncOptions } from "@omnesis/source-sdk";
@@ -101,7 +102,10 @@ export class PlaidSyncSource {
           c,
           opts,
           () => this.snapshots.balancesPage(c, opts),
-          { phase: "incremental", lastSnapshotDate: c.lastSnapshotDate },
+          // Everything else the cursor carries survives: without the delta
+          // cursor the next run would replay the whole history, and would never
+          // hear about what was removed in between.
+          { ...c, phase: "incremental", snapshotDate: undefined },
           plaidBalancesSchema,
         );
       case "snapshot-holdings":
@@ -156,10 +160,18 @@ export class PlaidSyncSource {
       return await run();
     } catch (err) {
       if (opts?.signal?.aborted) throw err;
+      // Declining to share investments says nothing about the transactions and
+      // balances this item does share, so it must not stop them.
+      const investmentsDeclined =
+        cursor.phase === "snapshot-holdings" &&
+        err instanceof PlaidApiError &&
+        err.errorCode === PLAID_ACCESS_NOT_GRANTED;
       // A revoked consent must park the source in needs-auth, and a rate limit
       // carries the delay the collector backs off by — neither is this leg's
       // to swallow.
-      if (err instanceof SyncError && (err.kind === "auth" || err.kind === "rate-limit")) throw err;
+      const stopsTheItem =
+        err instanceof SyncError && (err.kind === "auth" || err.kind === "rate-limit");
+      if (stopsTheItem && !investmentsDeclined) throw err;
       log.warn(
         `Plaid item ${this.itemId}: skipping the ${cursor.phase} snapshot this run ` +
           `(${(err as Error).message})`,

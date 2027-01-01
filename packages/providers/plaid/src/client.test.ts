@@ -251,6 +251,28 @@ describe("PlaidClient error mapping", () => {
     },
   );
 
+  test("a null field beside the error_code does not hide it", async () => {
+    await expect(
+      clientReturning(400, {
+        error_type: null,
+        error_code: "ITEM_LOGIN_REQUIRED",
+        error_message: null,
+        request_id: null,
+      }).itemGet("a"),
+    ).rejects.toMatchObject({ kind: "auth", errorCode: "ITEM_LOGIN_REQUIRED" });
+  });
+
+  test.each([
+    ["TRANSACTIONS_SYNC_ITEM_LIMIT_EXCEEDED", "more transactions than Plaid can sync"],
+    ["INSTITUTION_NO_LONGER_SUPPORTED", "no longer supports"],
+  ])("%s says what the operator can do", async (code, advice) => {
+    const err: unknown = await clientReturning(400, { error_code: code })
+      .transactionsSync({ accessToken: "a" })
+      .catch((e: unknown) => e);
+    expect(err).toMatchObject({ kind: "unknown", errorCode: code });
+    expect((err as Error).message).toContain(advice);
+  });
+
   test("an error_code that is not Plaid-shaped is dropped from the message", async () => {
     const hostile = "<script>".padEnd(300, "x");
     const err: unknown = await clientReturning(400, { error_code: hostile })
@@ -275,7 +297,12 @@ describe("PlaidClient error mapping", () => {
     ).rejects.toMatchObject({ kind: "auth" });
   });
 
-  test.each(["INVALID_API_KEYS", "INVALID_CLIENT_ID", "INVALID_SECRET"])(
+  test.each([
+    "INVALID_API_KEYS",
+    "INVALID_CLIENT_ID",
+    "INVALID_SECRET",
+    "UNAUTHORIZED_ENVIRONMENT",
+  ])(
     "%s scopes the failure to the whole connection — every item shares this app credential",
     async (code) => {
       await expect(clientReturning(400, { error_code: code }).itemGet("a")).rejects.toMatchObject({

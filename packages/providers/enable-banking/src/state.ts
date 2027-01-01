@@ -35,10 +35,10 @@
  * compromise, it is what this design already does on its own worst day (a
  * crash between "the last cached page drained" and "the next cursor write").
  *
- * The one field that is not bounded by account count is `windowHashCounts` —
- * occurrence counts for the rare transaction that arrives with neither
- * `entry_reference` nor `transaction_id` and has to be deduplicated by
- * content hash instead. It accumulates across every page of one account's
+ * The fields not bounded by account count are `recentSeen` and `windowSeen`,
+ * which hold the transactions of the overlap window, and `windowHashCounts` —
+ * occurrence counts for transactions that arrive without an `entry_reference`
+ * and have to be deduplicated by content hash instead. That one accumulates across every page of one account's
  * bootstrap walk before being dropped when that account finishes
  * (`advanceBootstrapAccount` does not carry it forward), so its ceiling is
  * sized against one account's full history, not the whole connection.
@@ -87,6 +87,14 @@ function isOptionalNumberMap(value: unknown): boolean {
   );
 }
 
+function isOptionalSeenByAccount(value: unknown): boolean {
+  return (
+    value === undefined ||
+    (isRecord(value) &&
+      Object.values(value).every((v) => v !== undefined && isOptionalStringMap(v)))
+  );
+}
+
 export const enableBankingStateSpec: SourceStateSpec<EnableBankingCursor> = {
   version: 1,
 
@@ -107,6 +115,10 @@ export const enableBankingStateSpec: SourceStateSpec<EnableBankingCursor> = {
     if (!isOptionalNumberMap(value.windowHashCounts)) return null;
     if (!isOptionalStringMap(value.lastBookingDates)) return null;
     if (!isOptionalStringMap(value.bootstrapReach)) return null;
+    if (!isOptionalString(value.windowStrategy)) return null;
+    if (!isOptionalString(value.windowRestartedAt)) return null;
+    if (!isOptionalStringMap(value.windowSeen)) return null;
+    if (!isOptionalSeenByAccount(value.recentSeen)) return null;
     if (!isOptionalString(value.lastBalancesDate)) return null;
     if (value.incStage !== undefined && !IN_STAGES.has(value.incStage as string)) return null;
     if (!isOptionalNumber(value.incrementalAccountIndex)) return null;
@@ -115,7 +127,7 @@ export const enableBankingStateSpec: SourceStateSpec<EnableBankingCursor> = {
 
   /**
    * A runaway guard, not a capacity limit. See the module comment:
-   * `windowHashCounts` is the one field here that grows with transaction
+   * `windowHashCounts` is the field here that grows with transaction
    * volume rather than with account count, bounded by one account's full
    * bootstrap history before it is dropped. The ceiling sits well above what
    * even a large personal account's hash-fallback transactions could

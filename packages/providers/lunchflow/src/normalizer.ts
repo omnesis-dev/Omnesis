@@ -154,9 +154,9 @@ export interface AccountRecordOptions {
   syncedAt: string;
   /**
    * Currency to record when the account object itself carries none. Lunch
-   * Flow's `GET /accounts` omits currency entirely, so the source derives it
-   * from the account's transactions/balance and passes it here; an explicit
-   * `account.currency` (other aggregators, or the synthetic twin) still wins.
+   * Flow's `GET /accounts` can omit it, so the source derives it from the
+   * account's transactions/balance and passes it here; an explicit
+   * `account.currency` still wins.
    */
   currency?: string | null;
 }

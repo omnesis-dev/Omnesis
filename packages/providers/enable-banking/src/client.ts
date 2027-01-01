@@ -32,6 +32,40 @@ const EB_ASPSP_ERROR = "ASPSP_ERROR";
 /** The bank does not serve the requested transaction dates. */
 const EB_WRONG_TRANSACTIONS_PERIOD = "WRONG_TRANSACTIONS_PERIOD";
 
+/** The bank did not answer Enable Banking in time. */
+const EB_ASPSP_TIMEOUT = "ASPSP_TIMEOUT";
+
+/** The bank's cap on fetches made while its customer is away. */
+const EB_ASPSP_RATE_LIMIT = "ASPSP_RATE_LIMIT_EXCEEDED";
+
+/**
+ * The consent is over, or the bank wants its customer back before it answers
+ * again. Only reconnecting clears these, whatever HTTP status carries them.
+ */
+const EB_CONSENT_OVER_CODES: ReadonlySet<string> = new Set([
+  "EXPIRED_SESSION",
+  "CLOSED_SESSION",
+  "REVOKED_SESSION",
+  "SESSION_DOES_NOT_EXIST",
+  "WRONG_SESSION_STATUS",
+  "ASPSP_PSU_ACTION_REQUIRED",
+]);
+
+/** One account the consent no longer reaches; the others are unaffected. */
+const EB_ACCOUNT_UNAVAILABLE_CODES: ReadonlySet<string> = new Set([
+  "ACCOUNT_DOES_NOT_EXIST",
+  "ASPSP_ACCOUNT_NOT_ACCESSIBLE",
+]);
+
+const ACCOUNT_UNAVAILABLE_REMEDIATION: SyncRemediation = {
+  summary: "Reconnect this bank if the account is still open",
+  steps: [
+    "Your bank no longer shares this account. That is expected if it was closed.",
+    "If it is still open, reconnect the bank from its source in the portal and include the account.",
+  ],
+  restartRequired: false,
+};
+
 const ASPSP_ERROR_REMEDIATION: SyncRemediation = {
   summary: "Your bank returned an error",
   steps: [
@@ -104,8 +138,9 @@ export interface EnableBankingTransport {
  * `rate-limit` carries the 6-hour `retryAfterMs` hint the sync engine
  * honors — it parks the source in `rate-limited` and defers the next tick
  * to that deadline — and `transient`/`network` retry on the next tick. A
- * failure the bank reported (`ASPSP_ERROR`, whatever its status) is
- * `transient` and carries a remediation.
+ * failure the bank reported (`ASPSP_ERROR` or a timeout, whatever its status)
+ * is `transient` and carries a remediation. Enable Banking documents its error
+ * codes but not the HTTP status of each, so a code decides before the status.
  * Error messages carry status + safe summary only — never tokens, JWTs,
  * or response bodies.
  */
@@ -228,7 +263,7 @@ export class EnableBankingClient implements EnableBankingTransport {
     if (!res.ok) {
       const code = await safeErrorCode(res);
       const suffix = code ? ` (${code})` : "";
-      if (code === EB_ASPSP_ERROR) {
+      if (code === EB_ASPSP_ERROR || code === EB_ASPSP_TIMEOUT || res.status === 408) {
         // Enable Banking relays the bank's own failure, usually as a 400. The
         // request was fine; the bank was not, and it typically recovers.
         throw new SyncError(
@@ -237,13 +272,25 @@ export class EnableBankingClient implements EnableBankingTransport {
           { remediation: ASPSP_ERROR_REMEDIATION },
         );
       }
-      if (res.status === 401 || res.status === 403) {
+      if (code && EB_ACCOUNT_UNAVAILABLE_CODES.has(code)) {
+        throw new EnableBankingRequestError(
+          `The bank no longer shares this account with Enable Banking (HTTP ${res.status})${suffix}.`,
+          res.status,
+          code,
+          ACCOUNT_UNAVAILABLE_REMEDIATION,
+        );
+      }
+      if (
+        (code && EB_CONSENT_OVER_CODES.has(code)) ||
+        // A rate limit named in the body stays one, whatever its status.
+        ((res.status === 401 || res.status === 403) && code !== EB_ASPSP_RATE_LIMIT)
+      ) {
         throw new SyncError(
           "auth",
           `Enable Banking rejected the request (HTTP ${res.status})${suffix} — the session or application key may need re-authorization.`,
         );
       }
-      if (res.status === 429) {
+      if (res.status === 429 || code === EB_ASPSP_RATE_LIMIT) {
         // ASPSP unattended-access cap — surface the deadline to the
         // scheduler immediately, never sleep through it in-tick. The cap is
         // the bank's own per-PSU/per-consent allowance, not a budget Enable
@@ -251,7 +298,7 @@ export class EnableBankingClient implements EnableBankingTransport {
         // against this one connected account.
         throw new SyncError(
           "rate-limit",
-          `Enable Banking rate limit (HTTP 429)${suffix} — ASPSP unattended-access cap reached; retrying in ~6h.`,
+          `Enable Banking rate limit (HTTP ${res.status})${suffix} — ASPSP unattended-access cap reached; retrying in ~6h.`,
           { retryAfterMs: EB_RATE_LIMIT_RETRY_MS, quota: { kind: "account" } },
         );
       }
@@ -296,8 +343,9 @@ export class EnableBankingRequestError extends SyncError {
     message: string,
     readonly status: number,
     readonly errorCode: string | undefined,
+    remediation?: SyncRemediation,
   ) {
-    super("unknown", message);
+    super("unknown", message, remediation ? { remediation } : undefined);
     this.name = "EnableBankingRequestError";
   }
 }

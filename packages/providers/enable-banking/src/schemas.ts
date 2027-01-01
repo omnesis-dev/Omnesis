@@ -274,7 +274,7 @@ export const bankBalancesSchema: AnalyticsTableSchema = {
       name: "balance_type",
       type: "VARCHAR",
       description:
-        "Balance type reported by the bank (CLBD closing booked, ITAV interim available, …)",
+        "Balance type reported by the bank (CLBD closing booked, ITAV interim available, …). An account that reports one type in several currencies stores the others as <type>:<currency>, such as CLBD:USD",
     },
     { name: "amount", type: "DECIMAL(18,4)", description: "Balance amount (exact decimal)" },
     { name: "currency", type: "VARCHAR", description: "Balance currency", nullable: true },

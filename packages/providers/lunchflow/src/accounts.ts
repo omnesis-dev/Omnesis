@@ -14,7 +14,12 @@ import {
   processTransactionsPage,
   toAccountContext,
 } from "./normalizer.js";
-import { LunchflowAccountGoneError } from "./client.js";
+import {
+  LUNCHFLOW_BALANCE_UNAVAILABLE,
+  LUNCHFLOW_RECONNECTION_REQUIRED,
+  LunchflowAccountGoneError,
+  LunchflowAccountUnavailableError,
+} from "./client.js";
 import type { StructuredSyncResult } from "@omnesis/source-sdk";
 import type { ProviderId, SourceId, SyncIssue } from "@omnesis/types";
 import type { LunchflowTransport } from "./client.js";
@@ -45,6 +50,37 @@ function unreadAccountIssue(name: string, reason: string): SyncIssue {
       ],
       restartRequired: false,
     },
+  };
+}
+
+/**
+ * The report for an account whose request failed, or null for a failure the
+ * owner has nothing to learn from. Throws a failure that reaches every account.
+ */
+function accountFailureIssue(
+  account: LunchflowCursorAccount,
+  what: "transactions" | "balance",
+  err: unknown,
+): SyncIssue | null {
+  const name = accountName(account);
+  // An account that is gone or disconnected is reported once per sync, by the
+  // transactions phase, which every sync runs for every account.
+  const unread = (reason: string) =>
+    what === "transactions" ? unreadAccountIssue(name, reason) : null;
+  if (err instanceof LunchflowAccountGoneError) return unread("could not be found in Lunch Flow");
+  if (!(err instanceof LunchflowAccountUnavailableError)) throw err;
+  if (err.errorCode === LUNCHFLOW_RECONNECTION_REQUIRED) {
+    return unread("has to be reconnected in Lunch Flow");
+  }
+  // Ordinary for an account Lunch Flow has only just connected.
+  if (err.errorCode === LUNCHFLOW_BALANCE_UNAVAILABLE) return null;
+  return {
+    code: `lunchflow-${what}-unavailable`,
+    scope: "partition",
+    kind: err.kind,
+    count: 1,
+    subject: name,
+    message: `The ${what} of ${name} could not be refreshed: ${err.message}`,
   };
 }
 
@@ -116,9 +152,9 @@ export class LunchflowAccountsSource {
   private async accountsPage(cursor: LunchflowCursor | null): Promise<Result> {
     const accounts = await this.client.listAccounts();
     const syncedAt = this.now().toISOString();
-    // Lunch Flow's /accounts carries no currency; stamp each row from the
-    // currency learned on a prior cycle (transactions/balances phases), so an
-    // account's currency lands the cycle after its money is first fetched.
+    // Not every account in /accounts carries its currency; stamp the others
+    // from the one learned on a prior cycle (transactions/balances phases), so
+    // it lands the cycle after the account's money is first fetched.
     const currencies = cursor?.currencies ?? {};
     const records = accounts.map((a) =>
       accountToRecord(a, {
@@ -205,7 +241,8 @@ export class LunchflowAccountsSource {
     }
 
     const account = accounts[accountIndex];
-    const lastDate = cursor.lastDates?.[account.id];
+    const today = utcDateOf(this.now());
+    const lastDate = earlierDate(cursor.lastDates?.[account.id], today);
     // First backfill: bound by the configured data cutoff, else full history.
     const from = lastDate
       ? minusDays(lastDate, INCREMENTAL_OVERLAP_DAYS)
@@ -218,14 +255,19 @@ export class LunchflowAccountsSource {
         includePending: false,
       });
     } catch (err) {
-      if (err instanceof LunchflowAccountGoneError) {
-        log.warn(`Lunch Flow account ${account.id} gone during transactions fetch — skipping`);
-        return {
-          ...this.advanceTransactions(cursor, accounts, accountIndex, cursor.lastDates ?? {}),
-          issues: [unreadAccountIssue(accountName(account), "could not be found in Lunch Flow")],
-        };
-      }
-      throw err;
+      // The watermark stays where it was, so the next sync asks for the same
+      // window again.
+      const issue = accountFailureIssue(account, "transactions", err);
+      // With no other account to read, a failed request is a failed sync, which
+      // the collector retries and reports as one.
+      if (accounts.length === 1 && issue?.code === "lunchflow-transactions-unavailable") throw err;
+      log.warn(
+        `Lunch Flow account ${account.id}: transactions unavailable (${(err as Error).message}) — skipping`,
+      );
+      return {
+        ...this.advanceTransactions(cursor, accounts, accountIndex, cursor.lastDates ?? {}),
+        issues: issue ? [issue] : [],
+      };
     }
 
     const hashCounts: Record<string, number> = {};
@@ -246,9 +288,9 @@ export class LunchflowAccountsSource {
       );
     }
 
-    const lastDates = promoteWatermark(cursor.lastDates, account.id, processed.maxDate);
-    // The account's currency is the currency of its money. Lunch Flow omits it
-    // from /accounts, so learn it here for the next accounts page to stamp.
+    const lastDates = promoteWatermark(cursor.lastDates, account.id, processed.maxDate, today);
+    // The account's currency is the currency of its money. /accounts can omit
+    // it, so learn it here for the next accounts page to stamp.
     const currencies = rememberCurrency(
       cursor.currencies,
       account.id,
@@ -312,6 +354,7 @@ export class LunchflowAccountsSource {
     const account = accounts[accountIndex];
     let records: Record<string, unknown>[] = [];
     let balanceCurrency: string | null | undefined;
+    let issue: SyncIssue | null = null;
     try {
       const balance = await this.client.getBalance(account.id);
       balanceCurrency = balance.currency;
@@ -325,15 +368,15 @@ export class LunchflowAccountsSource {
       }
       if (record) records = [record];
     } catch (err) {
-      if (err instanceof LunchflowAccountGoneError) {
-        log.warn(`Lunch Flow account ${account.id} gone during balance fetch — skipping`);
-      } else {
-        throw err;
-      }
+      issue = accountFailureIssue(account, "balance", err);
+      log.warn(
+        `Lunch Flow account ${account.id}: balance unavailable (${(err as Error).message}) — skipping`,
+      );
     }
 
     return {
       analytics: { tableName: lunchflowBalancesSchema.tableName, records },
+      ...(issue ? { issues: [issue] } : {}),
       cursor: {
         phase: "balances",
         accounts,
@@ -362,12 +405,19 @@ function promoteWatermark(
   lastDates: Record<string, string> | undefined,
   accountId: string,
   windowMax: string | undefined,
+  today: string,
 ): Record<string, string> {
   const next = { ...(lastDates ?? {}) };
-  const existing = next[accountId];
-  const promoted = maxDate(existing, windowMax);
+  // Never past today: a transaction can be dated ahead, and a window starting
+  // from a future date would skip everything before it.
+  const promoted = maxDate(earlierDate(next[accountId], today), earlierDate(windowMax, today));
   if (promoted) next[accountId] = promoted;
   return next;
+}
+
+/** The earlier of a date that may be absent and a limit. */
+function earlierDate(date: string | undefined, limit: string): string | undefined {
+  return date !== undefined && date > limit ? limit : date;
 }
 
 function maxDate(a: string | undefined, b: string | undefined): string | undefined {

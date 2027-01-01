@@ -131,8 +131,20 @@ export interface PlaidCursor extends SyncCursor {
    * run whose data changed underneath it and asks for a restart from here.
    */
   loopStartCursor?: string;
-  /** Consecutive pagination restarts this run has absorbed. */
+  /** Pagination restarts this run has absorbed, across all of its pages. */
   paginationRestarts?: number;
+  /**
+   * Pending transactions the current run has added. If the run is invalidated,
+   * these become {@link unconfirmedPendingIds}.
+   */
+  runPendingIds?: string[];
+  /**
+   * Pending transactions added by a run Plaid later invalidated, and not seen
+   * again yet. Plaid reports removals relative to the run's starting cursor, so
+   * one that posted in between is never listed as removed: whatever the replay
+   * does not add again is gone.
+   */
+  unconfirmedPendingIds?: string[];
   /**
    * ISO instant the transactions phase first saw Plaid's history pull still
    * in progress on a caught-up page. Bounds how long one tick keeps polling
@@ -165,12 +177,18 @@ export function isPlaidCursor(v: unknown): v is PlaidCursor {
     isOptionalString(c.snapshotDate) &&
     isOptionalString(c.lastSnapshotDate) &&
     isOptionalString(c.backfillWaitSince) &&
-    (c.paginationRestarts === undefined || typeof c.paginationRestarts === "number")
+    (c.paginationRestarts === undefined || typeof c.paginationRestarts === "number") &&
+    isOptionalStringList(c.runPendingIds) &&
+    isOptionalStringList(c.unconfirmedPendingIds)
   );
 }
 
 function isOptionalString(v: unknown): boolean {
   return v === undefined || typeof v === "string";
+}
+
+function isOptionalStringList(v: unknown): boolean {
+  return v === undefined || (Array.isArray(v) && v.every((item) => typeof item === "string"));
 }
 
 export const validatePlaidCursor = makeCursorValidator(isPlaidCursor);

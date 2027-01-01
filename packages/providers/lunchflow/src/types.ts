@@ -84,7 +84,7 @@ export interface LunchflowCursor extends SyncCursor {
   lastBalancesDate?: string;
   /**
    * Per-account (by account id) currency, learned from the account's
-   * transactions/balance. Lunch Flow's `GET /accounts` carries no currency, so
+   * transactions/balance. `GET /accounts` can omit an account's currency, so
    * the `accounts` phase stamps it onto each `lunchflow_accounts` row from this
    * map — populated by the transactions and balances phases — which means an
    * account's currency lands on the cycle after its money is first fetched.

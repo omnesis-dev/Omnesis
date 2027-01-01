@@ -28,6 +28,7 @@ import {
   discoverAccounts,
   loadCredentials,
   normalizePrivateKeyPem,
+  toStoredAccounts,
 } from "./provider.js";
 import {
   bootstrapAccountDir,
@@ -45,7 +46,7 @@ import type {
   FieldsChallenge,
 } from "@omnesis/source-sdk";
 import type { EnableBankingClient } from "./client.js";
-import type { EnableBankingContext, StoredSession } from "./types.js";
+import type { EbSessionAccount, EnableBankingContext, StoredSession } from "./types.js";
 
 const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const PEM = privateKey.export({ type: "pkcs8", format: "pem" }) as string;
@@ -1162,5 +1163,37 @@ describe("authenticate — what a refusal means", () => {
     expect(failure.code).toBe("denied");
     // Nothing was stored: the consent never existed.
     expect(discoverAccounts(configDir)).toEqual([]);
+  });
+});
+
+describe("toStoredAccounts", () => {
+  const account = (uid: string | null, currency: string, hash = "hash-shared") =>
+    ({ uid, identification_hash: hash, currency }) as unknown as EbSessionAccount;
+  const keys = (...args: Parameters<typeof toStoredAccounts>) =>
+    toStoredAccounts(...args).stored.map((a) => `${a.currency}=${a.account_key}`);
+
+  test("accounts that share a hash get keys of their own, and keep them on renewal", () => {
+    const first = toStoredAccounts([account("u1", "EUR"), account("u2", "USD")]).stored;
+    expect(first.map((a) => a.account_key)).toEqual(["hash-shared", "hash-shared:USD"]);
+    // Listed in the other order, with new uids.
+    expect(keys([account("n2", "USD"), account("n1", "EUR")], first)).toEqual([
+      "USD=hash-shared:USD",
+      "EUR=hash-shared",
+    ]);
+    // And when the consent leaves one out.
+    expect(keys([account("n2", "USD")], first)).toEqual(["USD=hash-shared:USD"]);
+  });
+
+  test("an account whose hash is its own keeps the plain key", () => {
+    expect(keys([account("u1", "EUR", "a"), account("u2", "EUR", "b")])).toEqual([
+      "EUR=a",
+      "EUR=b",
+    ]);
+  });
+
+  test("counts the accounts a bank lists but does not let anyone read", () => {
+    const result = toStoredAccounts([account("u1", "EUR", "a"), account(null, "EUR", "b")]);
+    expect(result.stored).toHaveLength(1);
+    expect(result.unreadable).toBe(1);
   });
 });

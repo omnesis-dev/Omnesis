@@ -5,8 +5,14 @@ import { describe, expect, test } from "vitest";
 import { ProviderId, SourceId, SyncError } from "@omnesis/types";
 import { deletionKeysFor, rowsFor, tablesWritten, writesFor } from "@omnesis/source-sdk/testing";
 import { PLAID_SYNC_MUTATION_CODE, PlaidApiError } from "./client.js";
-import { PLAID_BACKFILL_WAIT_MS, PlaidTransactionsSource } from "./transactions.js";
+import {
+  PLAID_BACKFILL_WAIT_MS,
+  PLAID_MAX_PAGINATION_RESTARTS,
+  PlaidTransactionsSource,
+} from "./transactions.js";
+import { validatePlaidCursor } from "./types.js";
 import { plaidTransactionsSchema } from "./schemas.js";
+import type { PlaidCursor } from "./types.js";
 import type {
   PlaidItemGetResponse,
   PlaidLinkTokenCreateResponse,
@@ -537,5 +543,92 @@ describe("PlaidTransactionsSource — an abandoned sync", () => {
     const controller = new AbortController();
     await makeSource(transport).syncStructured(null, { signal: controller.signal });
     expect(seen[0]).toBe(controller.signal);
+  });
+});
+
+describe("PlaidTransactionsSource — an item that changes while its pages are read", () => {
+  const mutation = () =>
+    new PlaidApiError("unknown", "changed", { errorCode: PLAID_SYNC_MUTATION_CODE });
+
+  /** Answers each call from a script of pages and failures. */
+  function scripted(script: (PlaidTransactionsSyncResponse | Error)[]): FakeTransport {
+    const transport = new FakeTransport([]);
+    transport.transactionsSync = (params) => {
+      transport.syncCalls.push({ ...params });
+      const next = script.shift();
+      if (!next) return Promise.reject(new Error("script exhausted"));
+      return next instanceof Error ? Promise.reject(next) : Promise.resolve(next);
+    };
+    return transport;
+  }
+
+  async function run(transport: PlaidTransport, start: PlaidCursor | null) {
+    const source = makeSource(transport);
+    const pages = [];
+    let cursor = start;
+    for (let i = 0; i < 30; i++) {
+      const result = await source.syncStructured(cursor);
+      pages.push(result);
+      // Persisted and read back between pages, as the collector does.
+      cursor = validatePlaidCursor(JSON.parse(JSON.stringify(result.cursor)));
+      if (!result.hasMore) return { pages, cursor: cursor! };
+    }
+    throw new Error("the run did not end");
+  }
+
+  test("an item's first run restarts from the beginning, not from the failing page", async () => {
+    const transport = scripted([
+      page({ added: [txn()], next_cursor: "c1", has_more: true }),
+      mutation(),
+      page({ added: [txn()], next_cursor: "c2", has_more: true }),
+      page({ added: [txn({ transaction_id: "txn-2" })], next_cursor: "c3" }),
+    ]);
+    const { cursor } = await run(transport, null);
+    expect(transport.syncCalls.map((c) => c.cursor)).toEqual([undefined, "c1", undefined, "c2"]);
+    expect(cursor.transactionsCursor).toBe("c3");
+  });
+
+  test("gives up after a bounded number of restarts, even when the first page always succeeds", async () => {
+    const transport = scripted(
+      Array.from({ length: PLAID_MAX_PAGINATION_RESTARTS }, () => [
+        page({ next_cursor: "c1", has_more: true }),
+        mutation(),
+      ]).flat(),
+    );
+    const { cursor } = await run(transport, { phase: "transactions", transactionsCursor: "c0" });
+    expect(transport.syncCalls).toHaveLength(2 * PLAID_MAX_PAGINATION_RESTARTS);
+    // The next sync begins again from where this one did.
+    expect(cursor.transactionsCursor).toBe("c0");
+  });
+
+  test("deletes a pending row that posted between the abandoned run and its replay", async () => {
+    const pending = (id: string) => txn({ transaction_id: id, pending: true });
+    const transport = scripted([
+      page({ added: [pending("p-posted"), pending("p-open")], next_cursor: "c1", has_more: true }),
+      mutation(),
+      // Relative to c0 the posted one never existed, so Plaid lists no removal.
+      page({ added: [pending("p-open")], next_cursor: "c2", has_more: true }),
+      page({
+        added: [txn({ transaction_id: "posted", pending_transaction_id: "p-posted" })],
+        next_cursor: "c3",
+      }),
+    ]);
+    const { pages, cursor } = await run(transport, {
+      phase: "transactions",
+      transactionsCursor: "c0",
+    });
+    const deleted = pages.flatMap((p) => deletionKeysFor(p, plaidTransactionsSchema.tableName));
+    expect(deleted).toEqual([{ item_id: "item-1", transaction_id: "p-posted" }]);
+    expect(pages.flatMap((p) => p.deletedExternalIds ?? [])).toEqual(["item-1:p-posted"]);
+    expect(cursor.unconfirmedPendingIds).toBeUndefined();
+    expect(cursor.runPendingIds).toBeUndefined();
+  });
+
+  test("an unknown history status is not a reason to keep asking", async () => {
+    const transport = scripted([
+      page({ transactions_update_status: "TRANSACTIONS_UPDATE_STATUS_UNKNOWN" }),
+    ]);
+    const { pages } = await run(transport, { phase: "transactions", transactionsCursor: "c0" });
+    expect(pages).toHaveLength(1);
   });
 });

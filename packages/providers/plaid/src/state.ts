@@ -7,9 +7,9 @@
  *
  * Every field but `phase` is optional and none of them grows with the item's
  * history: `transactionsCursor` is a single opaque token Plaid mints and
- * returns on every `/transactions/sync` call, and `snapshotDate` /
- * `lastSnapshotDate` are one UTC day each. Losing any of it is cheap and
- * non-destructive:
+ * returns on every `/transactions/sync` call, `snapshotDate` /
+ * `lastSnapshotDate` are one UTC day each, and the two lists of pending ids are
+ * capped (`PLAID_MAX_TRACKED_PENDING`). Losing all of it is cheap:
  *
  * - Balances and holdings are day-folded snapshots (composite PK on
  *   `snapshot_date`), so re-running `snapshot-balances`/`snapshot-holdings`
@@ -18,18 +18,13 @@
  *   cursor re-fetches the item's full available history (bounded by the
  *   `days_requested` the item was linked with — no worse than what an
  *   incremental sync already assumes) and the composite-PK
- *   `(item_id, transaction_id)` upsert makes replaying it idempotent.
- *   `transactions.ts`'s own `transactionsPage` already does exactly this on
- *   Plaid's `INVALID_CURSOR` (a cursor Plaid itself revoked, e.g. after
- *   re-consent): "the composite-PK upserts make the full re-walk idempotent
- *   — no duplicates, no data loss." Losing the whole cursor takes the same
- *   path, just from the phase machine's start rather than mid-`transactions`.
+ *   `(item_id, transaction_id)` upsert makes replaying it idempotent. The one
+ *   thing a full replay cannot deliver is a removal that happened since the
+ *   lost cursor: Plaid lists removals only relative to a cursor.
  *
- * So `onUnreadable: "rebootstrap"` is not a compromise here — it is the
- * behaviour this source already chose for the one case where Plaid forces the
- * question. Declaring `state` extends it to every other way a cursor can
- * become unreadable, and makes the outcome a named, logged one instead of
- * being indistinguishable from a genuine first run.
+ * So `onUnreadable: "rebootstrap"` is the right recovery, and declaring `state`
+ * makes the outcome a named, logged one instead of being indistinguishable
+ * from a genuine first run.
  */
 
 import { isPlaidCursor } from "./types.js";
@@ -54,10 +49,9 @@ export const plaidStateSpec: SourceStateSpec<PlaidCursor> = {
     return isPlaidCursor(value) ? value : null;
   },
 
-  // No `maxBytes`: nothing in this cursor accumulates. `transactionsCursor`
-  // is one opaque token Plaid replaces wholesale on every call, never a list
-  // this source appends to.
+  // No `maxBytes`: `transactionsCursor` is one opaque token Plaid replaces
+  // wholesale on every call, and the pending-id lists are capped where they grow.
 
-  /** See the module comment: cheap, idempotent, and already this source's own recovery from a Plaid-revoked cursor. */
+  /** See the module comment: a full replay is idempotent. */
   onUnreadable: "rebootstrap",
 };
