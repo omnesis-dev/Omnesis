@@ -30,9 +30,9 @@ const NEARBY: Record<Nearby, { readonly status: Status; readonly text: string }>
   },
 };
 
-/** Whether this computer can reach the library it joined without the internet. */
+/** While the library this computer joined is out of reach: whether their own network leads to it. */
 export function nearbyConnection(state: LifecycleState | undefined): UiNode | undefined {
-  if (state?.mode !== "joined" || !state.nearby) return undefined;
+  if (state?.mode !== "joined" || state.phase === "ready" || !state.nearby) return undefined;
   const { status, text } = NEARBY[state.nearby];
   return ui.row({
     name: "settings-nearby",

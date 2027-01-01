@@ -299,6 +299,19 @@ describe("a connection that ends and comes back", () => {
       expect(app.library).toBe(before);
     });
 
+    it("says how the nearby connection stands, and only then", async () => {
+      const { lifecycle } = await begin();
+      lifecycle.state = { ...readyState, mode: "joined", nearby: "ready" };
+      await pass(ui, 10_000);
+      app.show("settings");
+      await ui.settle();
+      expect(ui.find("settings-nearby")).toBeUndefined();
+      lifecycle.state = { ...late, mode: "joined", nearby: "finding" };
+      await pass(ui, 10_000);
+      expect(ui.get("settings-library-status").props.title).not.toBe("Looking for your library");
+      expect(ui.get("settings-nearby").props).toMatchObject({ status: { label: "Not in use" } });
+    });
+
     it("says that the library can't be checked, though its requests never end", async () => {
       const { library: before, lifecycle } = await begin();
       const status = () => ui.get("settings-library-status").props.title;

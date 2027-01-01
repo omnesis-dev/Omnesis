@@ -5,7 +5,12 @@
 declare module "multicast-dns" {
   type ResourceRecord =
     | { name: string; type: "A" | "PTR"; ttl?: number; data: string }
-    | { name: string; type: "SRV"; ttl?: number; data: { port: number; target: string } }
+    | {
+        name: string;
+        type: "SRV";
+        ttl?: number;
+        data: { port: number; weight?: number; priority?: number; target: string };
+      }
     | { name: string; type: "TXT"; ttl?: number; data: string | Buffer | Array<string | Buffer> };
 
   interface MulticastDns {
