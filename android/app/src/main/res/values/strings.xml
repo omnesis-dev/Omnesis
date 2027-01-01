@@ -2557,7 +2557,7 @@
     <string name="backends_check_status">Check status</string>
     <string name="backends_codex_remove">Remove Codex</string>
     <string name="backends_codex_remove_title">Remove Codex?</string>
-    <string name="backends_codex_remove_text">This logs Codex out on the gateway\'s computer. Anything that uses its models stops working until you choose another model.</string>
+    <string name="backends_codex_remove_text">This logs Codex out on the gateway\'s computer. Capabilities that use the Agent model by default go back to it, if it\'s available. Anything else that uses Codex models stops working until you choose another model.</string>
     <string name="backends_key_about">The gateway keeps this key and uses it to call %1$s. It is never shown again.</string>
     <string name="backends_set_key">Set key</string>
     <string name="backends_replace_key">Replace key</string>

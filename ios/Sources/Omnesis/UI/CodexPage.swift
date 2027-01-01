@@ -100,7 +100,8 @@ struct CodexPage: View {
             Button(String(localized: "Cancel"), role: .cancel) {}
         } message: {
             Text(String(localized: """
-            This logs Codex out on the gateway's computer. Anything that uses its models stops working until you \
+            This logs Codex out on the gateway's computer. Capabilities that use the Agent model by \
+            default go back to it, if it's available. Anything else that uses Codex models stops working until you \
             choose another model.
             """))
         }

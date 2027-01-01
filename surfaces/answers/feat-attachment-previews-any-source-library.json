@@ -1,9 +1,0 @@
-{
-  "journeys": ["library"],
-  "notNeeded": {
-    "portal": "Portal, iPhone, Linux and Windows already show kept previews in search and on documents without Image Understanding; Android changed in MainActivity, which decides for its pages.",
-    "ios": "Portal, iPhone, Linux and Windows already show kept previews in search and on documents without Image Understanding; Android changed in MainActivity, which decides for its pages.",
-    "android": "Portal, iPhone, Linux and Windows already show kept previews in search and on documents without Image Understanding; Android changed in MainActivity, which decides for its pages.",
-    "linux-windows": "Portal, iPhone, Linux and Windows already show kept previews in search and on documents without Image Understanding; Android changed in MainActivity, which decides for its pages."
-  }
-}

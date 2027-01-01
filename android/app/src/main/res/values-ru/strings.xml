@@ -2631,7 +2631,7 @@
     <string name="backends_check_status">Проверить статус</string>
     <string name="backends_codex_remove">Удалить Codex</string>
     <string name="backends_codex_remove_title">Удалить Codex?</string>
-    <string name="backends_codex_remove_text">Codex выйдет из аккаунта на компьютере, где работает gateway. Всё, что использует его модели, перестанет работать, пока вы не выберете другую.</string>
+    <string name="backends_codex_remove_text">Codex выйдет из аккаунта на компьютере, где работает gateway. Функции, для которых по умолчанию выбрана модель агента, снова будут использовать её, если она доступна. Всё остальное, что использует модели Codex, перестанет работать, пока вы не выберете другую модель.</string>
     <string name="backends_key_about">Gateway хранит этот ключ и использует его для запросов к %1$s. Он больше никогда не показывается.</string>
     <string name="backends_set_key">Задать ключ</string>
     <string name="backends_replace_key">Заменить ключ</string>

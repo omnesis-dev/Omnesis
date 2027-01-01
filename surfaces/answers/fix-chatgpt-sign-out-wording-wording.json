@@ -1,0 +1,8 @@
+{
+  "journeys": ["wording"],
+  "notNeeded": {
+    "portal": "The portal already says what signing out of Codex does, in every language. The Mac, Linux and Windows apps are corrected in this pull request and have English only.",
+    "phones": "The portal already says what signing out of Codex does, in every language. The Mac, Linux and Windows apps are corrected in this pull request and have English only.",
+    "linux-windows": "The portal already says what signing out of Codex does, in every language. The Mac, Linux and Windows apps are corrected in this pull request and have English only."
+  }
+}

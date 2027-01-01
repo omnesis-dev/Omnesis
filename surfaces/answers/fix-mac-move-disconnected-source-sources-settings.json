@@ -1,8 +1,0 @@
-{
-  "journeys": ["sources/settings"],
-  "notNeeded": {
-    "portal": "Each already offers the move while the source's own computer is gone: the choice comes from the computers that could take it, never from whether its settings open. The portal offers it from the source's menu (moveTargets; a paused source offers Resume first), both phones from its page (devicesThatCanTakeOver, moveCandidates), Linux and Windows in its Device section.",
-    "phones": "Each already offers the move while the source's own computer is gone: the choice comes from the computers that could take it, never from whether its settings open. The portal offers it from the source's menu (moveTargets; a paused source offers Resume first), both phones from its page (devicesThatCanTakeOver, moveCandidates), Linux and Windows in its Device section.",
-    "linux-windows": "Each already offers the move while the source's own computer is gone: the choice comes from the computers that could take it, never from whether its settings open. The portal offers it from the source's menu (moveTargets; a paused source offers Resume first), both phones from its page (devicesThatCanTakeOver, moveCandidates), Linux and Windows in its Device section."
-  }
-}
