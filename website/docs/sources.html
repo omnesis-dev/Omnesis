@@ -489,7 +489,8 @@
                 </td>
                 <td>
                   Text messages and calls from a Quo (formerly OpenPhone) workspace, on every number
-                  in it: one document per message grouped by conversation, and one per call with its
+                  in it: one document per message grouped by conversation, with the text of the
+                  pictures and files sent and the words of recordings, and one per call with its
                   summary, transcript and voicemail. See <a href="#quo">Quo</a>.
                 </td>
               </tr>
@@ -699,8 +700,20 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
             conversation at that message in Quo's web app. The number's Quo id and a
             <code>fromSelf</code> flag sit in the document's metadata beside the conversation id, so
             a connector that can only send replies knows where to answer and whether you already
-            did. Attachments are counted and typed, not downloaded. Contacts are not indexed; they
-            are read only for their names.
+            did. Contacts are not indexed; they are read only for their names.
+          </li>
+          <li>
+            <strong>Pictures, files and recordings.</strong> The text in a picture, and the text of
+            a document, becomes an attachment document linked to the message it was sent with. A
+            recording becomes words in the message itself through your transcription model. Messages
+            come first and files follow, newest first, up to 200 files a sync, so a long history
+            fills in over several syncs; messages indexed before their files were read are gone over
+            once to find them, as far back as <code>historyDays</code>. A file that does not
+            download is tried again at growing intervals for about a week, then left until a resync.
+            A file is fetched over https from the address Quo's API gives for it, without your API
+            key, and never from an address on a private network.
+            <code>extractAttachments: false</code>
+            on the source leaves documents and pictures unread; recordings are still transcribed.
           </li>
           <li>
             <strong>Your side of the conversation.</strong> A Quo key belongs to the whole
@@ -733,7 +746,7 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
             later, within the same window, and a call already indexed is never replaced by a read
             Quo refused part of. Everyone on a call is a participant; your side resolves to the self
             person as for texts. Quo gives a call no link of its own in its web app, so call
-            documents have no "Open in source" link. Recordings are not downloaded.
+            documents have no "Open in source" link. Call recordings are not downloaded.
           </li>
           <li>
             <strong>History and freshness.</strong> The first sync reads 180 days back (configurable
@@ -2836,9 +2849,10 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
 
         <h3 id="attachment-previews">Previews of attachments</h3>
         <p>
-          Gmail, Google Drive, Outlook, OneDrive, IMAP, Maildir, Telegram, WhatsApp, Discord, Beeper
-          and Local Files can save a small preview of each photo, video and PDF they hold: the photo
-          itself, the first frame of a video, the first page of a PDF. It is off until you turn on
+          Gmail, Google Drive, Outlook, OneDrive, IMAP, Maildir, Telegram, WhatsApp, Discord, Quo,
+          Beeper and Local Files can save a small preview of each photo, video and PDF they hold:
+          the photo itself, the first frame of a video, the first page of a PDF. It is off until you
+          turn on
           <em>Save attachment previews</em> in the source's settings (<code
             >sources.&lt;id&gt;.attachmentPreviews</code
           >

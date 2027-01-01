@@ -2,18 +2,22 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { createLogger } from "@omnesis/core";
+import { readBoundedResponseBytes } from "@omnesis/source-sdk";
 import { SyncError } from "@omnesis/types";
+import { publicFetch } from "./public-fetch.js";
 import {
-  quoCallEnvelopeSchema,
   quoCallSchema,
   quoCallTranscriptSchema,
   quoContactSchema,
+  quoItemEnvelopeSchema,
   quoListEnvelopeSchema,
   quoMessageSchema,
   quoOrganizationSchema,
   quoPhoneNumberSchema,
   quoUserSchema,
 } from "./schemas.js";
+import type { ChatFileDownload } from "@omnesis/source-sdk";
+import type { PublicFetch } from "./public-fetch.js";
 import type {
   QuoCall,
   QuoCallTranscript,
@@ -55,6 +59,8 @@ export const QUO_CONTACT_SEARCH_MAX = 50;
 const MAX_PHONE_NUMBER_PAGES = 100;
 /** Bound on one call's transcript pages: one transcript per recorded segment. */
 const MAX_TRANSCRIPT_PAGES = 20;
+/** Redirects followed from a file's address, each checked like the first. */
+const MAX_MEDIA_REDIRECTS = 3;
 /** Longest error detail placed in a message. */
 const MAX_DETAIL_LEN = 200;
 
@@ -62,6 +68,8 @@ export interface QuoClientOptions {
   baseUrl?: string;
   /** Injectable for tests. Defaults to the global `fetch`. */
   fetchImpl?: typeof fetch;
+  /** Fetches the files sent with texts. Injectable for tests. Defaults to `publicFetch`. */
+  mediaFetch?: PublicFetch;
   /** Injectable for tests. Defaults to a real timer. */
   sleep?: (ms: number) => Promise<void>;
   /** Injectable for tests. Defaults to `Date.now`. */
@@ -122,6 +130,7 @@ export class QuoClient {
   private readonly apiKey: string;
   private readonly baseUrl: string;
   private readonly fetchImpl: typeof fetch;
+  private readonly mediaFetch: PublicFetch;
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly now: () => number;
   private readonly minSpacingMs: number;
@@ -138,6 +147,7 @@ export class QuoClient {
     this.apiKey = apiKey;
     this.baseUrl = opts.baseUrl ?? QUO_API_BASE;
     this.fetchImpl = opts.fetchImpl ?? fetch;
+    this.mediaFetch = opts.mediaFetch ?? publicFetch;
     this.sleep = opts.sleep ?? defaultSleep;
     this.now = opts.now ?? Date.now;
     this.minSpacingMs = opts.minSpacingMs ?? MIN_REQUEST_SPACING_MS;
@@ -218,6 +228,79 @@ export class QuoClient {
     return { messages, malformed, nextCursor: envelope.nextCursor ?? null };
   }
 
+  /** One message, or null when Quo no longer has it (HTTP 404). */
+  async getMessage(messageId: string, signal?: AbortSignal): Promise<QuoMessage | null> {
+    const body = await this.request(
+      `/messages/${encodeURIComponent(messageId)}`,
+      new URLSearchParams(),
+      signal,
+      { missingOk: true },
+    );
+    if (body === MISSING) return null;
+    const envelope = quoItemEnvelopeSchema.safeParse(body);
+    const parsed = envelope.success ? quoMessageSchema.safeParse(envelope.data.data) : undefined;
+    if (!parsed?.success) throw invalid("message");
+    return parsed.data;
+  }
+
+  /**
+   * One file sent with a text, at the address Quo gave for it. Quo does not
+   * document which host that is, so any public https host is read from, and it
+   * is told nothing: the API key only ever goes to Quo's API. A failure
+   * concerns this file alone and is returned; only a cancelled sync throws.
+   */
+  async downloadMedia(
+    address: string,
+    limits: { maxBytes: number; timeoutMs: number },
+    signal?: AbortSignal,
+  ): Promise<ChatFileDownload> {
+    const deadline = AbortSignal.timeout(limits.timeoutMs);
+    const init = {
+      headers: { Accept: "*/*" },
+      signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
+    };
+    try {
+      let url = mediaUrl(address);
+      for (let hop = 0; url && hop <= MAX_MEDIA_REDIRECTS; hop++) {
+        const res = await this.mediaFetch(url, init);
+        if (res.ok) {
+          const data = await readBoundedResponseBytes(res, limits.maxBytes);
+          return data ? { kind: "data", data } : { kind: "too-large" };
+        }
+        await discard(res);
+        const location = res.headers.get("location");
+        if (res.status < 300 || res.status >= 400 || !location) return this.mediaRefusal(res);
+        url = mediaUrl(location, url);
+      }
+      return {
+        kind: "failed",
+        error: url ? "too many redirects" : "not an address files are read from",
+      };
+    } catch (err) {
+      if (signal?.aborted) throw err;
+      return deadline.aborted
+        ? { kind: "timed-out" }
+        : { kind: "failed", error: "download failed" };
+    }
+  }
+
+  private mediaRefusal(res: Response): ChatFileDownload {
+    switch (res.status) {
+      case 404:
+      case 410:
+        return { kind: "gone" };
+      case 401:
+      case 403:
+        return { kind: "refused" };
+      case 429: {
+        const waitMs = parseRetryAfterMs(res.headers.get("retry-after"), this.now());
+        return { kind: "slow-down", retryAfterMs: waitMs ?? DEFAULT_RATE_LIMIT_MS };
+      }
+      default:
+        return { kind: "failed", error: `HTTP ${res.status}` };
+    }
+  }
+
   /**
    * One page of the organization's calls, newest first. Unlike the message
    * list, the call list's `createdAt` bounds are inclusive.
@@ -251,7 +334,7 @@ export class QuoClient {
       missingOk: true,
     });
     if (body === MISSING) return null;
-    const envelope = quoCallEnvelopeSchema.safeParse(body);
+    const envelope = quoItemEnvelopeSchema.safeParse(body);
     const parsed = envelope.success ? quoCallSchema.safeParse(envelope.data.data) : undefined;
     if (!parsed?.success) throw invalid("call");
     return parsed.data;
@@ -392,6 +475,17 @@ export class QuoClient {
     // stop every later request.
     this.slot = turn.catch(() => undefined);
     return turn;
+  }
+}
+
+/** An address a file may be read from: https on its usual port, naming no credentials. */
+function mediaUrl(address: string, base?: URL): URL | undefined {
+  try {
+    const url = new URL(address, base);
+    const plain = url.protocol === "https:" && !url.port && !url.username && !url.password;
+    return plain ? url : undefined;
+  } catch {
+    return undefined;
   }
 }
 

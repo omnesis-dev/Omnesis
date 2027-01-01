@@ -68,7 +68,10 @@ describe("quo-messages descriptor", () => {
 
   test("declares exactly the document types and roles the sync emits", async () => {
     const docs = await syncedDocuments();
-    expect(profile.documentTypes).toEqual([...new Set(docs.map((d) => d.metadata.documentType))]);
+    // The documents of files are of type "attachment"; media.test.ts reads some.
+    expect(new Set(profile.documentTypes)).toEqual(
+      new Set([...docs.map((d) => d.metadata.documentType), "attachment"]),
+    );
     expect(new Set(profile.personRoles)).toEqual(
       new Set(docs.flatMap((d) => d.metadata.people!.map((p) => p.role))),
     );
@@ -118,6 +121,15 @@ describe("quo-messages descriptor", () => {
       accountPattern: "^OR[A-Za-z0-9]+$",
     });
     expect(new RegExp(definition.selfIdentity!.accountPattern!).test(FAKE_ORG_ID)).toBe(true);
+  });
+
+  test("reads attachments and hears recordings in the text itself", () => {
+    expect(definition).toMatchObject({
+      conversational: true,
+      readsAttachments: true,
+      attachmentPreviews: true,
+      pictureCopies: true,
+    });
   });
 
   test("declares the host generation and capabilities it needs, and an older host refuses it", () => {
@@ -179,7 +191,16 @@ describe("quo-messages descriptor", () => {
         below: { at: "2026-09-01T09:00:00.000Z", ids: ["ACmsg0011", "ACmsg0012"] },
       },
     };
-    for (const cursor of [settled, bootstrap]) {
+    const readingFiles: QuoCursor = {
+      ...settled,
+      filesFrom: "2026-04-18T12:00:00.000Z",
+      files: { read: 10, next: [{ id: "ACmsg0007", day: "2026-09-30" }] },
+    };
+    const notingFiles: QuoCursor = {
+      ...settled,
+      filesPass: { from: "2026-04-18T12:00:00.000Z", before: "2026-08-01T00:00:00.000Z" },
+    };
+    for (const cursor of [settled, bootstrap, readingFiles, notingFiles]) {
       expect(
         resolveSourceState(quoMessagesStateSpec, cursor, { sourceId: "quo-messages" }),
       ).toMatchObject({
