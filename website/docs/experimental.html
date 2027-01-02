@@ -2336,16 +2336,18 @@
           support the claim. The Brain checks older claims that relied on a repeated passage again
           before using them to support another assertion. The root wiki is limited by
           <code>brain.knowledge.rootMaxChars</code> (8000 characters by default). During a
-          conversation with Brain enabled, the agent can see a shorter view of a long overview. It
-          checks matching facts first and makes room for different subjects. Even when the whole
-          overview fits, your question can bring a supporting link to the front. A short page
-          directory puts matching titles and reference numbers first. An uncommon word in a heading
-          you name can also help find an older page. Other recent subjects can help with follow-up
-          questions. A page added while the agent is answering can appear in the directory on your
-          next turn. The agent also checks how a summary is supported. For example, a page that says
-          a move was proposed cannot by itself establish that the move happened. The proposal stays
-          available to read. These checks depend on how the Brain classified the earlier statement
-          and can miss mistakes in the first summary.
+          conversation with Brain enabled, the agent can see just part of that overview. Even a
+          short page can need more evidence than the agent can check in one turn. It checks facts
+          that match your question first and makes room for different subjects before repeating one.
+          If the whole overview fits, it stays in the saved order. Your question can still bring a
+          supporting link to the front. A short page directory puts matching titles and reference
+          numbers first. An uncommon word in a heading you name can also help find an older page.
+          Other recent subjects can help with follow-up questions. A page added while the agent is
+          answering can appear in the directory on your next turn. The agent also checks how a
+          summary is supported. For example, a page that says a move was proposed cannot by itself
+          establish that the move happened. The proposal stays available to read. These checks
+          depend on how the Brain classified the earlier statement and can miss mistakes in the
+          first summary.
         </p>
         <p>
           With Brain and knowledge reads on, your conversations can start with a life overview and
