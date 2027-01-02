@@ -16,6 +16,7 @@ import androidx.exifinterface.media.ExifInterface
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.LargeTest
 import androidx.test.platform.app.InstrumentationRegistry
+import java.io.IOException
 import kotlin.math.abs
 import kotlin.math.max
 import org.junit.After
@@ -68,12 +69,15 @@ class PhotoCopiesJourneyTest : JourneyTest() {
         openPhotosSettings()
         tapNode(hasTestTag(COPIES) and isOff())
         waitFor(hasText("on Wi-Fi", substring = true), "the page never said the photos wait for Wi-Fi")
-        waitForGateway("the photos did not reach the gateway") { it.keys.containsAll(listOf(small, turned, heic)) }
-        assertFalse("a copy of an older photo was sent on mobile data", gateway.photoDocuments().values.any { it.hasCopy })
+        // The gateway still holds the photos of earlier journeys and of a retry, copies included: check this run's own.
+        val older = listOf(small, turned, heic)
+        waitForGateway("the photos did not reach the gateway") { it.keys.containsAll(older) }
+        val onMobileData = gateway.photoDocuments()
+        assertFalse("a copy of an older photo was sent on mobile data", older.any { onMobileData[it]?.hasCopy == true })
 
         setWifi(true)
         waitForGateway("the gateway never got a copy of every photo", BACKGROUND_TIMEOUT_MS) { documents ->
-            listOf(small, turned, heic).all { documents[it]?.hasCopy == true }
+            older.all { documents[it]?.hasCopy == true }
         }
         assertCopy(small, 640, 480)
         assertCopy(turned, 576, 768)
@@ -97,14 +101,15 @@ class PhotoCopiesJourneyTest : JourneyTest() {
         openPhotosSettings()
         tapNode(hasTestTag(COPIES) and isOn())
         tapNode(hasText("Delete copies"))
-        waitForGateway("the copies are still on the gateway") { documents -> documents.values.none { it.hasCopy } }
+        val remaining = listOf(turned, heic, taken)
+        waitForGateway("the copies are still on the gateway") { documents -> remaining.none { documents[it]?.hasCopy == true } }
         device.pressBack()
         syncPhotos()
         // Long enough for a copy that should not be sent to arrive.
         Thread.sleep(5_000)
         val kept = gateway.photoDocuments()
-        assertTrue("the photos' documents went with their copies", kept.keys.containsAll(listOf(turned, heic, taken)))
-        assertFalse("a copy was sent with the setting off", kept.values.any { it.hasCopy })
+        assertTrue("the photos' documents went with their copies", kept.keys.containsAll(remaining))
+        assertFalse("a copy was sent with the setting off", remaining.any { kept[it]?.hasCopy == true })
     }
 
     private fun openPhotosSettings() = tapNode(hasContentDescription("Manage Photos"))
@@ -129,15 +134,26 @@ class PhotoCopiesJourneyTest : JourneyTest() {
         }
     }
 
+    /**
+     * Polls the gateway until [condition] holds. Right after Wi-Fi comes back the emulator can
+     * drop a connection to the host, so a request that fails to connect is one more "not yet".
+     */
     private fun waitForGateway(
         failure: String,
         timeoutMs: Long = PAIRING_TIMEOUT_MS,
         condition: (Map<String, JourneyGateway.PhotoDocument>) -> Boolean,
     ) {
         var documents = emptyMap<String, JourneyGateway.PhotoDocument>()
-        waitUntil(timeoutMs, { "$failure: $documents" }) {
+        var unreachable: IOException? = null
+        waitUntil(timeoutMs, { "$failure: $documents${unreachable?.let { " (last request: $it)" }.orEmpty()}" }) {
             Thread.sleep(500)
-            documents = gateway.photoDocuments()
+            try {
+                documents = gateway.photoDocuments()
+                unreachable = null
+            } catch (error: IOException) {
+                unreachable = error
+                return@waitUntil false
+            }
             condition(documents)
         }
     }
