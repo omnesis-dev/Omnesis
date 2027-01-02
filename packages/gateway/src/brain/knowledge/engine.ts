@@ -142,6 +142,8 @@ export interface KnowledgeFrontierView {
     inputVersions: Record<string, string | number>;
     depth: number;
     source?: SourceInput;
+    /** Optional comparison for an original. Grants no read or editing access. */
+    compareEarlier?: { ref: string; topic: string; statement: string; check: string };
     completionRequirements?: { requiredPhases: DiscoveryPhase[] };
     inputVersionsOmitted?: boolean;
     inputReview?: { unchangedSources: number; remaining: Record<string, string | number> };
