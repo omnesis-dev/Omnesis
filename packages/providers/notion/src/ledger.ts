@@ -12,18 +12,26 @@
  */
 
 import { createHash } from "node:crypto";
+import { isHTTPResponseError } from "@notionhq/client";
 import { mapNotionApiError } from "./api-error.js";
 import { isNotionObjectNotFound, type NotionClient } from "./client.js";
+import type { SyncIssue } from "@omnesis/types";
 import type { PageObjectResponse } from "@notionhq/client/build/src/api-endpoints.js";
 
 /** An entry per page or row, by its id without hyphens. */
 export type Ledger = Record<string, string>;
 
-/** Something that exists and was not read. It matches no fingerprint. */
+/**
+ * Something that exists and was not read. With a time and a count after it, a
+ * read failed that many times and is tried again from then on.
+ */
 export const UNREAD = "-";
 
-/** Marks an entry read while its edit time could still cover another edit. */
+/** Ends an entry read while its edit time could still cover another edit. */
 const READ_AGAIN = "!";
+
+/** Ends an entry whose turn in the daily reading of everything has come. */
+const DUE = "~";
 
 /**
  * How long after its edit time a page may still change under the same one:
@@ -31,8 +39,14 @@ const READ_AGAIN = "!";
  */
 const SETTLE_MS = 2 * 60 * 1000;
 
-/** Lookups one pass makes for what its listing left out; the rest wait for the next. */
-export const LOOKUPS_PER_PASS = 200;
+/** Longest wait between two attempts at a page that cannot be read. */
+const LONGEST_WAIT_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Pages or rows one pass reads again only because their turn has come, so that
+ * a large workspace spreads them over the day and edits are not kept waiting.
+ */
+export const REREADS_PER_PASS = 500;
 
 export function plainId(notionId: string): string {
   return notionId.replace(/-/g, "");
@@ -46,9 +60,18 @@ export function fingerprint(editedAt: string, shown: readonly unknown[], now: nu
   return now - edited < SETTLE_MS ? entry + READ_AGAIN : entry;
 }
 
-/** Whether what was listed now must be read, given what the ledger says of it. */
-export function isUnchanged(entry: string | undefined, listed: string): boolean {
-  return entry !== undefined && !entry.endsWith(READ_AGAIN) && entry === listed;
+/**
+ * What the ledger says of something listed now: it changed or was never read,
+ * it is as it was, it is as it was and its turn to be read again has come, or
+ * it could not be read and the next attempt is not due.
+ */
+export type Standing = "changed" | "current" | "due" | "waiting";
+
+export function standingOf(entry: string | undefined, listed: string, now: number): Standing {
+  if (entry === undefined) return "changed";
+  if (entry.startsWith(UNREAD)) return now >= failuresOf(entry).retryAt ? "changed" : "waiting";
+  if (entry.endsWith(DUE)) return entry.slice(0, -1) === listed ? "due" : "changed";
+  return !entry.endsWith(READ_AGAIN) && entry === listed ? "current" : "changed";
 }
 
 /** Whether both entries carry the same edit time, and the first was settled. */
@@ -58,6 +81,66 @@ export function sameEdit(entry: string | undefined, listed: string): boolean {
     !entry.endsWith(READ_AGAIN) &&
     entry.split(".")[0] === listed.split(".")[0]
   );
+}
+
+/** The ledger with the turn of everything in it come. */
+export function allDue(ledger: Ledger): Ledger {
+  return Object.fromEntries(
+    Object.entries(ledger).map(([id, entry]) => [
+      id,
+      entry.startsWith(UNREAD) || entry.endsWith(DUE) || entry.endsWith(READ_AGAIN)
+        ? entry
+        : entry + DUE,
+    ]),
+  );
+}
+
+/** Whether something in it still waits for its turn to be read again. */
+export function hasDue(ledger: Ledger): boolean {
+  return Object.values(ledger).some((entry) => entry.endsWith(DUE));
+}
+
+function failuresOf(entry: string | undefined): { failures: number; retryAt: number } {
+  const [minute, failures] = entry?.startsWith(UNREAD) ? entry.slice(1).split(".") : [];
+  if (!minute || !failures) return { failures: 0, retryAt: 0 };
+  return { failures: Number(failures), retryAt: Number.parseInt(minute, 36) * 60_000 };
+}
+
+/**
+ * The entry of something that could not be read: at the next pass it is tried
+ * once more, and then at growing intervals.
+ */
+export function failedRead(before: string | undefined, now: number): string {
+  const failures = failuresOf(before).failures + 1;
+  const wait = failures === 1 ? 0 : Math.min(2 ** (failures - 2) * 3_600_000, LONGEST_WAIT_MS);
+  return `${UNREAD}${Math.floor((now + wait) / 60_000).toString(36)}.${failures}`;
+}
+
+/** What to tell the operator about what failed to be read more than once. */
+export function unreadableIssues(unit: "pages" | "rows", ledgers: readonly Ledger[]): SyncIssue[] {
+  const count = ledgers
+    .flatMap((ledger) => Object.values(ledger))
+    .filter((entry) => failuresOf(entry).failures > 1).length;
+  if (count === 0) return [];
+  return [
+    {
+      code: `notion-${unit}-unreadable`,
+      scope: "item",
+      kind: "transient",
+      count,
+      message: `Notion did not return the content of ${count} ${unit}. Omnesis keeps what it has of them and tries again at growing intervals.`,
+    },
+  ];
+}
+
+/**
+ * Whether an error is Notion's answer about the one object that was asked for,
+ * and not about the connection as a whole.
+ */
+export function isAboutOneObject(err: unknown): boolean {
+  if (!isHTTPResponseError(err)) return false;
+  const { kind } = mapNotionApiError(err);
+  return kind !== "auth" && kind !== "rate-limit";
 }
 
 export function isFullPage(result: unknown): result is PageObjectResponse {
@@ -79,7 +162,7 @@ export function isTrashed(object: {
 
 /** What became of a page a listing left out. */
 export type Whereabouts =
-  | { kind: "trashed" }
+  | { kind: "trashed"; page: PageObjectResponse }
   /** Deleted for good, or no longer shared with Omnesis; Notion does not say which. */
   | { kind: "not-found" }
   | { kind: "exists"; page: PageObjectResponse }
@@ -90,7 +173,7 @@ export async function lookUpPage(client: NotionClient, id: string): Promise<Wher
   try {
     const page = await client.getPage(id);
     if (!isFullPage(page)) return { kind: "unknown" };
-    return isTrashed(page) ? { kind: "trashed" } : { kind: "exists", page };
+    return { kind: isTrashed(page) ? "trashed" : "exists", page };
   } catch (err) {
     if (isNotionObjectNotFound(err)) return { kind: "not-found" };
     // A withdrawn grant answers every lookup the same way and must be reported.

@@ -178,10 +178,10 @@ function renderBlock(node: BlockWithChildren, depth: number, refs: References): 
     // named here, and the links connect the documents.
     case "child_page":
       refs.links.add(`page-${compact(block.id)}`);
-      return line(`[child page: ${block.child_page.title}]`);
+      return line(`[child page: ${block.child_page.title || "Untitled"}]`);
     case "child_database":
       referToDatabase(refs, block.id);
-      return line(`[child database: ${block.child_database.title}]`);
+      return line(`[child database: ${block.child_database.title || "Untitled"}]`);
     case "link_to_page": {
       const target = block.link_to_page;
       if (target.type === "page_id") referToPage(refs, target.page_id);

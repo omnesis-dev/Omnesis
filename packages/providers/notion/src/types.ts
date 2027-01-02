@@ -48,8 +48,18 @@ export interface NotionPagesCursor extends SyncCursor {
   pageCursors?: string[];
   /** External ids of everything the pass has listed so far. */
   snapshotIds?: string[];
-  /** The pass reads every page, changed or not. */
-  rereading?: boolean;
+  /** The listing was started over once, after Notion forgot its place. */
+  startedOver?: boolean;
+  /** The listing is complete, and what it left out is being looked up. */
+  settling?: boolean;
+  /** Lookups left to the pass that may find nothing to do. */
+  lookupsLeft?: number;
+  /** The last page looked up that way, where the next pass goes on. */
+  lookedUpTo?: string;
+  /** Pages the pass may still read only because their turn has come. */
+  rereadsLeft?: number;
+  /** Notion refused to show the content of a page the pass listed. */
+  refused?: boolean;
   /** The pass ends by naming everything that exists to the gateway. */
   snapshotMode?: boolean;
   /**
@@ -57,7 +67,7 @@ export interface NotionPagesCursor extends SyncCursor {
    * what a snapshot leaves out, so this pass must not send one.
    */
   snapshotDirty?: boolean;
-  /** When a pass last read every page (ISO 8601). */
+  /** When the turn of every page to be read again last came (ISO 8601). */
   lastReadAt?: string;
   /** When a pass last named everything that exists (ISO 8601). */
   lastSnapshotAt?: string;
@@ -86,7 +96,9 @@ export function isNotionPagesCursor(v: unknown): v is NotionPagesCursor {
   if (c.known !== undefined && !isStringRecord(c.known)) return false;
   if (c.missing !== undefined && !isStringRecord(c.missing)) return false;
   if (c.lastReadAt !== undefined && typeof c.lastReadAt !== "string") return false;
-  if (c.rereading !== undefined && typeof c.rereading !== "boolean") return false;
+  if (c.rereadsLeft !== undefined && typeof c.rereadsLeft !== "number") return false;
+  if (c.lookupsLeft !== undefined && typeof c.lookupsLeft !== "number") return false;
+  if (c.lookedUpTo !== undefined && typeof c.lookedUpTo !== "string") return false;
   if (c.retireRowCopies !== undefined && typeof c.retireRowCopies !== "boolean") return false;
   if (c.startCursor !== undefined && typeof c.startCursor !== "string") return false;
   if (
@@ -201,11 +213,17 @@ export interface NotionDatabasesCursor extends SyncCursor {
    * even when an unrelated database remains unreadable.
    */
   missingDatabaseIds?: string[];
+  /** Since when each of them is missing (ISO 8601). */
+  missingSince?: Record<string, string>;
 
-  /** The pass reads every row, changed or not. */
-  rereading?: boolean;
-  /** When a pass last read every row (ISO 8601). */
+  /** The discovery was started over once, after Notion forgot its place. */
+  discoveryStartedOver?: boolean;
+  /** Rows the pass may still read only because their turn has come. */
+  rereadsLeft?: number;
+  /** When the turn of every row to be read again last came (ISO 8601). */
   lastReadAt?: string;
+  /** Databases a row was moved to, which are listed in full the next time. */
+  relist?: string[];
   /**
    * What was read of each database's rows, by the name of its table; see
    * `ledger.ts`. An entry is also a row of the analytics table. A database that
@@ -228,6 +246,8 @@ export interface DatabaseWalk {
   createdFrom?: string;
   /** The listing was started over once, after Notion forgot its place. */
   startedOver?: boolean;
+  /** Rows the finished listing left out, which are still to be looked up. */
+  settling?: string[];
 }
 
 export function isNotionDatabasesCursor(v: unknown): v is NotionDatabasesCursor {
@@ -255,6 +275,8 @@ export function isNotionDatabasesCursor(v: unknown): v is NotionDatabasesCursor 
     return false;
   if (c.listedRows !== undefined && !isStringArray(c.listedRows)) return false;
   if (c.missingDatabaseIds !== undefined && !isStringArray(c.missingDatabaseIds)) return false;
+  if (c.missingSince !== undefined && !isStringRecord(c.missingSince)) return false;
+  if (c.relist !== undefined && !isStringArray(c.relist)) return false;
   return true;
 }
 

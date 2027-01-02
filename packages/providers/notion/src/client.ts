@@ -179,6 +179,17 @@ export function mayHoldMoreValues(page: PageObjectResponse): boolean {
 
 // ── Page content ───────────────────────────────────────────────────
 
+/**
+ * Requests one page's content takes at most, about a quarter of an hour at the
+ * rate Notion allows. What is left of an even larger page is not read.
+ */
+const MAX_REQUESTS_PER_PAGE = 3_000;
+
+interface Coverage {
+  complete: boolean;
+  requestsLeft: number;
+}
+
 /** A nested page or database is read on its own, never as part of the page it sits in. */
 function isReadOnItsOwn(block: BlockObjectResponse): boolean {
   return block.type === "child_page" || block.type === "child_database";
@@ -265,7 +276,7 @@ export class NotionClient {
   }
 
   async getPageContent(pageId: string): Promise<PageContent> {
-    const coverage = { complete: true };
+    const coverage: Coverage = { complete: true, requestsLeft: MAX_REQUESTS_PER_PAGE };
     const tree = await this.fetchBlockTree(pageId, coverage);
     return { ...renderBlocks(tree), complete: coverage.complete };
   }
@@ -387,10 +398,7 @@ export class NotionClient {
   }
 
   /** `coverage.complete` turns false when Notion leaves out any of the blocks. */
-  private async fetchBlockTree(
-    blockId: string,
-    coverage: { complete: boolean },
-  ): Promise<BlockWithChildren[]> {
+  private async fetchBlockTree(blockId: string, coverage: Coverage): Promise<BlockWithChildren[]> {
     const blocks = await this.fetchAllBlocks(blockId, coverage);
     // Fetch sibling subtrees in bounded parallel — sequential recursion
     // was N round-trips deep for an N-level page (cracking open every
@@ -417,12 +425,12 @@ export class NotionClient {
    */
   private async fetchChildTree(
     block: BlockObjectResponse,
-    coverage: { complete: boolean },
+    coverage: Coverage,
   ): Promise<BlockWithChildren[]> {
     try {
       return await this.fetchBlockTree(block.id, coverage);
     } catch (err) {
-      if (!isInaccessibleNotionError(err)) throw err;
+      if (!isInaccessibleNotionError(err) && !isNotionValidationError(err)) throw err;
       coverage.complete = false;
       log.warn(
         `Children of ${block.type} block ${block.id} are not readable; rendered without them`,
@@ -433,12 +441,16 @@ export class NotionClient {
 
   private async fetchAllBlocks(
     blockId: string,
-    coverage: { complete: boolean },
+    coverage: Coverage,
   ): Promise<BlockObjectResponse[]> {
     const blocks: BlockObjectResponse[] = [];
     let cursor: string | undefined;
 
     do {
+      if (coverage.requestsLeft-- <= 0) {
+        coverage.complete = false;
+        break;
+      }
       const response = await this.getPageBlocks(blockId, cursor);
       for (const result of response.results) {
         // The API can return PartialBlockObjectResponse (just id+object) — skip those

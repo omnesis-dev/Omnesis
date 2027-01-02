@@ -92,6 +92,17 @@ async function refreshUsers(client: NotionClient, userMap: UserMap): Promise<voi
   }
 }
 
+/**
+ * How many databases sources this process runs for each workspace. The pages
+ * source leaves a database's rows to them, and reads the rows itself where
+ * there is none.
+ */
+const databasesSources = new Map<string, number>();
+
+function countDatabasesSource(accountId: string, by: 1 | -1): void {
+  databasesSources.set(accountId, (databasesSources.get(accountId) ?? 0) + by);
+}
+
 // ── Provider Definition ──────────────────────────────────────────────
 
 export default defineProvider<NotionContext>({
@@ -250,6 +261,7 @@ export default defineProvider<NotionContext>({
           ctx.userMap,
           ctx.selfUserId,
           fileReader("page-files", { host, sourceConfig }),
+          () => (databasesSources.get(ctx.accountId) ?? 0) > 0,
         );
         // Surface the icon at the runtime instance level too. The
         // collector only ships instance-level icons to the gateway's
@@ -307,8 +319,15 @@ export default defineProvider<NotionContext>({
             files: fileReader("row-files", { host, sourceConfig }),
           },
         );
+        countDatabasesSource(ctx.accountId, 1);
+        let counted = true;
         return {
           icon: notionDatabaseIcon,
+          dispose: () => {
+            if (counted) countDatabasesSource(ctx.accountId, -1);
+            counted = false;
+            return Promise.resolve();
+          },
           sync: () => Promise.resolve(emptySync()),
           syncStructured: (cursor, opts) =>
             skipQuietSteps(

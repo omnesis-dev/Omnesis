@@ -1060,8 +1060,9 @@ describe("NotionDatabasesSource — snapshot reconciliation", () => {
     expect(result.presentClaims).toEqual([
       { partition: "good", ids: ["db-good", "row-rowgood"], membershipCoverage: "all-history" },
     ]);
-    // lastSnapshotAt NOT updated — try again next cycle.
-    expect(c.lastSnapshotAt).toBe(stale);
+    // What was read is asserted; the backoff brings the next snapshot forward.
+    expect(c.lastSnapshotAt).toBe(new Date(fixedNow()).toISOString());
+    expect(c.skippedDbs).toHaveProperty("bad");
     // Snapshot transients cleared regardless.
     expect(c.inSnapshotMode).toBe(false);
     expect(c.snapshot).toBeUndefined();
@@ -1112,7 +1113,7 @@ describe("NotionDatabasesSource — snapshot reconciliation", () => {
     expect(result.presentExternalIds).toBeUndefined();
     expect(result.membershipCoverage).toBeUndefined();
     expect(result.presentClaims?.map((claim) => claim.partition)).toEqual(["good"]);
-    expect(c.lastSnapshotAt, "the rewalk must be re-attempted, not marked done").toBe(stale);
+    expect(c.skippedDbs, "the next rewalk comes sooner").toHaveProperty("cooling");
   });
 
   test("the LAST database being skipped still lets the rewalk claim the ones it read", async () => {
@@ -1159,7 +1160,7 @@ describe("NotionDatabasesSource — snapshot reconciliation", () => {
     // resuming into a cursor that still believes it is mid-rewalk.
     expect(c.inSnapshotMode).toBe(false);
     expect(c.snapshot).toBeUndefined();
-    expect(c.lastSnapshotAt, "a claiming rewalk is re-attempted, not marked done").toBe(stale);
+    expect(c.skippedDbs, "the next rewalk comes sooner").toBeDefined();
   });
 
   test("a rewalk that read no database to completion asserts nothing at all", async () => {
@@ -1469,7 +1470,7 @@ describe("NotionDatabasesSource — snapshot reconciliation", () => {
     expect(result.presentClaims).toEqual([
       { partition: "visible", ids: ["db-visible"], membershipCoverage: "all-history" },
     ]);
-    expect(c.lastSnapshotAt, "a claiming rewalk is re-attempted next cycle").toBe(stale);
+    expect(c.discoveryIncomplete, "the next rewalk comes sooner").toBe(true);
   });
 });
 
@@ -1485,6 +1486,7 @@ describe("Notion database discovery retirement", () => {
     });
 
   test("a disappeared database remains an empty claim across sibling failures, and reappearance cancels it", async () => {
+    let now = fixedNow();
     let discovered = ["good", "blocked"];
     const source = new NotionDatabasesSource(
       {
@@ -1504,10 +1506,11 @@ describe("Notion database discovery retirement", () => {
       providerId,
       undefined,
       undefined,
-      { nowFn: fixedNow },
+      { nowFn: () => now },
     );
     let cursor = old();
     for (let cycle = 0; cycle < 3; cycle++) {
+      now += 6 * 60 * 60 * 1000;
       let page;
       do {
         page = await source.syncStructured(cursor);
@@ -1530,6 +1533,7 @@ describe("Notion database discovery retirement", () => {
       ]);
       expect(writesFor(page, "notion_blocked")).toEqual([]);
     }
+    now += 6 * 60 * 60 * 1000;
     discovered = ["good", "gone", "blocked"];
     let page;
     do {
@@ -1546,6 +1550,7 @@ describe("Notion database discovery retirement", () => {
   });
 
   test("an incomplete discovery never retires unseen databases, including cached retries", async () => {
+    let now = fixedNow();
     let incomplete = true;
     const source = new NotionDatabasesSource(
       {
@@ -1566,10 +1571,11 @@ describe("Notion database discovery retirement", () => {
       providerId,
       undefined,
       undefined,
-      { nowFn: fixedNow },
+      { nowFn: () => now },
     );
     let cursor = old();
     for (let cycle = 0; cycle < 3; cycle++) {
+      now += 6 * 60 * 60 * 1000;
       let page;
       do {
         page = await source.syncStructured(cursor);
@@ -1582,6 +1588,7 @@ describe("Notion database discovery retirement", () => {
       expect(writesFor(page, "notion_gone")).toEqual([]);
       expect(cursor.discoveryIncomplete).toBe(true);
     }
+    now += 6 * 60 * 60 * 1000;
     incomplete = false;
     let repaired;
     do {
@@ -1636,7 +1643,8 @@ describe("Notion database discovery retirement", () => {
       ...first.cursor,
       phase: "sync-db",
       currentDbIndex: 0,
-      rereading: true,
+      // As the start of a daily read leaves it.
+      summaryHashes: undefined,
     });
     expect(next.documents?.map((doc) => doc.partitionKey)).toEqual(["good"]);
     expect(next.documents?.[0]?.contentHash).toBe(first.documents?.[0]?.contentHash);

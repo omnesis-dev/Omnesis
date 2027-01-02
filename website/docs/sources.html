@@ -1345,8 +1345,9 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
         <ul>
           <li>
             Every sync compares the whole list of shared pages and rows with what it read before,
-            and reads what is new or changed. Once a day it reads everything again, which also picks
-            up changes Notion does not date, such as the new name of a page that others mention.
+            and reads what is new or changed. Once a day it reads everything again, a part at each
+            sync, which also picks up changes Notion does not date, such as the new name of a page
+            that others mention.
           </li>
           <li>
             A page, row or database moved to Notion's trash is deleted from Omnesis on the next
@@ -1362,8 +1363,12 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
             name is in the column's description.
           </li>
           <li>
-            A database of more than 2,000 rows is listed in full about once a day, so a row deleted
+            A database of more than 10,000 rows is listed in full about once a day, so a row deleted
             from it can take that long to go.
+          </li>
+          <li>
+            When only Notion Pages is added, the rows of a database are read as pages: their content
+            is there to search, without the SQL table.
           </li>
           <li>Comments are not collected.</li>
         </ul>
