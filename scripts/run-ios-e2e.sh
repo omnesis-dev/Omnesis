@@ -247,6 +247,19 @@ SENDER=(-project Omnesis.xcodeproj -scheme ShareSender -destination "$DEST"
 xcodebuild build-for-testing "${SENDER[@]}"
 curl --fail --silent --show-error --max-time 60 --cacert "$OMNESIS_CONFIG_DIR/tls/cert.pem" \
   -H "Authorization: Bearer $TOKEN" "${URL}/notes/history" >/dev/null
+# How busy the machine is while the share journey and the screens are driven,
+# to tell a system process that got no time from one that got stuck (#2389).
+# `cleanup` stops it. The sampler turns off errexit: `head` closing the pipe
+# fails `ps` under pipefail, which would end the loop after its first sample.
+(
+  set +e
+  while sleep 10; do
+    date -u +%FT%TZ
+    uptime
+    ps -Aro %cpu,command | cut -c1-110 | head -12
+  done
+) >"$OMNESIS_CONFIG_DIR/logs/host-load.log" 2>&1 &
+LOAD_PID=$!
 share_status=0
 # The wrapper starts the run again once when the UI test runner never loaded.
 node "$ROOT/scripts/ci/xcodebuild-ui-tests.mjs" --log "$RESULT_DIR/xcodebuild-share.log" -- \
@@ -261,25 +274,21 @@ if [[ "$DEST" =~ id=([0-9A-Fa-f-]+) ]]; then SIMULATOR="${BASH_REMATCH[1]}"; fi
 xcrun simctl spawn "$SIMULATOR" log show --style compact --last 30m \
   --predicate 'subsystem == "dev.omnesis.ios" AND category == "share"' 2>&1 |
   tee "$OMNESIS_CONFIG_DIR/logs/share-extension.log" || true
-if [[ "$share_status" -ne 0 ]]; then exit "$share_status"; fi
+if [[ "$share_status" -ne 0 ]]; then
+  # A save has sat with its upload unsent for minutes, then reached the gateway
+  # the moment the test runner opened a connection of its own (#2355). Both
+  # evaluate the gateway's certificate through trustd, so keep what trustd and
+  # the two processes' network and trust stacks logged.
+  xcrun simctl spawn "$SIMULATOR" log show --style compact --info --last 30m \
+    --predicate 'process IN {"trustd", "securityd"} OR (process IN {"OmnesisShareExtension", "ShareJourneyTests-Runner"} AND subsystem IN {"com.apple.network", "com.apple.CFNetwork", "com.apple.securityd", "com.apple.security"})' \
+    >"$OMNESIS_CONFIG_DIR/logs/share-system.log" 2>&1 || true
+  exit "$share_status"
+fi
 xcrun xcresulttool get test-results tests --path "$RESULT_DIR/share.xcresult" \
   >"$RESULT_DIR/share.json"
 node "$ROOT/scripts/ci/verify-ios-e2e-results.mjs" "$RESULT_DIR/share.json" UITests/ShareJourneyTests/ShareJourneyTests.swift
 
 echo "→ Running the app's screens against the gateway…"
-# How busy the machine is while the screens are driven, to tell a system process
-# that got no time from one that got stuck (#2389). The sampler turns off
-# errexit: `head` closing the pipe fails `ps` under pipefail, which would end
-# the loop after its first sample.
-(
-  set +e
-  while sleep 10; do
-    date -u +%FT%TZ
-    uptime
-    ps -Aro %cpu,command | cut -c1-110 | head -12
-  done
-) >"$OMNESIS_CONFIG_DIR/logs/host-load.log" 2>&1 &
-LOAD_PID=$!
 ui_status=0
 node "$ROOT/scripts/ci/xcodebuild-ui-tests.mjs" --log "$RESULT_DIR/xcodebuild-ui.log" -- test \
   -project Omnesis.xcodeproj \

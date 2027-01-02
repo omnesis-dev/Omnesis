@@ -29,8 +29,15 @@ final class ShareJourneyTests: XCTestCase {
         }
     }
 
-    /// The text XCUITest records when a busy simulator answers one accessibility query too slowly.
-    private static let slowQuery = "Failed to get matching snapshots: Timed out while evaluating UI query"
+    /// How XCUITest begins the notice it records when a busy simulator does not answer one
+    /// accessibility query in time, whether the query timed out or the app's main thread stayed
+    /// busy for 30 s.
+    private nonisolated static let slowQuery = "Failed to get matching snapshots:"
+    /// The two forms of that notice seen on hosted runners.
+    private static let slowQueries = [
+        slowQuery + " Timed out while evaluating UI query.",
+        slowQuery + " Unable to perform work on main run loop, process main thread busy for 30.0s",
+    ]
     private nonisolated(unsafe) var waiting = false
 
     /// XCUITest records a slow query as a failure of its own even inside a wait that goes on to
@@ -128,8 +135,9 @@ final class ShareJourneyTests: XCTestCase {
         try require(closed, sender)
     }
 
-    /// Records the slow-query notice inside a wait, as a busy simulator does, then requires the
-    /// next tap to be sent and to open the chooser. Without the tolerance the test fails there.
+    /// Records each form of the slow-query notice inside a wait, as a busy simulator does, then
+    /// requires the next tap to be sent and to open the chooser. Without the tolerance the test
+    /// fails there.
     func testASlowQueryDuringAWaitLeavesLaterTapsWorking() throws {
         continueAfterFailure = false
         let sender = XCUIApplication()
@@ -137,7 +145,9 @@ final class ShareJourneyTests: XCTestCase {
         sender.launch()
         let send = sender.buttons["Share sample text"]
         let shown = whileWaiting {
-            record(XCTIssue(type: .system, compactDescription: Self.slowQuery + "."))
+            for notice in Self.slowQueries {
+                record(XCTIssue(type: .system, compactDescription: notice))
+            }
             return send.waitForExistence(timeout: 20)
         }
         try require(shown, sender)
