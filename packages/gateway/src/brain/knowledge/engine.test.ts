@@ -2775,9 +2775,9 @@ describe("knowledge coordinator", () => {
     );
   });
 
-  async function jointDiscovery() {
+  async function jointDiscovery(content?: string) {
     for (const id of ["cohort-a", "cohort-b"]) {
-      source(id);
+      source(id, "v1", content);
       recordKnowledgeCoverage(
         db,
         {
@@ -2822,6 +2822,29 @@ describe("knowledge coordinator", () => {
         .prepare("SELECT status FROM knowledge_organization_cohorts WHERE batch_id=?")
         .get(batch.id),
     ).toEqual({ status: "pending" });
+  });
+
+  it("keeps the joint decision open across offers until every long original has been considered", async () => {
+    settings = { ...settings, documentReadChars: 1_024 };
+    const { batch, view } = await jointDiscovery("Colour charts. ".repeat(1_300));
+    expect(view.items.map((item) => item.id)).toEqual(["source:cohort-a"]);
+    const first = view.items[0]!;
+    await engine.completeSource(batch.id, batch.runId, first.id, first.inputFingerprint);
+    const middle = await engine.next(batch.id, batch.runId);
+    expect(middle.items.map((item) => item.id)).toEqual(["source:cohort-b"]);
+    expect(middle.organization).toMatchObject({
+      id: view.organization!.id,
+      sourceIds: ["cohort-a", "cohort-b"],
+      readyToComplete: false,
+    });
+    const last = middle.items[0]!;
+    await engine.completeSource(batch.id, batch.runId, last.id, last.inputFingerprint);
+    const ready = await engine.next(batch.id, batch.runId);
+    expect(ready.organization).toMatchObject({
+      id: view.organization!.id,
+      sourceIds: ["cohort-a", "cohort-b"],
+      readyToComplete: true,
+    });
   });
 
   it("jointly organizes considered disjoint sources and requires a versioned final disposition", async () => {
@@ -7422,10 +7445,15 @@ describe("unrelated routine source changes", () => {
   /** Three unrelated routine changes, due and planned. */
   async function dueRoutine(): Promise<{ id: string; runId: string }> {
     for (const id of ids) note(id);
+    return routineGroup(ids);
+  }
+  async function routineGroup(originals: string[]) {
     await engine.tick();
     now += settings.knowledge.routineDelayMs;
     await engine.tick();
-    return batchFor(ids[0]!);
+    const batch = batchFor(originals[0]!);
+    for (const id of originals) expect(batchFor(id)).toEqual(batch);
+    return batch;
   }
   const batches = () =>
     db
@@ -7720,6 +7748,67 @@ describe("unrelated routine source changes", () => {
     expect(new Set(retried).size).toBe(ids.length);
     expect(retried).not.toContain(pack.id);
     expect(ids.some(markedRecent)).toBe(false);
+  });
+
+  it("presents large originals in order without spending a discovery check on a deferred sibling", async () => {
+    const originals = ["atlas", "catalog", "index", "map"];
+    settings = { ...settings, documentReadChars: 6_000 };
+    source("atlas", "v1", "Tile ".repeat(22_000));
+    source("catalog", "v1", "Pattern\0" + "色".repeat(30_000));
+    source("index");
+    source("map", "v1", "Legend ".repeat(50_000));
+    const batch = await routineGroup(originals);
+    asked = [];
+    const preflight = await engine.next(batch.id, batch.runId, { preflight: true });
+    expect(preflight.items.map((item) => item.id)).toEqual(["source:atlas"]);
+    expect(asked).toEqual(["discovery"]);
+    expect(
+      db
+        .prepare(
+          "SELECT status,attempts FROM knowledge_frontier WHERE batch_id=? AND node_id='source:catalog'",
+        )
+        .get(batch.id),
+    ).toEqual({ status: "pending", attempts: 0 });
+    for (const expected of [["atlas"], ["catalog", "index"], ["map"]]) {
+      const view = await engine.next(batch.id, batch.runId);
+      expect(view.items.map((item) => item.source?.id)).toEqual(expected);
+      expect(JSON.stringify(view)).not.toContain("sourceBytes");
+      for (const item of view.items)
+        await engine.completeSource(batch.id, batch.runId, item.id, item.inputFingerprint);
+    }
+    expect(
+      db
+        .prepare(
+          "SELECT count(*) AS n FROM knowledge_frontier WHERE batch_id=? AND node_id LIKE 'source:%' AND status IN ('pending','offered')",
+        )
+        .get(batch.id),
+    ).toEqual({ n: 0 });
+    // The first three originals are scored exactly once. The map is
+    // larger than the classifier accepts, but still needs a full read.
+    expect(asked).toEqual(["discovery", "discovery", "discovery"]);
+  });
+
+  it("charges no original reading allowance for a gated source", async () => {
+    settings = { ...settings, documentReadChars: 1_024 };
+    for (const id of ids) source(id, "v1", "Sketches. ".repeat(4_000));
+    const batch = await routineGroup(ids);
+    scores.discovery = 0;
+    asked = [];
+    const skipped = await engine.next(batch.id, batch.runId, { preflight: true });
+    expect(asked).toEqual(["discovery", "discovery", "discovery"]);
+    expect(skipped.items).toEqual([]);
+    expect((await engine.next(batch.id, batch.runId)).done).toBe(true);
+  });
+
+  it("uses the configured read size for long originals and gives unseen sources a turn on retry", async () => {
+    settings = { ...settings, documentReadChars: 1024 };
+    for (const id of ["pine", "spruce"]) source(id, "v1", "Needles ".repeat(3_000));
+    const batch = await routineGroup(["pine", "spruce"]);
+    const first = await engine.next(batch.id, batch.runId);
+    expect(first.items.map((item) => item.id)).toEqual(["source:pine"]);
+    db.prepare("UPDATE cognition_runs SET attempts=2 WHERE id=?").run(batch.runId);
+    const retry = await engine.next(batch.id, batch.runId);
+    expect(retry.items.map((item) => item.id)).toEqual(["source:spruce"]);
   });
 
   it("offers an oversized source for interpretation and still gates its siblings", async () => {

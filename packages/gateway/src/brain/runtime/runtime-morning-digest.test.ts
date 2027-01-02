@@ -846,6 +846,28 @@ describe("morning brief reference authority", () => {
     },
   );
 
+  test("a page beyond the end cannot supply a morning reference, but a real excerpt can", async () => {
+    const id = "programme";
+    insertReference(id);
+    const tools = (await runtime()).buildTools(digestRun());
+    const ctx = { sessionId: "S", messageId: "M" };
+    const read = (contentOffset: number) =>
+      tools
+        .find((tool) => tool.name === "fetch_many")!
+        .invoke({ documents: [{ documentId: id, contentOffset, maxContentChars: 8 }] }, ctx);
+    const send = () =>
+      tools
+        .find((tool) => tool.name === "morning_brief_send")!
+        .invoke({ text: "Workshop.", referenceDocumentIds: [id] }, ctx);
+    expect(await read(900)).toMatchObject({
+      items: [{ document: { content: "", contentRange: { endOfDocument: true } } }],
+    });
+    expect(await send()).toMatchObject({ kind: "error", code: "invalid_references" });
+    expect(appended).toEqual([]);
+    expect(await read(4)).toMatchObject({ items: [{ document: { content: "workshop" } }] });
+    expect(await send()).toMatchObject({ kind: "structured" });
+  });
+
   test("a delivery callback cannot bless a revision it never fetched", async () => {
     const id = "reschedule";
     insertReference(id);

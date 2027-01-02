@@ -603,6 +603,37 @@ function fetched(content: string): ToolResult {
     ],
   };
 }
+it("never credits a ranged read past the end of an empty original", async () => {
+  db.prepare("UPDATE documents SET content='' WHERE id='doc'").run();
+  const empty = fetched("");
+  if (empty.kind !== "document.batch" || empty.items[0]?.kind !== "document")
+    throw new Error("invalid fixture");
+  const past = {
+    ...empty,
+    items: [
+      {
+        ...empty.items[0],
+        document: {
+          ...empty.items[0].document,
+          contentRange: {
+            offset: 3,
+            returnedCharacters: 0,
+            totalCharacters: 0,
+            truncated: true,
+            endOfDocument: true,
+          },
+        },
+      },
+    ],
+  };
+  let answer: ToolResult = past;
+  const f = fixture({ fetch: async () => answer });
+  await f.invoke("fetch_many", { documents: [{ documentId: "doc", contentOffset: 3 }] });
+  expect(f.routeRevision("doc")).toBeUndefined();
+  answer = empty;
+  await f.invoke("fetch_many", { documents: [{ documentId: "doc" }] });
+  expect(f.routeRevision("doc")).toBe("v1");
+});
 it("refuses truncated interpretation until a full actual fetch, without invoking completion", async () => {
   const f = fixture();
   await f.invoke("knowledge_next_frontier");

@@ -2204,7 +2204,10 @@
           deferrals retain their reconsideration date.
         </p>
         <p>
-          Brain runs read documents in pages. Unless a run asks for a range, each
+          Brain runs read documents in pages. When records are long, the Brain can present fewer
+          together so the agent can finish one before starting another. Related records stay in the
+          same review. The last page only counts for the text it contains. An empty page past the
+          end cannot support a citation. Unless a run asks for a range, each
           <code>fetch_many</code> read returns at most
           <code>brain.documentReadChars</code> characters of a body. A model with a smaller reply
           limit can receive shorter pages. The Brain can follow a long record or wiki page across
