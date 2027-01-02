@@ -60,6 +60,7 @@ import { LOOP_FIELD_REFERENCE_GUIDANCE } from "./references.js";
 import { claimInstant as epochMs } from "./evidence-chronology.js";
 import { assertKnowledgeSavePreflight } from "./save-preflight.js";
 import { applyWikiEdits, WikiEditError } from "./wiki-edit.js";
+import { WIKI_REVIEW_REQUEST } from "./wiki-authoring.js";
 import { WIKI_RETIREMENT_REASON_MAX } from "./wiki-retirement.js";
 import { getKnowledgeNode, getKnowledgeNodeContent } from "./storage.js";
 import { ClaimMarkupError, parseClaimMarkup } from "./claims.js";
@@ -694,10 +695,28 @@ export function buildKnowledgeTools(
       node.kind === "wiki" && reconciliation && node.expectedRevision > 0
         ? reconciliation.nodeFence(node.id, node.expectedRevision)
         : runFence;
-    const inputFingerprint =
-      context.batchId && context.engine && node.expectedRevision > 0
-        ? frontierEditing.resolve(node, input.inputFingerprint)
-        : input.inputFingerprint;
+    // Only explain how to request a review when an offer check failed.
+    // A missing local receipt is never evidence that the page exists.
+    const { batchId, engine } = context;
+    const maintenance = batchId && engine && node.expectedRevision > 0;
+    const checkOffer = <T>(check: () => T): T => {
+      try {
+        return check();
+      } catch (error) {
+        if (
+          maintenance &&
+          node.kind === "wiki" &&
+          error instanceof KnowledgeStorageError &&
+          (error.code === "revision_conflict" || error.code === "claim_invalid") &&
+          !frontierEditing.hasOffer(node.id)
+        )
+          error.message += " " + WIKI_REVIEW_REQUEST;
+        throw error;
+      }
+    };
+    const inputFingerprint = maintenance
+      ? checkOffer(() => frontierEditing.resolve(node, input.inputFingerprint))
+      : input.inputFingerprint;
 
     // Reject an unread pair before the quality checks. Recheck after their
     // awaits, just before the service captures its own evidence scope.
@@ -715,7 +734,7 @@ export function buildKnowledgeTools(
       );
     };
     const routeScope = input.reconciliationReasons?.length ? readScope() : undefined;
-    if (routeScope) routeReads();
+    if (routeScope) checkOffer(() => routeReads());
     if (input.curationDeferral)
       assertCurationDeferral(service.deps.db, {
         ...node,
@@ -751,12 +770,9 @@ export function buildKnowledgeTools(
       (!candidate || candidate.status !== "proposed")
     )
       publicationReads.refuseUnproposed(candidate?.id);
-    if (context.batchId && context.engine && node.expectedRevision > 0)
-      context.engine.preflightSaveNode(
-        context.batchId,
-        context.runId,
-        node.id,
-        inputFingerprint ?? "",
+    if (maintenance)
+      checkOffer(() =>
+        engine.preflightSaveNode(batchId, context.runId, node.id, inputFingerprint ?? ""),
       );
     assertKnowledgeSavePreflight(
       service.deps.db,

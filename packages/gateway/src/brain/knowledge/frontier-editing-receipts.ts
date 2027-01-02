@@ -43,6 +43,11 @@ export class FrontierEditingReceipts {
     }
   }
 
+  hasOffer(id: string): boolean {
+    this.refreshPrivacy();
+    return this.offers.has(id);
+  }
+
   offered(items: KnowledgeFrontierView["items"], deliver?: (commit: () => void) => void): void {
     this.refreshPrivacy();
     if (!deliver) return this.acceptOffers(items);
@@ -94,7 +99,7 @@ export class FrontierEditingReceipts {
     if (!fingerprint || fingerprint !== this.offers.get(id))
       throw new KnowledgeStorageError(
         "revision_conflict",
-        "No matching offered revision. Request knowledge_next_frontier before explaining a reconciliation.",
+        "No matching offered revision. Only explain pairs from this node's own knowledge_next_frontier offer.",
       );
     // Validate the entire bounded list before consulting any reads. Report
     // positions in the caller's list, never source IDs or unseen alternatives.

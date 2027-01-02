@@ -40,6 +40,20 @@ const offer = {
   depth: 0,
 };
 
+it("only remembers delivered page offers within the same privacy generation", () => {
+  let generation = 0;
+  const receipts = new FrontierEditingReceipts(() => generation);
+  let deliver = () => {};
+  receipts.offered([offer], (commit) => {
+    deliver = commit;
+  });
+  expect(receipts.hasOffer(offer.id)).toBe(false);
+  deliver();
+  expect(receipts.hasOffer(offer.id)).toBe(true);
+  generation++;
+  expect(receipts.hasOffer(offer.id)).toBe(false);
+});
+
 it("points to every unoffered explanation before consulting any source receipt", () => {
   let generation = 0;
   const receipts = new FrontierEditingReceipts(() => generation);

@@ -301,10 +301,17 @@ it("rejects missing and blank maintenance fingerprints before consulting the eng
   }
   expect(saveNode).not.toHaveBeenCalled();
   expect(preflight).not.toHaveBeenCalled();
+  const recovery = /knowledge_discovery_complete.*targets/;
+  expect(await save.invoke({ node }, context)).toMatchObject({
+    kind: "error",
+    code: "claim_invalid",
+    message: expect.stringMatching(recovery),
+  });
   expect(await save.invoke({ node, inputFingerprint: "stale-fingerprint" }, context)).toMatchObject(
     {
       kind: "error",
       code: "revision_conflict",
+      message: expect.stringMatching(recovery),
     },
   );
   expect(preflight).toHaveBeenCalledExactlyOnceWith(

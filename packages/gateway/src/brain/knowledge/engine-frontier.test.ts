@@ -130,6 +130,7 @@ it("keeps action hints within spare space and out of handoff and completed front
   };
   const full = guideFrontier(packet, 8192);
   expect(full.nextAction).toContain("knowledge_discovery_complete");
+  expect(full.nextAction).toMatch(/knowledge_discovery_complete.*targets.*offer/i);
   expect(full.nextAction).not.toMatch(/private|sensitive|open_loop/);
   expect(full.nextAction).toContain("knowledge_propose_page");
   expect(full.nextAction).toContain("knowledge_save");

@@ -231,6 +231,19 @@ export function maintenanceHttpToolSelection(
       for (const name of writes) if (mutation(name)) waiting.add(name);
     }
   }
+  // A source-only run can open many adjacent pages while looking for a
+  // target. An edit needs both a node offer and a possible editing read
+  // of that same id, in either order with an explicit fingerprint. This
+  // only changes the menu. The writer still checks the actual receipts.
+  const pageSteps = new Map<string, "offered" | "read">();
+  const pageStep = (id: string, step: "offered" | "read") => {
+    if (!waiting.has("knowledge_edit")) return;
+    const previous = pageSteps.get(id);
+    if (previous && previous !== step) {
+      waiting.delete("knowledge_edit");
+      pageSteps.clear();
+    } else pageSteps.set(id, step);
+  };
   let offered = new Set([frontier]);
   return (previous) => {
     if (!previous.length) return offered;
@@ -274,6 +287,7 @@ export function maintenanceHttpToolSelection(
             return;
         }
         if (organization) waiting.delete(joint);
+        for (const item of items) if (!item.source) pageStep(item.id, "offered");
         if (
           done ||
           organization ||
@@ -288,10 +302,12 @@ export function maintenanceHttpToolSelection(
         // Complete editing and ordinary reads have identical envelopes.
         // A last cursor page can be an editing read of either kind.
         if ("kind" in page.data) {
-          if (page.data.kind === "root") waiting.delete("knowledge_edit");
+          if (page.data.kind === "root") pageStep(page.data.id, "read");
           if (page.data.kind !== "wiki") continue;
         } else if (!page.data.editing || page.data.nextCursor) continue;
-        for (const write of editing) waiting.delete(write);
+        pageStep(page.data.id, "read");
+        // Retirement requires a wiki read but no assignment.
+        waiting.delete("knowledge_retire");
       }
       inventory.delete(name);
       if (name === "knowledge_list" && result.kind === "structured" && !Array.isArray(result.data))

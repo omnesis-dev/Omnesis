@@ -2246,6 +2246,20 @@ at the first refusal. Earlier writes stand. The error records the number
 of confirmed writes in `completedPrefixLength`. Refresh the frontier to
 learn which obligations remain before continuing. Joint organization always requires its own decision.
 
+Reading an existing wiki while reviewing a source does not assign the page.
+If the source changes that page, finish the source read and request repair in
+`targets` on its `knowledge_discovery_complete` call with `review: "use"`.
+Finish the group and check the next frontier. The page may be offered later
+or to a different run. Never resubmit a settled source to request an edit.
+For an implicit fingerprint, read the offered page again with `editing: true`.
+A source fingerprint cannot stand in for a page's own offer.
+
+On a fresh HTTP maintenance turn with a narrowed menu, `knowledge_edit`
+appears once a page offer and a possible editing read share an id. Either
+order can work with an explicit page fingerprint. The menu cannot distinguish
+all ordinary reads from editing reads. The save checks still decide whether
+an edit is valid. Retirement needs a wiki read but no assignment.
+
 On the first HTTP maintenance attempt the gateway keeps the existing tool
 selection for a single group rejected before any write, a missing action,
 or an unoffered or unread reconciliation pair. It also keeps that selection
