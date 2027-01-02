@@ -5,7 +5,7 @@ import XCTest
 
 /// What every journey starts from: the gateway, the app paired to it, and
 /// steps that wait for what they act on.
-class JourneyUITestCase: XCTestCase {
+class JourneyUITestCase: LaunchingUITestCase {
     var gateway: JourneyGateway!
     var app: XCUIApplication!
 
@@ -58,7 +58,7 @@ class JourneyUITestCase: XCTestCase {
             deviceName: deviceName,
             pairedUrl: pairedUrl
         )
-        app.launch()
+        launch(app)
     }
 
     /// Opens Settings through the drawer. A row stays in the tree, disabled,

@@ -188,6 +188,10 @@ describe.skipIf(process.platform === "win32")(
       const log = readFileSync(calls, "utf8");
       expect(log).toContain("xcrun simctl spawn SIM-UDID log show --last 5m");
       expect(log).toContain('process == "trustd"');
+      // RunningBoard's log, which says why a launch could not get its background assertion.
+      const runningBoard = join(out, "failure-1", "runningboard.log");
+      await until(() => written(runningBoard, "trustd: evaluating"), "RunningBoard's log");
+      expect(readFileSync(calls, "utf8")).toContain(`--predicate process == "runningboardd"`);
     });
 
     test("waits for network output even after every sample has been written", async () => {
