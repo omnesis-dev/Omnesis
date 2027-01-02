@@ -1190,6 +1190,59 @@ describe("databases", () => {
     expect(row.metadata.extra?.links).toEqual(["row-p1"]);
   });
 
+  it("shows a row's new name at once in the rows related to it", async () => {
+    notion.database("projects");
+    notion.database("tasks");
+    notion.page("p1", { parent: "projectsds", title: "Alder" });
+    notion.page("p2", { parent: "projectsds", title: "Birch" });
+    const project = (id: string) => ({
+      Project: { id: "Project", type: "relation", relation: [{ id }] },
+    });
+    notion.page("t1", { parent: "tasksds", values: project("p1") });
+    notion.page("t2", { parent: "tasksds", values: project("p2") });
+    // In the same database as the row it names, and in one listed before it.
+    notion.page("p3", { parent: "projectsds", values: project("p1") });
+    notion.database("first");
+    notion.page("f1", { parent: "firstds", values: project("p1") });
+    later(HOUR);
+    const source = databases();
+    await source.pass();
+    await source.pass();
+    notion.edit("p1", { title: "Maple" });
+    notion.reads = [];
+    for (let pass = 0; pass < 2; pass++) {
+      later(HOUR);
+      await source.pass();
+    }
+    for (const id of ["t1", "p3", "f1"]) {
+      expect(stored.get(`row-${id}`)?.content).toContain("| Project | Maple |");
+    }
+    expect([...notion.reads].sort()).toEqual(["f1", "p1", "p3", "t1"]);
+  });
+
+  it("clears the table of a trashed database whose rows it has no record of", async () => {
+    notion.database("tasks");
+    notion.database("new");
+    notion.page("n1", { parent: "newds" });
+    later(HOUR);
+    const source = databases();
+    await source.pass();
+    // As the migration leaves a database that is newer than the last rewalk.
+    source.state.cursor!.rows!.notion_new = {};
+    notion.sources.get("newds")!.trashed = true;
+    const named: unknown[] = [];
+    for (let pass = 0; pass < 12; pass++) {
+      later(6 * HOUR);
+      const { analytics } = await source.pass();
+      for (const write of [analytics ?? []].flat()) {
+        if (write.tableName === "notion_new" && write.presentKeys) named.push(write.presentKeys);
+      }
+    }
+    expect(stored.has("db-new")).toBe(false);
+    expect(named.length).toBeGreaterThanOrEqual(3);
+    expect(named.flat()).toEqual([]);
+  });
+
   it("asks for the values a listing cuts short", async () => {
     const people = (count: number) => ({
       id: "Owner",

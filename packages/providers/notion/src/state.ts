@@ -9,6 +9,7 @@
 
 import { isNotionPagesCursor, isNotionDatabasesCursor } from "./types.js";
 import { UNREAD } from "./ledger.js";
+import { tableNameOf } from "./schema-mapper.js";
 import type { SourceStateSpec } from "@omnesis/source-sdk";
 import type { NotionPagesCursor, NotionDatabasesCursor } from "./types.js";
 
@@ -118,9 +119,14 @@ export const notionDatabasesStateSpec: SourceStateSpec<NotionDatabasesCursor> = 
       };
       if (prior.skippedDbs) fresh.skippedDbs = prior.skippedDbs;
       if (prior.missingDatabaseIds) fresh.missingDatabaseIds = prior.missingDatabaseIds;
-      if (baseline) {
+      // A database whose summary was written has a table too, whose rows that
+      // baseline does not name if it is newer than the last rewalk.
+      const rows: Record<string, string[]> = {};
+      for (const id of Object.keys(prior.summaryHashes ?? {})) rows[tableNameOf(id)] = [];
+      Object.assign(rows, baseline);
+      if (Object.keys(rows).length > 0) {
         fresh.rows = Object.fromEntries(
-          Object.entries(baseline).map(([table, ids]) => [
+          Object.entries(rows).map(([table, ids]) => [
             table,
             Object.fromEntries(ids.map((id) => [id, UNREAD])),
           ]),

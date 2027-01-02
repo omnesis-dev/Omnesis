@@ -184,6 +184,7 @@ describe("notionDatabasesStateSpec via the host decorator", () => {
           lastSnapshotAt: "2026-01-02T00:00:00.000Z",
           missingDatabaseIds: ["db-3"],
           lastSnapshotRowIdsByTable: { notion_db1: ["a"] },
+          summaryHashes: { "db-1": "hash-1", "db-4": "hash-4" },
           skippedDbs,
         },
       });
@@ -197,7 +198,8 @@ describe("notionDatabasesStateSpec via the host decorator", () => {
           { id: "db-1", title: "Tasks", lastEditedTime: "2026-01-01T00:00:00.000Z" },
         ],
         missingDatabaseIds: ["db-3"],
-        rows: { notion_db1: { a: UNREAD } },
+        // The last one has a table, though no rewalk has named its rows yet.
+        rows: { notion_db1: { a: UNREAD }, notion_db4: {} },
         skippedDbs,
       });
     },
