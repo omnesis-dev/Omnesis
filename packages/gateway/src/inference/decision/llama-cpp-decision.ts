@@ -41,6 +41,7 @@ import {
 } from "@omnesis/core";
 import { getLlamaModule } from "../../llama-instance.js";
 import { loadLlamaModel, releaseLlamaModel } from "../../llama-models.js";
+import { DecisionContextLimitError } from "./errors.js";
 import {
   answerFromTokenProbabilities,
   decisionOptions,
@@ -163,7 +164,7 @@ export class LlamaCppDecision implements DecisionCapability {
     const tokens = contextText.tokenize(model.tokenizer);
     // The answer needs one free slot after the prompt.
     if (tokens.length >= context.contextSize - 1) {
-      throw new Error(
+      throw new DecisionContextLimitError(
         `The decision prompt is ${tokens.length} tokens, more than the ${context.contextSize}-token ` +
           `context of ${this.modelId} holds`,
       );

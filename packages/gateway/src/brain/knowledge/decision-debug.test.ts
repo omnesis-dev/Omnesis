@@ -139,6 +139,7 @@ it("associates the actual coalesced work and distinguishes proposed policy sched
   const actual: KnowledgeWork = {
     ...input,
     id: "existing",
+    lastError: "awaiting_urgency",
     tier: "immediate",
     dueAt: 5,
     inputChangedAt: 1,

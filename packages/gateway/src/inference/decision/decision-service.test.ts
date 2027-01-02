@@ -11,6 +11,7 @@ import {
   type DecisionRequest,
   type ResolvedAssignment,
 } from "@omnesis/core";
+import { InferenceHealth } from "../model-health.js";
 import { DecisionService } from "./decision-service.js";
 import { HttpChatDecision } from "./http-chat-decision.js";
 import { ReplayDecision } from "./replay-decision.js";
@@ -143,6 +144,35 @@ describe("DecisionService", () => {
     await capability!.decide(request);
     const [, init] = fetchFn.mock.calls[0] as unknown as [string, RequestInit];
     expect((init.headers as Record<string, string>).authorization).toBeUndefined();
+  });
+
+  it("neither raises nor clears a model warning on request size limits", async () => {
+    const health = new InferenceHealth(() => ({
+      identity: "example",
+      fingerprint: "test",
+      assignment: "decision/example",
+    }));
+    let status = 413;
+    const service = new DecisionService({
+      resolveAssignment: () => typesafe({ hasApiKey: false }),
+      readTypeSafeApiKey: () => null,
+      fetchFn: () => Promise.resolve(Response.json({ error: "Refused" }, { status })),
+      health,
+    });
+    const decision = service.get()!;
+    const refuse = async () => {
+      for (let count = 0; count < 3; count++)
+        await expect(decision.decide(request)).rejects.toMatchObject({ status });
+    };
+    await refuse();
+    expect(health.snapshot().warnings).toEqual([]);
+    status = 401;
+    await refuse();
+    const warning = health.snapshot().warnings;
+    expect(warning[0]?.consecutiveFailures).toBe(3);
+    status = 413;
+    await refuse();
+    expect(health.snapshot().warnings).toEqual(warning);
   });
 
   it("still needs a key for TypeSafe's own endpoint", () => {

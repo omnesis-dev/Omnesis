@@ -14,6 +14,7 @@ import {
   type DecisionRequest,
   type Logger,
 } from "@omnesis/core";
+import { DecisionHttpError, isDecisionInputTooLarge } from "../inference/decision/errors.js";
 import type { WriteGate } from "../write-gate.js";
 
 /** Default per-decision timeout; a slower model is treated as unavailable. */
@@ -29,6 +30,8 @@ export interface ScoreJudgement {
   /** Independently validated additional dimensions from the same inference call. */
   additionalScores?: Record<string, number>;
   error: string | null;
+  /** The same input cannot fit, even with a healthy model. */
+  inputTooLarge?: true;
   latencyMs: number;
   inputTokens: number | null;
 }
@@ -99,13 +102,21 @@ export async function askScore(
       inputTokens,
     };
   } catch (err) {
-    const error = (err instanceof Error ? err.message : String(err)).slice(0, 500);
-    opts.log.warn(`decision model unavailable (${error})`);
+    const inputTooLarge = isDecisionInputTooLarge(err);
+    // The decision endpoint can echo private input in an arbitrary HTTP
+    // refusal. Keep only our own diagnosis and the numeric status here.
+    const error =
+      err instanceof DecisionHttpError
+        ? `${inputTooLarge ? "Decision input too large" : "Decision request failed"} (HTTP ${err.status})`
+        : (err instanceof Error ? err.message : String(err)).slice(0, 500);
+    if (inputTooLarge) opts.log.info(`decision input too large (${error})`);
+    else opts.log.warn(`decision model unavailable (${error})`);
     return {
       modelId,
       requestJson,
       responseJson,
       score: null,
+      ...(inputTooLarge ? { inputTooLarge: true } : {}),
       error,
       latencyMs: Math.round(performance.now() - started),
       inputTokens,

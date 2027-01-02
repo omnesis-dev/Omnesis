@@ -13,7 +13,6 @@ import { knowledgeDecisionErasureGeneration } from "./decision-debug.js";
 import { getKnowledgeDependencies, getKnowledgeNode, listKnowledgeChanges } from "./storage.js";
 import { knowledgeSourceReadiness } from "./engine-readiness.js";
 import {
-  KNOWLEDGE_AWAITING_URGENCY,
   hasHistoricalKnowledgeWorkBeyond,
   historicalKnowledgeAdmissions,
   isRewrittenUnreadHistory,
@@ -25,8 +24,13 @@ import {
   isInKnowledgeDiscoveryBacklog,
   type DiscoveryDocument,
 } from "./discovery.js";
-import { judgeKnowledge, knowledgeUrgencyState } from "./decision.js";
-import { scheduleKnowledgeChange, type MaintenanceArc, type MaintenanceTier } from "./planner.js";
+import { judgeKnowledgeVerdict, knowledgeUrgencyState } from "./decision.js";
+import {
+  KNOWLEDGE_AWAITING_URGENCY,
+  scheduleKnowledgeChange,
+  type MaintenanceArc,
+  type MaintenanceTier,
+} from "./planner.js";
 import { knowledgeSourceGeneration } from "./source-revision.js";
 import { ROUTE_READ_LIMIT, type DiscoveryRouteKey } from "./route-retention.js";
 import type { KnowledgeChange } from "./types.js";
@@ -274,8 +278,8 @@ export class KnowledgeIntake {
             readiness.ready && this.context.deps.decisions.record
               ? this.context.id("kd")
               : undefined;
-          const score = readiness.ready
-            ? await judgeKnowledge(
+          const { score, failure } = readiness.ready
+            ? await judgeKnowledgeVerdict(
                 this.context.deps.decisions,
                 "urgency",
                 await knowledgeUrgencyState(
@@ -302,7 +306,7 @@ export class KnowledgeIntake {
                     : {}),
                 },
               )
-            : null;
+            : { score: null };
           const now = this.context.deps.clock();
           await this.context.deps.writeGate["knowledge.enqueue"](
             {
@@ -317,7 +321,7 @@ export class KnowledgeIntake {
                 : { tier: "routine" as const, dueAt: now + cfg.routineDelayMs }),
               ...(readiness.reason
                 ? { readinessReason: readiness.reason }
-                : score === null
+                : score === null && failure !== "input_limit"
                   ? { readinessReason: KNOWLEDGE_AWAITING_URGENCY }
                   : {}),
             },

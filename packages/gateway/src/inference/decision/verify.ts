@@ -49,7 +49,7 @@ export const VERIFY_REQUEST: DecisionRequest = {
 };
 
 /** Statuses that say the request itself cannot succeed; anything else may on a retry. */
-const DEFINITE_REFUSALS = new Set([400, 401, 402, 403, 404, 422]);
+const DEFINITE_REFUSALS = new Set([400, 401, 402, 403, 404, 413, 422]);
 
 /** Turn a failed decision into what the operator should change. */
 export function describeDecisionFailure(

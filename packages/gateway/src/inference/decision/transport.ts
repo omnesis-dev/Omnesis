@@ -8,6 +8,8 @@
  */
 
 import { setTimeout as delay } from "node:timers/promises";
+import { isContextWindowHttpError } from "@omnesis/agent";
+import { readBoundedResponseBytes } from "@omnesis/source-sdk";
 import {
   assertNever,
   createLogger,
@@ -16,7 +18,10 @@ import {
   type ConfidentialInferenceConfig,
   type DecisionAuth,
 } from "@omnesis/core";
+import { DecisionHttpError } from "./errors.js";
 import type { ConcurrencyLimiter } from "./limiter.js";
+
+export { DecisionHttpError };
 
 const log = createLogger("gateway:decision:transport");
 
@@ -45,17 +50,6 @@ const DEFAULT_TIMEOUT_MS = 30_000;
 const DEFAULT_MAX_RETRIES = 2;
 const MAX_BACKOFF_MS = 10_000;
 const REQUEST_ID_HEADERS = ["x-typesafe-request-id", "x-request-id", "cf-ray"];
-
-/** A decision request the server answered with an error status. */
-export class DecisionHttpError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-  ) {
-    super(message);
-    this.name = "DecisionHttpError";
-  }
-}
 
 export class DecisionTransport {
   readonly label: string;
@@ -111,7 +105,7 @@ export class DecisionTransport {
           throw new DecisionHttpError(502, `${this.label} reply is not JSON`);
         }
       }
-      const detail = errorDetail(await response.text().catch(() => "")).slice(0, 300);
+      const detail = errorDetail(await readDecisionErrorBody(response)).slice(0, 300);
       const requestId = REQUEST_ID_HEADERS.map((h) => response.headers.get(h)).find(Boolean);
       lastError = new DecisionHttpError(
         response.status,
@@ -153,26 +147,64 @@ export function decisionAuthHeaders(
   }
 }
 
-/**
- * The readable part of an error reply: the message of a JSON error body
- * (`{error: {message}}`, `{error: "…"}` or `{message}`, as most providers
- * send), else the body as sent.
- */
-export function errorDetail(body: string): string {
-  try {
-    const parsed = JSON.parse(body) as {
-      error?: string | { message?: unknown };
-      message?: unknown;
-    } | null;
-    const message =
-      typeof parsed?.error === "string"
-        ? parsed.error
-        : (parsed?.error?.message ?? parsed?.message);
-    if (typeof message === "string" && message.trim()) return message.trim();
-  } catch {
-    // Not JSON: the body itself is the detail.
+/** Inspect a refusal before any option negotiation or diagnostic formatting.
+ * Only the HTTP status and a fixed message escape a size refusal. */
+export async function readDecisionErrorBody(response: Response): Promise<string> {
+  const { status } = response;
+  if (status === 413) {
+    void response.body?.cancel().catch(() => {});
+  } else {
+    const bytes = await readBoundedResponseBytes(response, 64 * 1024).catch(() => null);
+    const body = bytes ? new TextDecoder().decode(bytes) : "";
+    if (!refusedForContextLength(status, body)) return body;
   }
-  return body;
+  throw new DecisionHttpError(
+    status,
+    `Decision input exceeds the model or request limit (HTTP ${status})`,
+    true,
+  );
+}
+
+function refusedForContextLength(status: number, body: string): boolean {
+  if (status !== 400 && status !== 422) return false;
+  const fields = errorFields(body);
+  if (!fields) return false;
+  // Share the agent's provider codes. Match prose only at the start of a
+  // structured diagnosis, since an unrelated refusal can quote the prompt.
+  if ([fields.code, fields.type].some((code) => isContextWindowHttpError({ status, code })))
+    return true;
+  const message = fields.message ?? "";
+  return (
+    /^(?:the )?(?:input )?prompt is (?:too long|longer than (?:the )?context (?:length|window))\b/i.test(
+      message,
+    ) ||
+    /^(?:the )?(?:input|prompt) exceeds? (?:the )?(?:model's )?(?:maximum )?context (?:length|window)\b/i.test(
+      message,
+    ) ||
+    /^(?:this model's )?maximum context length\b.{0,120}\b(?:exceed|requested)\w*/i.test(message)
+  );
+}
+
+function errorFields(body: string) {
+  try {
+    const root = JSON.parse(body) as Record<string, unknown> | null;
+    if (!root || typeof root !== "object") return null;
+    const error =
+      root.error && typeof root.error === "object" ? (root.error as Record<string, unknown>) : root;
+    const message = typeof root.error === "string" ? root.error : (error.message ?? root.message);
+    return {
+      message: typeof message === "string" ? message.trim() : undefined,
+      code: typeof error.code === "string" ? error.code : undefined,
+      type: typeof error.type === "string" ? error.type : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Keep the provider's readable message, falling back to the body as sent. */
+export function errorDetail(body: string): string {
+  return errorFields(body)?.message || body;
 }
 
 /** 425 is Fastino's "model warming up"; 529 is TypeSafe's "overloaded". */

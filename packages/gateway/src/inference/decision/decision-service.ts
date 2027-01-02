@@ -30,6 +30,7 @@ import { DecisionClients } from "./decision-clients.js";
 import { HttpChatDecision } from "./http-chat-decision.js";
 import { LlamaCppDecision } from "./llama-cpp-decision.js";
 import { ReplayDecision } from "./replay-decision.js";
+import { isDecisionInputTooLarge } from "./errors.js";
 import type { DecisionEndpointConfig } from "../registry.js";
 
 import type { InferenceHealth } from "../model-health.js";
@@ -110,7 +111,9 @@ export class DecisionService {
       loaded = null;
     }
     const capability =
-      loaded && this.deps.health ? this.deps.health.observe(resolved, loaded, ["decide"]) : loaded;
+      loaded && this.deps.health
+        ? this.deps.health.observe(resolved, loaded, ["decide"], undefined, isDecisionInputTooLarge)
+        : loaded;
     this.current = { signature, capability };
     return capability;
   }

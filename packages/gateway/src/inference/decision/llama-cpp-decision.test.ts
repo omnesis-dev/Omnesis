@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { isDecisionInputTooLarge } from "./errors.js";
 import type { DecisionRequest } from "@omnesis/core";
 
 /**
@@ -234,9 +235,11 @@ describe("LlamaCppDecision", () => {
     // node-llama-cpp would erase the prompt's beginning to make room.
     fake.contextSize = 64;
     const decision = new LlamaCppDecision("/models/decider.gguf");
-    await expect(decision.decide(request)).rejects.toThrow(
+    const failure = decision.decide(request);
+    await expect(failure).rejects.toThrow(
       /decision prompt is \d+ tokens, more than the 64-token context/,
     );
+    expect(await failure.catch(isDecisionInputTooLarge)).toBe(true);
     await decision.dispose();
     expect(fake.evaluated).toHaveLength(0);
   });

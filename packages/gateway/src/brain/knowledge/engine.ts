@@ -1019,7 +1019,7 @@ export class KnowledgeEngine {
             continue;
           }
           const verdict = !judged
-            ? { score: null, failed: false }
+            ? { score: null }
             : await judgeKnowledgeVerdict(
                 this.deps.decisions,
                 source ? "discovery" : "impact",
@@ -1045,7 +1045,7 @@ export class KnowledgeEngine {
             progressed = true;
             continue;
           }
-          if (verdict.failed) {
+          if (verdict.failure === "unavailable") {
             const at = this.deps.clock();
             this.decisionOutage = {
               since: this.decisionOutage?.since ?? at,

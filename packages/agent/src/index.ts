@@ -108,7 +108,11 @@ export {
 } from "./model-reasoning-wire.js";
 export { outputBudgetForSelectedReasoning } from "./http-output-budget.js";
 
-export { agentFailureScope, type AgentFailureScope } from "./http-error.js";
+export {
+  agentFailureScope,
+  isContextWindowHttpError,
+  type AgentFailureScope,
+} from "./http-error.js";
 
 export {
   OpenAIResponsesBackend,

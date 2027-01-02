@@ -133,6 +133,7 @@ it("records a missing-backend routine fallback without pretending that a request
       ...work,
       tier: "routine",
       dueAt: 610,
+      readinessReason: "awaiting_urgency",
       urgencyDecision: { id: "decision-none", anchorAt: 10 },
     },
     10,

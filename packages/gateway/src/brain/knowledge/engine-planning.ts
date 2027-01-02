@@ -12,10 +12,11 @@ import { knowledgeSourceRevisionSql } from "./source-revision.js";
 import { knowledgeDecisionErasureGeneration } from "./decision-debug.js";
 import { knowledgeSelectionReads } from "./selection-reads.js";
 
-import { judgeKnowledge, knowledgeUrgencyState } from "./decision.js";
+import { judgeKnowledgeVerdict, knowledgeUrgencyState } from "./decision.js";
 import { knowledgeSourceReadiness } from "./engine-readiness.js";
 import {
   scheduleKnowledgeChange,
+  KNOWLEDGE_AWAITING_URGENCY,
   planMaintenanceGroups,
   packMaintenanceGroups,
   MaintenancePlanLimitError,
@@ -25,7 +26,6 @@ import {
 } from "./planner.js";
 import { KnowledgeStorageError } from "./types.js";
 import {
-  KNOWLEDGE_AWAITING_URGENCY,
   waitingForKnowledgeRetry,
   type KnowledgeFrontierInput,
   type KnowledgeWork,
@@ -112,7 +112,7 @@ export class KnowledgeBatchPlanner {
         .get(item.subjectId, ...included.params);
       if (!source || source.sourceRevision !== item.inputRevision) continue;
       const decisionId = this.context.deps.decisions.record ? this.context.id("kd") : undefined;
-      const score = await judgeKnowledge(
+      const { score, failure } = await judgeKnowledgeVerdict(
         this.context.deps.decisions,
         "urgency",
         await knowledgeUrgencyState(
@@ -139,7 +139,8 @@ export class KnowledgeBatchPlanner {
             : {}),
         },
       );
-      if (awaiting && score === null) {
+      const retryUrgency = score === null && failure !== "input_limit";
+      if (awaiting && retryUrgency) {
         // Still no verdict: the work keeps its routine schedule and its mark.
         this.urgencyRetryAt = now + cfg.soonDelayMs;
         continue;
@@ -152,7 +153,7 @@ export class KnowledgeBatchPlanner {
             ...(decisionId
               ? { urgencyDecision: { id: decisionId, anchorAt: item.createdAt } }
               : {}),
-            ...(score === null ? { readinessReason: KNOWLEDGE_AWAITING_URGENCY } : {}),
+            ...(retryUrgency ? { readinessReason: KNOWLEDGE_AWAITING_URGENCY } : {}),
           },
           now,
         );
