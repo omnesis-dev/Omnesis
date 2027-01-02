@@ -264,6 +264,34 @@ func watchOwnerPausable(_ page: WatchPage) -> Bool {
         && !isDriftedWatch(status: page.status, stoppedCause: page.stoppedCause, note: page.note)
 }
 
+/// What changed under a drifted watch, one sentence per change, each said once.
+func watchDriftSentences(_ drift: WatchDrift?) -> [String] {
+    var said: [String] = []
+    for sentence in (drift?.changedEntries ?? []).flatMap(driftEntrySentences) where !said.contains(sentence) {
+        said.append(sentence)
+    }
+    return said
+}
+
+private func driftEntrySentences(_ entry: WatchDrift.Entry) -> [String] {
+    // A change to something with no name of its own has only the gateway's words.
+    guard let name = entry.name, !name.isEmpty else { return [entry.text] }
+    if entry.kind == "person" { return [String(localized: "\(name) has changed in People.")] }
+    func types(_ list: [String]) -> String {
+        list.compactMap(docTypeLabel).formatted(.list(type: .and))
+    }
+    var said: [String] = []
+    if !entry.added.isEmpty {
+        said.append(String(
+            localized: "\(name) now also includes: \(types(entry.added)). If you resume, this watch checks those too."
+        ))
+    }
+    if !entry.removed.isEmpty {
+        said.append(String(localized: "\(name) no longer includes: \(types(entry.removed))."))
+    }
+    return said.isEmpty ? [String(localized: "What \(name) provides has changed.")] : said
+}
+
 /// Who paused a paused watch, when the gateway says.
 func watchPausedByLabel(_ page: WatchPage) -> String? {
     guard page.status == "paused" else { return nil }

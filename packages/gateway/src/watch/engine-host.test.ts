@@ -115,6 +115,28 @@ function fromAlice(fingerprint: string, name = "alice-writes"): unknown {
   };
 }
 
+/** The same watch on anything Alice's source writes, whatever its type. */
+function anythingFromAlice(fingerprint: string): unknown {
+  const dsl = fromAlice(fingerprint) as {
+    watch: { nodes: { filter: { documentType?: string } }[] };
+  };
+  delete dsl.watch.nodes[0]!.filter.documentType;
+  return dsl;
+}
+
+/** What `gmail` declares once it also writes attachments. */
+const WITH_ATTACHMENTS = JSON.stringify({
+  documentTypes: ["email", "attachment"],
+  personRoles: ["sender", "recipient"],
+  metadataFields: [{ path: "extra.threadId", type: "string", description: "thread" }],
+});
+
+function publishMail(profile: string): void {
+  db.prepare(
+    "UPDATE source_document_profiles SET profile_json = ? WHERE source_type = 'gmail'",
+  ).run(profile);
+}
+
 /** The gateway's declared surface, as this fixture install has it. */
 function seedOntologySources(): void {
   db.prepare(
@@ -527,34 +549,55 @@ describe("a watch the install has moved out from under", () => {
     expect(stored.watch.ontology_fingerprint).toBe(after);
   });
 
-  it("holds a watch whose own source moved, even though it still validates", async () => {
-    // The dangerous half of the same mechanism. This profile change leaves the
-    // watch valid — it names a document type, a role and a source that all
-    // still exist — so a rule that re-stamped on validity alone would wave it
-    // through and the watch would go on running against a source that is not
-    // the source it was approved against.
-    //
-    // The line is byte-identity rather than "we can show this particular
-    // change matters", because deciding which changes matter is precisely the
-    // judgement nothing should be making unattended. A field gaining allowed
-    // values, a type widening, an enum growing a member: each re-validates
-    // cleanly and each can move what an existing filter selects.
+  it("keeps running when its own source changes in a part it does not use", async () => {
+    // The watch names emails. Its source starting to write attachments too is a
+    // change to an entry it reads and to nothing it does, so nobody is asked.
     const before = await fingerprint();
     addWatch(fromAlice(before), 0);
     await host().evaluate();
 
-    db.prepare(
-      "UPDATE source_document_profiles SET profile_json = ? WHERE source_type = 'gmail'",
-    ).run(
-      JSON.stringify({
-        documentTypes: ["email"],
-        personRoles: ["sender", "recipient"],
-        metadataFields: [
-          { path: "extra.threadId", type: "string", description: "thread" },
-          { path: "extra.label", type: "string", description: "label" },
-        ],
-      }),
-    );
+    publishMail(WITH_ATTACHMENTS);
+    const after = await fingerprint();
+    expect(after, "the fixture did not move the fingerprint").not.toBe(before);
+
+    journal.commit({ events: [mail(1, "d1111111-0000-4000-8000-000000000001", "one")] });
+    const result = await host().evaluate();
+
+    expect(result.paused, "a document type the watch excludes stopped it").toBe(0);
+    expect(result.firings).toBe(1);
+    expect(definitions.get("w-1")).toMatchObject({ status: "active", note: null });
+    const stored = definitions.get("w-1")!.dsl as { watch: { ontology_fingerprint: string } };
+    expect(stored.watch.ontology_fingerprint).toBe(after);
+  });
+
+  it("holds a watch recorded before entries said what it uses, and records that from then on", async () => {
+    addWatch(fromAlice(await fingerprint()), 0);
+    await host().evaluate();
+    const recorded = definitions.get("w-1")!;
+    const without = recorded.referenceEntries!.map(({ use: _use, ...entry }) => entry);
+    const asBefore = () =>
+      definitions.recordReferenceDigest("w-1", recorded.referenceDigest!, without);
+
+    // Nothing moves: the next pass fills in what the record lacks.
+    asBefore();
+    await host().evaluate();
+    expect(definitions.get("w-1")?.referenceEntries).toEqual(recorded.referenceEntries);
+
+    // The source moves first: there is no telling whether the watch uses it.
+    asBefore();
+    publishMail(WITH_ATTACHMENTS);
+    expect((await host().evaluate()).paused).toBe(1);
+  });
+
+  it("holds a watch whose own source moved, even though it still validates", async () => {
+    // The dangerous half of the same mechanism. This watch takes whatever the
+    // source writes, so a new document type leaves it valid and changes what it
+    // fires on — a rule that re-stamped on validity alone would wave it through.
+    const before = await fingerprint();
+    addWatch(anythingFromAlice(before), 0);
+    await host().evaluate();
+
+    publishMail(WITH_ATTACHMENTS);
     expect(await fingerprint(), "the fixture did not move the fingerprint").not.toBe(before);
 
     journal.commit({ events: [mail(1, "d1111111-0000-4000-8000-000000000001", "one")] });
@@ -625,18 +668,10 @@ describe("a watch the install has moved out from under", () => {
   });
 
   it("still holds a watch added against a surface that then moved under it", async () => {
-    // The same record is what keeps the guard: a profile change to the source
-    // the watch reads, landing before its first pass, holds it for review.
-    await addWatchAsTheRouteDoes(fromAlice(await fingerprint()));
-    db.prepare(
-      "UPDATE source_document_profiles SET profile_json = ? WHERE source_type = 'gmail'",
-    ).run(
-      JSON.stringify({
-        documentTypes: ["email"],
-        personRoles: ["sender", "recipient"],
-        metadataFields: [{ path: "extra.label", type: "string", description: "label" }],
-      }),
-    );
+    // The same record is what keeps the guard: a profile change the watch
+    // takes something from, landing before its first pass, holds it for review.
+    await addWatchAsTheRouteDoes(anythingFromAlice(await fingerprint()));
+    publishMail(WITH_ATTACHMENTS);
 
     journal.commit({ events: [mail(1, "d1111111-0000-4000-8000-000000000001", "one")] });
     const result = await host().evaluate();

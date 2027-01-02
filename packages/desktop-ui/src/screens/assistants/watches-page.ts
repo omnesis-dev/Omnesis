@@ -16,6 +16,8 @@ import { WatchDestinationScreen } from "./watch-destination.js";
 import { describeInstructions, instructionsState } from "./watch-request.js";
 import {
   firingStatus,
+  driftSentences,
+  isDrifted,
   isStopped,
   keeperOf,
   offersPause,
@@ -380,7 +382,10 @@ export class WatchScreen extends Screen {
     const { app } = this;
     const waiting = app.library.approvals.of("watchChange");
     const change = waiting.find(({ request }) => request.watchId === watch.id);
-    const stopped = isStopped(app, watch);
+    const detail = this.#watch.value;
+    const needsOk = isDrifted(app, watch) && detail?.drift?.validates === true;
+    // Until its detail is read, a drifted watch may need only an OK.
+    const broken = isStopped(app, watch) && !needsOk && (!isDrifted(app, watch) || !!detail);
     return [
       change &&
         ui.statusCard({
@@ -394,7 +399,26 @@ export class WatchScreen extends Screen {
             onActivate: () => openRequest(app, change),
           }),
         }),
-      stopped &&
+      needsOk &&
+        ui.statusCard({
+          name: "watch-drifted",
+          kind: "attention",
+          title: "Omnesis was updated and this watch needs your OK to continue",
+          message: driftSentences(detail).join(" ") || undefined,
+          actions: ui.button({
+            name: "watch-drift-resume",
+            title: "Resume",
+            style: "suggested",
+            busy: this.#working === "restamp",
+            onActivate: () =>
+              void this.#change(
+                "restamp",
+                () => app.library.api.send("POST", `${watchPath(watch.id)}/restamp`, { body: {} }),
+                "This watch could not be resumed.",
+              ),
+          }),
+        }),
+      broken &&
         ui.statusCard({
           name: "watch-stopped",
           kind: "failed",

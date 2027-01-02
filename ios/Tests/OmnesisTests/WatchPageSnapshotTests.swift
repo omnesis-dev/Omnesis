@@ -44,6 +44,7 @@ extension PreviewSnapshotTests {
             name: "watch-page-paused-by-agent"
         )
         snapshot(detail(PreviewMocks.watchPageDrifted, controls: WatchPageControls(canPause: true)), name: "watch-page-drifted")
+        snapshot(detail(PreviewMocks.watchPageUnavailable, controls: WatchPageControls(canPause: true)), name: "watch-page-unavailable")
         snapshot(
             detail(PreviewMocks.watchPage(), controls: WatchPageControls(canPause: true)).environment(\.dynamicTypeSize, .accessibility2),
             name: "watch-page-large-text",

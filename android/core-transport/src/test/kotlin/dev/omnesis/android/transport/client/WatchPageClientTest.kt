@@ -5,6 +5,8 @@ package dev.omnesis.android.transport.client
 
 import dev.omnesis.android.transport.dto.OmnesisJson
 import dev.omnesis.android.transport.dto.StatusSnapshot
+import dev.omnesis.android.transport.dto.WatchDrift
+import dev.omnesis.android.transport.dto.WatchDriftEntry
 import dev.omnesis.android.transport.dto.WatchHookDestination
 import dev.omnesis.android.transport.dto.WatchPage
 import dev.omnesis.android.transport.http.GatewayHttp
@@ -58,7 +60,8 @@ class WatchPageClientTest {
              "delivery":{"route":{"kind":"webhook","host":"agent.example.com","suspended":true},
                "firings":[{"state":"handled","firingId":"f1"},{"nothing":true}],
                "firingEstimate":{"perDay":2.3,"basis":"firings","unavailableRevisions":1,"shortWindowDays":0.5}},
-             "drift":{"reason":"surface-moved","changedEntries":[{"kind":"source","target":"mail"},{"kind":"x"}]}}
+             "drift":{"reason":"surface-moved","changedEntries":[{"kind":"source","target":"mail"},{"kind":"x"},
+               {"kind":"source","name":"Example Calendar","added":["attachment",3],"label":"gateway words"}]}}
             """,
         )
         assertEquals("policy", watch.approval?.resolvedBy)
@@ -66,7 +69,16 @@ class WatchPageClientTest {
         assertEquals("s", watch.disclosure?.subscriptionId)
         assertTrue(watch.delivery?.route?.suspended == true && watch.delivery?.route?.testable == true)
         assertEquals(listOf("f1"), watch.delivery?.firings?.map { it.firingId })
-        assertEquals(listOf("mail"), watch.drift?.changedEntries)
+        assertEquals(
+            WatchDrift(
+                validates = true,
+                changedEntries = listOf(
+                    WatchDriftEntry("mail", kind = "source"),
+                    WatchDriftEntry("gateway words", kind = "source", name = "Example Calendar", added = listOf("attachment")),
+                ),
+            ),
+            watch.drift,
+        )
         assertTrue(watch.drift?.needsReview == true)
         assertTrue(watch.delivery?.firingEstimate?.incomplete == true)
         assertNotNull(watch.addedAt)

@@ -83,7 +83,7 @@ test("a watch request signalled by the gateway is pinned without a reload, and l
   expect(host.querySelectorAll(".privacy-approval-row")).toHaveLength(0);
 });
 
-test("re-stamps all drifted watches from the list banner and refreshes the list", async () => {
+test("resumes all drifted watches from the list banner and refreshes the list", async () => {
   const drifted = {
     id: "watch-drifted-example",
     name: "drifted-example",
@@ -110,9 +110,9 @@ test("re-stamps all drifted watches from the list banner and refreshes the list"
   await act(async () => render(h(WatchesView, {}), host));
   await settle();
 
-  expect(host.textContent).toContain("1 watch is paused because the ontology it reads changed.");
+  expect(host.textContent).toContain("1 watch needs your OK to continue");
   const button = [...host.querySelectorAll("button")].find(
-    (node) => node.textContent?.trim() === "Re-stamp all",
+    (node) => node.textContent?.trim() === "Resume all",
   ) as HTMLButtonElement | undefined;
   expect(button).toBeDefined();
 
@@ -123,8 +123,8 @@ test("re-stamps all drifted watches from the list banner and refreshes the list"
 
   expect(api.restampWatchV2Watches).toHaveBeenCalledTimes(1);
   expect(api.listWatchV2Watches).toHaveBeenCalledTimes(2);
-  expect(host.textContent).toContain("Re-stamped 1 watch (1 resumed).");
-  expect(host.textContent).not.toContain("Re-stamp all");
+  expect(host.textContent).toContain("Resumed: 1.");
+  expect(host.textContent).not.toContain("Resume all");
 });
 
 test("says new watches cannot compile while neither compiler nor Agent can run", async () => {

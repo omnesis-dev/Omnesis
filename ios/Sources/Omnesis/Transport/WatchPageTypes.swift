@@ -156,11 +156,44 @@ public struct WatchDrift: Decodable, Equatable, Sendable {
         public let label: String?
         public let target: String?
         public let field: String?
+        public let kind: String?
+        /// What the owner calls the thing that changed. Nil where it has no
+        /// name, and from a gateway that only sends its own words.
+        public let name: String?
+        /// Document types the watch now also takes from a source, and those it
+        /// no longer can.
+        public let added: [String]
+        public let removed: [String]
 
-        public init(label: String? = nil, target: String? = nil, field: String? = nil) {
+        public init(
+            label: String? = nil,
+            target: String? = nil,
+            field: String? = nil,
+            kind: String? = nil,
+            name: String? = nil,
+            added: [String] = [],
+            removed: [String] = []
+        ) {
             self.label = label
             self.target = target
             self.field = field
+            self.kind = kind
+            self.name = name
+            self.added = added
+            self.removed = removed
+        }
+
+        private enum CodingKeys: String, CodingKey { case label, target, field, kind, name, added, removed }
+
+        public init(from decoder: Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            label = values.lenient(String.self, forKey: .label)
+            target = values.lenient(String.self, forKey: .target)
+            field = values.lenient(String.self, forKey: .field)
+            kind = values.lenient(String.self, forKey: .kind)
+            name = values.lenient(String.self, forKey: .name)
+            added = values.lenient([String].self, forKey: .added) ?? []
+            removed = values.lenient([String].self, forKey: .removed) ?? []
         }
 
         /// The changed entry in the gateway's words, else by the names it carries.
@@ -178,30 +211,26 @@ public struct WatchDrift: Decodable, Equatable, Sendable {
         }
     }
 
-    public let reason: String?
+    /// Whether the watch could run as it is, so that it only needs its owner's
+    /// OK. False when something it reads is gone.
+    public let validates: Bool
     public let changedEntries: [Entry]
     public let diagnostics: [Diagnostic]
 
-    public init(reason: String?, changedEntries: [Entry] = [], diagnostics: [Diagnostic] = []) {
-        self.reason = reason
+    public init(validates: Bool = true, changedEntries: [Entry] = [], diagnostics: [Diagnostic] = []) {
+        self.validates = validates
         self.changedEntries = changedEntries
         self.diagnostics = diagnostics
     }
 
-    private enum CodingKeys: String, CodingKey { case reason, changedEntries, diagnostics }
+    private enum CodingKeys: String, CodingKey { case validates, changedEntries, diagnostics }
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
-        reason = values.lenient(String.self, forKey: .reason)
+        validates = values.lenient(Bool.self, forKey: .validates) ?? true
         let entries = values.lenient([LenientElement<Entry>].self, forKey: .changedEntries) ?? []
         changedEntries = entries.compactMap(\.value).filter { !$0.text.isEmpty }
         diagnostics = values.lenient([LenientElement<Diagnostic>].self, forKey: .diagnostics)?.compactMap(\.value) ?? []
-    }
-
-    /// Whether what the watch reads changed in a way the owner accepts by
-    /// resuming it, rather than the watch only needing the new stamp.
-    public var needsReview: Bool {
-        ["surface-moved", "surface-unrecorded", "surface-changed"].contains(reason ?? "")
     }
 }
 

@@ -108,6 +108,12 @@
     <string name="watch_resuming">Resuming…</string>
     <string name="watch_drifted">Omnesis was updated and this watch needs your OK to continue.</string>
     <string name="watch_drift_changed">What changed</string>
+    <string name="watch_drift_added">%1$s now also includes: %2$s. If you resume, this watch checks those too.</string>
+    <string name="watch_drift_removed">%1$s no longer includes: %2$s.</string>
+    <string name="watch_drift_provides">What %1$s provides has changed.</string>
+    <string name="watch_drift_person">%1$s has changed in People.</string>
+    <string name="watch_drift_unavailable">Something this watch reads is no longer available, so it can\'t run.</string>
+    <string name="watch_drift_check_again">Check again</string>
     <string name="watch_compile_done">Compiled</string>
     <string name="watch_compile_pending">Compiling</string>
     <string name="watch_compile_could_not">Could not be compiled</string>

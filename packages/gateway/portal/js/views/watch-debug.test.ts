@@ -737,9 +737,12 @@ describe("Watch definition canvas", () => {
       status: "paused",
       note: "The ontology it validated against has moved.",
     });
-    expect(host.querySelector(".privacy-banner.warning")!.textContent).toContain(
-      "The ontology it validated against has moved.",
-    );
+    // The page around this tab says why; the pane keeps the runtime's own words.
+    expect(host.querySelector(".privacy-banner.warning")).toBeNull();
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>(".watch-technical-name")!.click();
+    });
+    expect(host.textContent).toContain("The ontology it validated against has moved.");
   });
 
   test("moves to another node without being closed first", async () => {

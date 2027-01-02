@@ -137,6 +137,15 @@ function onDays(fingerprint: string): unknown {
   };
 }
 
+/** The same watch on whatever document the chat writes. */
+function onAnyDocument(fingerprint: string): unknown {
+  const dsl = onDays(fingerprint) as {
+    watch: { nodes: { filter: { documentType?: string } }[] };
+  };
+  delete dsl.watch.nodes[0]!.filter.documentType;
+  return dsl;
+}
+
 /** A watch on each message of the chat. Procedural. */
 function onMessages(fingerprint: string, filter: Record<string, unknown> = {}): unknown {
   return {
@@ -296,11 +305,11 @@ describe("a watch on whole documents, when its source starts declaring items", (
   it("is still held when something it does read moves in the same change", async () => {
     publish(CHAT);
     const before = await fingerprint();
-    addWatch(onDays(before));
+    addWatch(onAnyDocument(before));
     await host().evaluate();
 
     // Items arrive together with a new document type: the first is nothing to
-    // this watch, the second is a change to the source it filters on.
+    // this watch, the second is one more thing it takes.
     publish({ ...CHAT, documentTypes: ["chat-day", "chat-week"], items: ITEMS });
     journal.commit({ events: [chatDay(1, DAY_ONE)] });
     const result = await host().evaluate();
@@ -313,9 +322,24 @@ describe("a watch on whole documents, when its source starts declaring items", (
 
 describe("a watch on items, when the declaration it reads moves", () => {
   it.each([
-    ["stops being threaded", { ...ITEMS, threaded: false }],
-    ["loses a flag", { ...ITEMS, flags: ["fromSelf", "edited"] }],
+    ["loses a flag it does not name", { ...ITEMS, flags: ["fromSelf", "edited"] }],
     ["gains a flag", { ...ITEMS, flags: [...ITEMS.flags, "repliesToSelf"] }],
+  ])("keeps running when the source %s", async (_label, changed) => {
+    publish({ ...CHAT, items: ITEMS });
+    addWatch(onMessages(await fingerprint()));
+    await host().evaluate();
+
+    publish({ ...CHAT, items: changed });
+    journal.commit({ events: [message(1, DAY_ONE, "m-1")] });
+    const result = await host().evaluate();
+
+    expect(result).toMatchObject({ paused: 0, firings: 1 });
+    expect(stampOf("w-1")).toBe(await fingerprint());
+  });
+
+  it.each([
+    ["stops being threaded", { ...ITEMS, threaded: false }],
+    ["counts something else as an item", { ...ITEMS, noun: "reply" }],
   ])("is held when the source %s, though it still validates", async (_label, changed) => {
     publish({ ...CHAT, items: ITEMS });
     const before = await fingerprint();

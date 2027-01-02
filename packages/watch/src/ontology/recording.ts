@@ -27,9 +27,9 @@
  *   source through the same declared projection the fingerprint hashes, so the
  *   two agree about what changing a source means. A
  *   new column on a table a watch already reads changes the digest even though
- *   the watch never names that column — correctly so: `SELECT *` projects it,
- *   and a new metadata field can carry value aliases that widen what an
- *   existing filter matches.
+ *   the watch never names that column. A digest that moved is therefore a
+ *   question rather than an answer: {@link diffSurfaceEntries} says whether
+ *   anything the watch takes from those entries moved with it.
  * - **An absence is a recorded answer.** A source a watch names and the
  *   ontology does not have records `null`, so the source *appearing* is a
  *   change, not a coincidence.
@@ -46,6 +46,7 @@
 
 import { createHash } from "node:crypto";
 import { canonicalJson, declaredMetadataField, declaredSource } from "./canonical.js";
+import { compareUse, type SurfaceUse, type SurfaceUseChange, type WatchUse } from "./use.js";
 import type {
   AnalyticsTableSnapshot,
   DocumentMetadataFieldSpecSnapshot,
@@ -71,6 +72,11 @@ export interface RecordedSurfaceEntry {
   readonly target: string | null;
   readonly field?: string;
   readonly digest: string;
+  /**
+   * What the watch takes from the entry. Absent on an entry recorded without
+   * knowing the watch, and then any change to the entry counts as one.
+   */
+  readonly use?: SurfaceUse;
 }
 
 export type SurfaceChangeType = "changed" | "added" | "removed";
@@ -81,6 +87,13 @@ export interface SurfaceChange {
   readonly target: string | null;
   readonly field?: string;
   readonly change: SurfaceChangeType;
+  /**
+   * What the watch now takes from the entry that it did not, and the reverse:
+   * document types of a source, columns of a table. Present when both
+   * validations recorded what the watch takes.
+   */
+  readonly added?: readonly string[];
+  readonly removed?: readonly string[];
 }
 
 interface EntryDescriptor {
@@ -103,8 +116,13 @@ function hashEntry(value: unknown): string {
 }
 
 /**
- * Which ontology entries moved between the surface a watch was last approved
- * against and the surface a fresh validation just read.
+ * What changed for a watch between the surface it was last approved against and
+ * the surface a fresh validation just read. Empty when nothing did, which is
+ * the whole condition for letting a still-valid watch carry on.
+ *
+ * An entry whose text moved counts only if what the watch takes from it did
+ * (see `use.ts`). Where either side did not record that, the entry counts: a
+ * change that cannot be shown to be irrelevant is a change.
  *
  * Semantic aliases for the same entity (`unwatchable:<id>` beside
  * `source:<id>`, and `canonicalPerson:<id>` beside `person:<id>`) collapse to
@@ -119,14 +137,21 @@ export function diffSurfaceEntries(
   const currByKey = new Map(current.map((entry) => [entry.key, entry]));
   const keys = new Set([...prevByKey.keys(), ...currByKey.keys()]);
 
-  const changedKeys = new Map<string, { entry: RecordedSurfaceEntry; change: SurfaceChangeType }>();
+  const changedKeys = new Map<
+    string,
+    { entry: RecordedSurfaceEntry; change: SurfaceChangeType; use?: SurfaceUseChange }
+  >();
   for (const key of keys) {
     const before = prevByKey.get(key);
     const after = currByKey.get(key);
     if (before && after) {
-      if (before.digest !== after.digest) {
+      if (before.digest === after.digest) continue;
+      if (before.use === undefined || after.use === undefined) {
         changedKeys.set(key, { entry: after, change: "changed" });
+        continue;
       }
+      const use = compareUse(before.use, after.use);
+      if (use !== null) changedKeys.set(key, { entry: after, change: "changed", use });
     } else if (after) {
       changedKeys.set(key, { entry: after, change: "added" });
     } else if (before) {
@@ -135,7 +160,7 @@ export function diffSurfaceEntries(
   }
 
   const out: SurfaceChange[] = [];
-  for (const [key, { entry, change }] of changedKeys) {
+  for (const [key, { entry, change, use }] of changedKeys) {
     if (
       key.startsWith("unwatchable:") &&
       entry.target !== null &&
@@ -155,6 +180,8 @@ export function diffSurfaceEntries(
       target: entry.target,
       ...(entry.field !== undefined ? { field: entry.field } : {}),
       change,
+      ...(use && use.added.length > 0 ? { added: use.added } : {}),
+      ...(use && use.removed.length > 0 ? { removed: use.removed } : {}),
     });
   }
 
@@ -176,8 +203,14 @@ export class RecordingOntology implements OntologyReads {
   private readonly consulted = new Map<string, unknown>();
   /** Structured identity of each key, so callers never parse colon-joined keys. */
   private readonly descriptors = new Map<string, EntryDescriptor>();
+  /** What the watch takes from each entry, for the entries that say. */
+  private readonly uses = new Map<string, SurfaceUse>();
 
-  constructor(private readonly inner: OntologyReads) {}
+  /** With a `use`, each recorded entry also says what that watch takes from it. */
+  constructor(
+    private readonly inner: OntologyReads,
+    private readonly use: WatchUse | null = null,
+  ) {}
 
   get fingerprint(): string {
     return this.inner.fingerprint;
@@ -192,6 +225,7 @@ export class RecordingOntology implements OntologyReads {
     const key = `source:${sourceId}`;
     this.consulted.set(key, found === undefined ? null : declaredSource(found));
     this.descriptors.set(key, { kind: "source", target: sourceId });
+    if (found && this.use) this.uses.set(key, this.use.source(found));
     return found;
   }
 
@@ -207,10 +241,10 @@ export class RecordingOntology implements OntologyReads {
   }
 
   table(tableName: string): AnalyticsTableSnapshot | undefined {
-    return this.keep(`table:${tableName}`, this.inner.table(tableName), {
-      kind: "table",
-      target: tableName,
-    });
+    const key = `table:${tableName}`;
+    const found = this.inner.table(tableName);
+    if (found && this.use) this.uses.set(key, this.use.table(found));
+    return this.keep(key, found, { kind: "table", target: tableName });
   }
 
   tableNames(): string[] {
@@ -218,10 +252,10 @@ export class RecordingOntology implements OntologyReads {
   }
 
   person(personId: string): PersonDirectoryEntry | undefined {
-    return this.keep(`person:${personId}`, this.inner.person(personId), {
-      kind: "person",
-      target: personId,
-    });
+    const key = `person:${personId}`;
+    const found = this.inner.person(personId);
+    if (found && this.use) this.uses.set(key, this.use.person(found));
+    return this.keep(key, found, { kind: "person", target: personId });
   }
 
   canonicalPersonId(personId: string): string | undefined {
@@ -241,6 +275,7 @@ export class RecordingOntology implements OntologyReads {
     const key = `metadataField:${sourceId}:${path}`;
     this.consulted.set(key, found === undefined ? null : declaredMetadataField(found));
     this.descriptors.set(key, { kind: "metadata-field", target: sourceId, field: path });
+    if (found && this.use) this.uses.set(key, this.use.metadataField(found));
     return found;
   }
 
@@ -274,12 +309,14 @@ export class RecordingOntology implements OntologyReads {
       .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
       .map(([key, value]) => {
         const descriptor = this.descriptors.get(key) ?? { kind: "source" as const, target: key };
+        const use = this.uses.get(key);
         return {
           key,
           kind: descriptor.kind,
           target: descriptor.target,
           ...(descriptor.field !== undefined ? { field: descriptor.field } : {}),
           digest: hashEntry(value),
+          ...(use !== undefined ? { use } : {}),
         };
       });
   }

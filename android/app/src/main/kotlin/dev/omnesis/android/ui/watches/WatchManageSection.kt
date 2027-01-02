@@ -183,24 +183,29 @@ internal fun WatchCopyTone.tint(): Color = when (this) {
     WatchCopyTone.NEUTRAL -> OmTheme.colors.textSecondary
 }
 
-/** An update changed what the watch reads, so it waits for the owner's OK. [drift] is null when the gateway does not say what changed. */
+/** An update changed what the watch reads: it waits for the owner's OK, or for what it reads to come back. [drift] is null when the gateway does not say what changed. */
 @Composable
 internal fun WatchDriftCard(drift: WatchDrift?, ui: WatchManageUi, onRestamp: () -> Unit) {
     val c = OmTheme.colors
     val resources = LocalContext.current.resources
     val changed = stringResource(R.string.watch_drift_changed)
-    val changes = drift?.changedEntries.orEmpty() + drift?.diagnostics.orEmpty()
-    var open by rememberSaveable { mutableStateOf(false) }
+    val needsOk = drift?.validates ?: true
+    val changes = if (needsOk) resources.watchDriftSentences(drift) else drift?.diagnostics.orEmpty()
+    var open by rememberSaveable { mutableStateOf(true) }
     RowGroup {
         row {
             GroupedContent {
-                Text(stringResource(R.string.watch_drifted), style = MaterialTheme.typography.bodyLarge, color = c.textPrimary)
+                Text(
+                    stringResource(if (needsOk) R.string.watch_drifted else R.string.watch_drift_unavailable),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = c.textPrimary,
+                )
                 ui.result?.takeIf { it.action == WatchAction.RESTAMP }
                     ?.let { resources.watchActionResultLine(it) }
                     ?.let { GroupedOutcome(it.label, failed = it.tone == WatchCopyTone.BAD) }
                 Button(onClick = onRestamp, enabled = ui.busy == null, modifier = Modifier.fillMaxWidth().testTag("watch-restamp")) {
                     if (ui.busy == WatchAction.RESTAMP) OmSpinner(Modifier.padding(end = OmSpacing.sm).size(16.dp), strokeWidth = 2.dp)
-                    Text(stringResource(R.string.watch_resume))
+                    Text(stringResource(if (needsOk) R.string.watch_resume else R.string.watch_drift_check_again))
                 }
             }
         }

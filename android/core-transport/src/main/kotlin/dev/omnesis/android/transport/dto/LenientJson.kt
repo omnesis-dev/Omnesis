@@ -33,6 +33,10 @@ internal fun <T : Any> JsonObject.list(key: String, read: (JsonObject) -> T?): L
 internal fun JsonObject.text(key: String): String? =
     (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotBlank() }
 
+/** The strings in the array at [key]; anything else in it is left out. */
+internal fun JsonObject.texts(key: String): List<String> =
+    (this[key] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf(JsonPrimitive::isString)?.content }.orEmpty()
+
 internal fun JsonObject.flag(key: String): Boolean =
     (this[key] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull == true
 

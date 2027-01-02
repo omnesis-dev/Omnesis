@@ -84,6 +84,7 @@ import {
 } from "../errors.js";
 import { ConnectionWatchError } from "../../subscriptions/connection-watches.js";
 import { scope } from "../scope.js";
+import { humaniseSlug } from "../../agent/search-presentation.js";
 import { withFingerprint } from "../../watch/definitions.js";
 import { watchSurfaceReading } from "../../watch/surface.js";
 import { pausedBy, type WatchPauses } from "../../watch/pause.js";
@@ -154,6 +155,12 @@ export interface WatchDriftEntry {
   readonly target: string | null;
   readonly field?: string;
   readonly change: SurfaceChange["change"];
+  /** What the owner calls the thing that changed, or null when it has no name to give. */
+  readonly name: string | null;
+  /** Document types the watch now also takes from a source, and those it no longer can. */
+  readonly added?: readonly string[];
+  readonly removed?: readonly string[];
+  /** The change as an English sentence, for a client with no wording of its own. */
   readonly label: string;
 }
 
@@ -174,43 +181,67 @@ function watchStoppedCause(deps: WatchV2RoutesDeps, watch: StoredWatch): Stopped
   return watch.status === "active" ? null : stoppedCause(watch, deps.failure(watch.id) !== null);
 }
 
+/** A source as its owner knows it: its display name, or its id made readable. */
+function sourceName(deps: WatchV2RoutesDeps, sourceId: string): string {
+  return deps.sourceLabels?.().get(sourceId) ?? humaniseSlug(sourceId);
+}
+
 function describeSurfaceChange(
   change: SurfaceChange,
   people: ReadonlyMap<string, string>,
+  deps: WatchV2RoutesDeps,
 ): WatchDriftEntry {
-  let label: string;
-  switch (change.kind) {
-    case "source":
-      label = `Source profile ${change.target ?? "unknown"}`;
-      break;
-    case "metadata-field":
-      label = `Metadata field ${change.field ?? "unknown"} on ${change.target ?? "unknown"}`;
-      break;
+  const { kind, target, field, added = [], removed = [] } = change;
+  const entry = {
+    kind,
+    target,
+    ...(field !== undefined ? { field } : {}),
+    change: change.change,
+  };
+  switch (kind) {
+    case "source": {
+      const name = target === null ? null : sourceName(deps, target);
+      const said = [
+        ...(added.length > 0 ? [`now also includes: ${added.map(asWords).join(", ")}`] : []),
+        ...(removed.length > 0 ? [`no longer includes: ${removed.map(asWords).join(", ")}`] : []),
+      ];
+      return {
+        ...entry,
+        name,
+        ...(added.length > 0 ? { added } : {}),
+        ...(removed.length > 0 ? { removed } : {}),
+        label:
+          said.length > 0
+            ? said.map((what) => `${name ?? "A source"} ${what}.`).join(" ")
+            : providesSomethingElse(name),
+      };
+    }
+    case "metadata-field": {
+      const name = target === null ? null : sourceName(deps, target);
+      return { ...entry, name, label: providesSomethingElse(name) };
+    }
     case "table":
-      label = `Analytics table ${change.target ?? "unknown"}`;
-      break;
+      return { ...entry, name: target, label: providesSomethingElse(target) };
     case "person": {
-      const name = change.target ? people.get(change.target) : undefined;
-      label = `Person ${name ?? change.target ?? "unknown"}`;
-      break;
+      const name = (target !== null ? people.get(target) : undefined) ?? null;
+      return {
+        ...entry,
+        name,
+        label: `${name ?? "Someone this watch names"} has changed in People.`,
+      };
     }
     case "source-list":
-      label = "Available sources";
-      break;
     case "table-list":
-      label = "Available analytics tables";
-      break;
+      return { ...entry, name: "Omnesis", label: providesSomethingElse("Omnesis") };
     default:
-      return assertNever(change.kind);
+      return assertNever(kind);
   }
-  return {
-    kind: change.kind,
-    target: change.target,
-    ...(change.field !== undefined ? { field: change.field } : {}),
-    change: change.change,
-    label,
-  };
 }
+
+const asWords = (type: string): string => type.replace(/[-_]/g, " ");
+
+const providesSomethingElse = (name: string | null): string =>
+  `What ${name ?? "a source"} provides has changed.`;
 
 async function watchDriftInfo(
   deps: WatchV2RoutesDeps,
@@ -243,7 +274,7 @@ async function watchDriftInfo(
         })
         .map((entry) => entry.target);
       const people = personIds.length > 0 ? deps.people(personIds) : new Map<string, string>();
-      changedEntries = diff.map((change) => describeSurfaceChange(change, people));
+      changedEntries = diff.map((change) => describeSurfaceChange(change, people, deps));
     }
     return {
       reason,
@@ -635,6 +666,8 @@ export interface WatchV2RoutesDeps {
    * as themselves.
    */
   readonly people: (ids: readonly string[]) => ReadonlyMap<string, string>;
+  /** Each source's display name, by source id and type. Absent where nothing declares one. */
+  readonly sourceLabels?: () => ReadonlyMap<string, string>;
   readonly judgeSpend: () => JudgeTally;
   readonly judgeReadiness: () => { loadable: boolean; reason: string | null };
   readonly decisionReadiness: () => { loadable: boolean; reason: string | null };

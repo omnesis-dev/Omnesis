@@ -7,7 +7,9 @@
  * surface reads from.
  */
 
+import { documentTypeLabel } from "../../components/metadata-panel.js";
 import { t } from "../../lib/i18n.js";
+import { formatList } from "../../lib/locale-format.js";
 import { formatPrivacyRelativeDate } from "../shared/privacy-vocabulary.js";
 import { watchWakeBindings } from "../../lib/watch-dsl.js";
 
@@ -228,9 +230,13 @@ export function supportsWatchOwnerPause(capabilities) {
   return Number.isInteger(range?.min) && Number.isInteger(range?.max) && range.min <= 1 && range.max >= 1;
 }
 
-/** Whether a watch is in a state its owner can pause or resume: running, or paused. */
+/**
+ * Whether the owner's pause and resume act on a watch: it runs, or it was
+ * paused on purpose. The gateway refuses to resume one Omnesis stopped, which
+ * needs its cause dealt with first.
+ */
 export function watchPausable(watch) {
-  return watch?.status === "active" || watch?.status === "paused";
+  return watch?.status === "active" || (watch?.status === "paused" && Boolean(watch.pausedBy));
 }
 
 /**
@@ -572,30 +578,36 @@ export function isDriftedWatch(watch) {
 }
 
 /**
- * Whether this drifted watch was held for operator surface review rather than
- * failing validation outright.
+ * Whether a drifted watch could run as it is and only needs its owner's OK.
+ *
+ * Otherwise something it reads is gone, and all there is to do is check again.
+ * The detail says which; the note's prefix answers for a listing row.
  */
-export function isSurfaceReviewWatch(watch) {
+export function driftedWatchNeedsOk(watch) {
   if (!isDriftedWatch(watch)) return false;
-  const reason = watch?.drift?.reason;
-  if (typeof reason === "string") {
-    return (
-      reason === "surface-moved"
-      || reason === "surface-unrecorded"
-      || reason === "surface-changed"
-    );
-  }
-  return typeof watch?.note === "string" && watch.note.startsWith(SURFACE_NOTE_PREFIX);
+  if (typeof watch.drift?.validates === "boolean") return watch.drift.validates;
+  return typeof watch.note === "string" && watch.note.startsWith(SURFACE_NOTE_PREFIX);
 }
 
-/**
- * Structured ontology entries that moved on a drifted watch's read surface, or
- * null when the gateway had no prior per-entry snapshot to diff against.
- */
-export function watchDriftEntries(watch) {
+/** What changed under a drifted watch, one sentence per change, each said once. */
+export function watchDriftSentences(watch) {
   const entries = watch?.drift?.changedEntries;
-  if (!Array.isArray(entries)) return null;
-  return entries.filter((entry) => entry && typeof entry.label === "string" && entry.label.length > 0);
+  if (!Array.isArray(entries)) return [];
+  return [...new Set(entries.flatMap(driftEntrySentences))];
+}
+
+function driftEntrySentences(entry) {
+  if (!entry) return [];
+  const { kind, name, label } = entry;
+  // A change to something with no name of its own has only the gateway's words.
+  if (!name) return label ? [label] : [];
+  if (kind === "person") return [t("content.watches.drift.person", { name })];
+  const types = (list) => formatList(list.map(documentTypeLabel));
+  const said = [
+    ...(entry.added?.length ? [t("content.watches.drift.added", { name, types: types(entry.added) })] : []),
+    ...(entry.removed?.length ? [t("content.watches.drift.removed", { name, types: types(entry.removed) })] : []),
+  ];
+  return said.length > 0 ? said : [t("content.watches.drift.provides", { name })];
 }
 
 /**

@@ -60,13 +60,14 @@ import {
   installedWatchDocument,
   installedWatchSummary,
   isDriftedWatch,
-  isSurfaceReviewWatch,
+  driftedWatchNeedsOk,
   privacySubscriptionDocument,
   subscriptionApprovalDocument,
   watchCompilerNotice,
   subscriptionGroundingCopy,
   watchDiagnosticsList,
-  watchDriftEntries,
+  watchDriftSentences,
+  watchPausable,
   watchVerdictMark,
   watchVerdictSentence,
 } from "./watches/vocabulary.js";
@@ -1710,7 +1711,7 @@ describe("whether a watch is any good", () => {
   });
 });
 
-describe("drifted watches and re-stamp banners", () => {
+describe("drifted watches and their banners", () => {
   test("recognises drifted watches from stoppedCause and falls back to drift note prefixes", () => {
     expect(
       isDriftedWatch({ status: "paused", stoppedCause: "drifted", note: "anything" }),
@@ -1739,33 +1740,43 @@ describe("drifted watches and re-stamp banners", () => {
     ).toBe(false);
   });
 
-  test("distinguishes surface review watches from outright validation failures", () => {
-    expect(
-      isSurfaceReviewWatch({
-        status: "paused",
-        stoppedCause: "drifted",
-        drift: { reason: "surface-moved" },
-      }),
-    ).toBe(true);
-    expect(
-      isSurfaceReviewWatch({
-        status: "paused",
-        stoppedCause: "drifted",
-        drift: { reason: "validation-failed" },
-      }),
-    ).toBe(false);
-    expect(
-      watchDriftEntries({
-        drift: {
-          changedEntries: [
-            { kind: "table", target: "sleep_daily", change: "changed", label: "Analytics table sleep_daily" },
-          ],
-        },
-      }),
-    ).toEqual([
-      { kind: "table", target: "sleep_daily", change: "changed", label: "Analytics table sleep_daily" },
+  test("tells a watch that only needs an OK from one that cannot run", () => {
+    const drifted = { status: "paused", stoppedCause: "drifted" };
+    expect(driftedWatchNeedsOk({ ...drifted, drift: { validates: true } })).toBe(true);
+    expect(driftedWatchNeedsOk({ ...drifted, drift: { validates: false } })).toBe(false);
+    // A listing row carries no drift detail, only the note.
+    expect(driftedWatchNeedsOk({ ...drifted, note: "the ontology it reads has changed: x" })).toBe(true);
+    expect(driftedWatchNeedsOk({ ...drifted, note: "no longer validates: UNKNOWN_SOURCE" })).toBe(false);
+    expect(driftedWatchNeedsOk({ status: "paused", stoppedCause: "failed" })).toBe(false);
+  });
+
+  test("says what changed in sentences, each once", () => {
+    const sentences = (...changedEntries: unknown[]) => watchDriftSentences({ drift: { changedEntries } });
+    const calendar = { kind: "source", name: "Example Calendar", label: "gateway wording" };
+    expect(sentences({ ...calendar, added: ["attachment", "voice-memo"] })).toEqual([
+      "Example Calendar now also includes: Attachment and Voice memo. If you resume, this watch checks those too.",
     ]);
-    expect(watchDriftEntries({ drift: { changedEntries: null } })).toBeNull();
+    expect(sentences({ ...calendar, added: ["booking"], removed: ["event"] })).toEqual([
+      "Example Calendar now also includes: Booking. If you resume, this watch checks those too.",
+      "Example Calendar no longer includes: Event.",
+    ]);
+    expect(
+      sentences(calendar, { ...calendar, kind: "metadata-field" }, { kind: "person", name: "Maya Reeves", label: "x" }),
+    ).toEqual(["What Example Calendar provides has changed.", "Maya Reeves has changed in People."]);
+    expect(sentences({ kind: "person", name: null, label: "Someone this watch names has changed in People." })).toEqual([
+      "Someone this watch names has changed in People.",
+    ]);
+    expect(watchDriftSentences({ drift: { changedEntries: null } })).toEqual([]);
+  });
+
+  test("offers pause and resume only where the gateway takes them", () => {
+    expect(watchPausable({ status: "active" })).toBe(true);
+    expect(watchPausable({ status: "paused", pausedBy: "owner" })).toBe(true);
+    expect(watchPausable({ status: "paused", pausedBy: "agent" })).toBe(true);
+    expect(watchPausable({ status: "paused", pausedBy: null, stoppedCause: "drifted" })).toBe(false);
+  });
+
+  test("normalises diagnostics", () => {
     expect(
       watchDiagnosticsList([{ code: "UNKNOWN_TABLE", message: "table missing" }, null]),
     ).toEqual([{ code: "UNKNOWN_TABLE", message: "table missing", path: "" }]);
@@ -1794,8 +1805,9 @@ describe("drifted watches and re-stamp banners", () => {
     const allText = nodes.map((n) => n.text).join(" ");
     expect(allText).toContain("UNKNOWN_SOURCE");
     expect(allText).toContain("source is no longer declared");
-    const button = nodes.find((n) => n.tag === "button" && n.text.includes("Re-stamp"));
+    const button = nodes.find((n) => n.tag === "button" && n.text.includes("Check again"));
     expect(button).toBeDefined();
+    expect(allText).toContain("no longer available");
   });
 
   test("renders bulk summary banner and refusal diagnostics in DriftedWatchesBanner", () => {
@@ -1806,8 +1818,8 @@ describe("drifted watches and re-stamp banners", () => {
       DriftedWatchesBanner({ driftedCount: 2, onRestampAll: () => {} }),
     );
     const pendingText = pending.map((n) => n.text).join(" ");
-    expect(pendingText).toContain("2 watches are paused because the ontology they read changed.");
-    expect(pending.find((n) => n.tag === "button" && n.text.includes("Re-stamp all"))).toBeDefined();
+    expect(pendingText).toContain("2 watches need your OK to continue");
+    expect(pending.find((n) => n.tag === "button" && n.text.includes("Resume all"))).toBeDefined();
 
     const partial = expandToHostNodes(
       DriftedWatchesBanner({
@@ -1826,7 +1838,7 @@ describe("drifted watches and re-stamp banners", () => {
       }),
     );
     const partialText = partial.map((n) => n.text).join(" ");
-    expect(partialText).toContain("Re-stamped 1 watch (1 resumed); 1 refused and left paused.");
+    expect(partialText).toContain("Resumed: 1. Still paused: 1.");
     expect(partialText).toContain("beta-watch");
     expect(partialText).toContain("UNKNOWN_FIELD");
   });

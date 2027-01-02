@@ -24,6 +24,7 @@ import dev.omnesis.android.transport.dto.WatchCompileRecord
 import dev.omnesis.android.transport.dto.WatchDeliveryReceipt
 import dev.omnesis.android.transport.dto.WatchDisclosureDto
 import dev.omnesis.android.transport.dto.WatchDrift
+import dev.omnesis.android.transport.dto.WatchDriftEntry
 import dev.omnesis.android.transport.dto.WatchFiringDeliveryDto
 import dev.omnesis.android.transport.dto.WatchFiringDocumentDto
 import dev.omnesis.android.transport.dto.WatchFiringDto
@@ -168,12 +169,33 @@ class WatchPageScreenshotTest {
                 page.copy(
                     status = "paused",
                     stoppedCause = "drifted",
-                    drift = WatchDrift("surface-moved", listOf("Messages now carry a reply count"), emptyList()),
+                    drift = WatchDrift(
+                        changedEntries = listOf(
+                            WatchDriftEntry("", kind = "source", name = "Example Calendar", added = listOf("attachment")),
+                            WatchDriftEntry("", kind = "person", name = "Maya Reeves"),
+                        ),
+                    ),
                 ),
                 WatchManageUi(canPause = true),
             ),
         )
     }
+
+    @Test fun pageWhoseSourceIsGone() = capture(
+        "watch-page-unavailable",
+        dark = true,
+        content = detail(
+            page.copy(
+                status = "paused",
+                stoppedCause = "drifted",
+                drift = WatchDrift(
+                    validates = false,
+                    diagnostics = listOf("source \"example-invoices\" is not one this install has"),
+                ),
+            ),
+            WatchManageUi(canPause = true),
+        ),
+    )
 
     @Test fun pageWithLargeText() = capture("watch-page-large-text", dark = true, fontScale = 1.6f, content = detail(page, WatchManageUi(canPause = true)))
 

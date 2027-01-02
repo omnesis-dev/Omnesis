@@ -214,12 +214,8 @@ describe("a watch that is not running", () => {
   });
 
   it("says when the install moved under a watch, and names the remedy that works", () => {
-    // The sentence used to say the watch needed rewriting, and that was wrong
-    // for the case that actually happens. The install's shape is one hash, so a
-    // source declaring something no watch has heard of stops every watch at
-    // once — observed live on thirty of them, all healed by a re-stamp with no
-    // definition edited. Rewriting is for a watch that still fails after being
-    // checked against the world as it now is.
+    // Rewriting is for a watch that still fails after being checked against
+    // the world as it now is, so checking comes first.
     const drifted = watchVerdict(
       watch({
         status: "paused",
@@ -231,14 +227,14 @@ describe("a watch that is not running", () => {
 
     expect(drifted.name).toBe("broken");
     expect(drifted.because).toBe(
-      "it no longer validates against this install after 0 firings (ONTOLOGY_FINGERPRINT_MISMATCH); re-stamp it if only the fingerprint moved, otherwise it needs rewriting",
+      "something it reads is no longer available, so it stopped after 0 firings (ONTOLOGY_FINGERPRINT_MISMATCH); check it again, and rewrite it if it still cannot run",
     );
   });
 
   it("does not tell a watch held for review that it no longer validates", () => {
     // It does validate. Saying otherwise sends the operator to rewrite a watch
     // whose only problem is that a person has not yet looked at what moved.
-    const sentence = watchVerdict(
+    const held = watchVerdict(
       watch({
         status: "paused",
         stoppedCause: "drifted",
@@ -246,11 +242,12 @@ describe("a watch that is not running", () => {
         driftCodes: "ONTOLOGY_FINGERPRINT_MISMATCH",
         heldSurface: "re-stamp it to accept the surface it now reads",
       }),
-    ).because;
+    );
 
-    expect(sentence).not.toContain("no longer validates");
-    expect(sentence).toContain("the ontology it reads has changed");
-    expect(sentence).toContain("re-stamp it");
+    expect(held).toMatchObject({ name: "broken", label: "Needs your OK", actionable: true });
+    expect(held.because).toBe(
+      "something it reads has changed, so it is paused after 0 firings; resume it to accept the change",
+    );
   });
 
   it("still says something useful when the drift codes were not kept", () => {
@@ -259,7 +256,7 @@ describe("a watch that is not running", () => {
     const drifted = watchVerdict(watch({ status: "paused", stoppedCause: "drifted", firings: 0 }));
 
     expect(drifted.because).toBe(
-      "it no longer validates against this install after 0 firings; re-stamp it if only the fingerprint moved, otherwise it needs rewriting",
+      "something it reads is no longer available, so it stopped after 0 firings; check it again, and rewrite it if it still cannot run",
     );
   });
 

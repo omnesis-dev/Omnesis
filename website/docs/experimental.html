@@ -4302,15 +4302,16 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
         <p>
           A watch was checked against your sources' declared fields and tables when it was added.
           When those change (a source starts declaring a new field, a new analytics table gets its
-          first row), every watch is checked again. A watch whose own inputs are byte-for-byte
-          unchanged keeps running; one whose inputs moved is paused with a note, even if it still
-          validates, because the same definition could now select different records. After
-          reviewing, re-stamp that watch from its page in the portal or on your phone (which lists
-          the source profiles, analytics tables or people that changed on its surface, and shows
-          validation diagnostics inline if it no longer holds), use <strong>Re-stamp all</strong> on
-          the Watches list, or run <code>omnesis watch restamp</code> to re-validate every watch and
-          resume the ones that still hold; a watch you or its agent paused on purpose stays paused.
-          This happens when the new data arrives, which can be hours or days after an update.
+          first row), every watch is checked again. A watch keeps running when nothing it uses has
+          changed: one on calendar events is not affected when the calendar starts including
+          attachments too. When something it uses did change, the watch is paused for your OK,
+          because the same definition could now select different records. Its page, in the portal or
+          on your phone, says what changed. <strong>Resume</strong> accepts the change;
+          <strong>Resume all</strong> on the Watches list, or <code>omnesis watch restamp</code>,
+          does so for every watch that can still run. If something the watch reads is gone, its page
+          says so and offers <strong>Check again</strong> instead. A watch you or its agent paused
+          on purpose stays paused. This happens when the new data arrives, which can be hours or
+          days after an update.
         </p>
         <p>
           <strong>History never fires an item watch.</strong> The gateway always records which
@@ -5048,7 +5049,8 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           evaluated when it resumes. Scheduled reminders due during a pause are skipped. After
           ordinary gateway downtime, the watch still catches up on missed reminders. You can resume
           a watch its agent paused, but the agent cannot resume one you paused. A watch Omnesis
-          stopped itself (drifted, failed or retired) is resumed from the CLI as above.
+          stopped itself has no Pause or Resume of this kind: one paused because its sources changed
+          asks for your OK on its page, and the others are resumed from the CLI as above.
           <strong>Remove watch</strong>, in the page's <strong>More actions</strong> menu, ends it
           for good.
         </p>

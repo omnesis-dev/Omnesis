@@ -42,6 +42,7 @@ import { createLogger, localDayBounds, localDayKey, type Logger } from "@omnesis
 import {
   Ontology,
   WatchEngine,
+  diffSurfaceEntries,
   WatchStateStore,
   readWatchState,
   validateWatch,
@@ -1163,12 +1164,13 @@ export class WatchEngineHost {
       // and each changes what the watch *means*. Re-stamping on validity alone
       // would reinterpret the watch, which is the one thing this design forbids.
       //
-      // What is safe is the case both live incidents actually were: the install
-      // grew somewhere else entirely. So the bar is byte-identity of what this
-      // watch reads — every ontology entry its last successful validation
-      // consulted, unchanged. Identical inputs cannot produce a different
-      // meaning, so nothing has been reinterpreted; anything else pauses and
-      // waits for a person, exactly as before.
+      // What is safe is a change to something this watch does not use. Either
+      // the install grew somewhere else entirely, and every entry its last
+      // successful validation consulted is byte-identical; or an entry it reads
+      // changed in a part it takes nothing from — a calendar that starts writing
+      // attachments, under a watch on events. Anything else, including an entry
+      // with no record of what the watch takes from it, pauses and waits for a
+      // person.
       //
       // Only attempted when the fingerprint is among the complaints: a watch
       // failing for any other reason is failing about something real, and
@@ -1182,12 +1184,16 @@ export class WatchEngineHost {
         const rereading = watchSurfaceReading(candidate, ontology);
         const revalidated = validateWatch(candidate, rereading);
         const surface = rereading.digest();
+        const unchanged = () =>
+          surface === stored.referenceDigest ||
+          (stored.referenceEntries != null &&
+            diffSurfaceEntries(stored.referenceEntries, rereading.surfaceEntries()).length === 0);
         if (revalidated.valid && stored.referenceDigest === null) {
           // Nothing on record to compare against. Held, and told which of the
           // two it is: "we never checked" is a different sentence from "we
           // checked and it moved", and one `watch restamp` clears it for good.
           held = SURFACE_UNRECORDED;
-        } else if (revalidated.valid && surface === stored.referenceDigest) {
+        } else if (revalidated.valid && unchanged()) {
           await this.deps.writes.run(() =>
             Promise.resolve(this.deps.definitions.restamp(stored.id, ontology.fingerprint)),
           );
@@ -1195,7 +1201,7 @@ export class WatchEngineHost {
           // never checked against by a person, and that is a thing to be able
           // to find afterwards.
           log.info(
-            `watch ${stored.name} re-stamped to ${ontology.fingerprint} — the install's shape grew and nothing this watch reads moved`,
+            `watch ${stored.name} re-stamped to ${ontology.fingerprint} — the install's shape changed and nothing this watch uses did`,
           );
           check = revalidated;
           dsl = candidate;
@@ -1204,7 +1210,7 @@ export class WatchEngineHost {
         } else if (revalidated.valid) {
           // The interesting refusal, and the reason this check exists. The
           // watch would have passed; it is held anyway, because something it
-          // reads is not what it was approved against.
+          // uses is not what it was approved against.
           log.info(
             `watch ${stored.name} still validates but the ontology it reads has changed — held for review rather than re-stamped`,
           );
@@ -1237,10 +1243,13 @@ export class WatchEngineHost {
     // surface a later drift is measured against. Written only when it moves,
     // which after the first pass is only when something the watch reads has
     // actually changed underneath a still-valid definition — a person merge,
-    // say, which the install-wide fingerprint does not cover at all.
+    // say, which the install-wide fingerprint does not cover at all. The entries
+    // are compared too: a record written before they said what the watch uses
+    // could not tell an irrelevant change from a real one.
     if (
       referenceDigest !== null &&
-      (referenceDigest !== stored.referenceDigest || stored.referenceEntries == null)
+      (referenceDigest !== stored.referenceDigest ||
+        JSON.stringify(referenceEntries) !== JSON.stringify(stored.referenceEntries))
     ) {
       const digest = referenceDigest;
       const entries = referenceEntries;

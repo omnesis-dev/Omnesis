@@ -452,11 +452,6 @@ export function WatchTechnicalView({ watchId, seq = null, compileRunId = null })
           }}>${t("debug.watch.compileTrace")}</a>`
         : null}
     </p>
-    ${watch.note
-      ? html`<div class="privacy-banner warning">
-          ${installedWatchStatusLabel(watch.status)}: ${watch.note}
-        </div>`
-      : null}
     ${read.ok
       ? html`
           <${WatchStateBar}
