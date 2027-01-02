@@ -16,6 +16,7 @@ import type {
   OrientationCandidate as Item,
   OrientationPreview,
   OrientationWindow,
+  UpdateRoom,
 } from "./orientation-types.js";
 
 // This limit includes framing, references and both headings, in UTF-16
@@ -139,6 +140,7 @@ export function renderOrientationBriefs(
   w: OrientationWindow,
   earlierFacts?: () => Item[],
   preview?: OrientationPreview,
+  spareUpdates?: (fits: UpdateRoom, wide: readonly Item[]) => Item[],
 ): {
   briefs: { today: Item[]; week: Item[] };
   text: string;
@@ -152,12 +154,15 @@ export function renderOrientationBriefs(
 } {
   // Earlier evidence can only accompany an existing highlight. With
   // no candidates, skip parsing dates and ranking an empty list.
-  if (!input.length) return { briefs: { today: [], week: [] }, text: "", proposals: [] };
+  if (!input.length && !spareUpdates)
+    return { briefs: { today: [], week: [] }, text: "", proposals: [] };
   const message = cuePrefix(w.query, 1024);
   const query = words(message);
   const clock = clockFor(w.timeZone);
   const requested = query.size ? bookingDay(w) : undefined;
-  const rowsFor = (item: Item) => {
+  const wide: Item[] = [];
+  const rowsFor = (item: Item, spare = false) => {
+    if (spare && (item.kind !== "update" || item.at > w.now)) return [];
     const end = item.until ?? item.at + 1;
     const outside = item.kind !== "fact" && (item.at >= w.weekEnd || end <= w.weekStart);
     if (
@@ -172,7 +177,7 @@ export function renderOrientationBriefs(
     const text = compact(item.text);
     if (
       !text ||
-      text.length > 180 ||
+      text.length > (spare ? 360 : 180) ||
       /[\u202a-\u202e\u2066-\u2069]/u.test(item.text + (item.status ?? ""))
     )
       return [];
@@ -190,7 +195,11 @@ export function renderOrientationBriefs(
     // The two extra source handles may not fit a single-source line.
     // Never truncate a qualification or expand the total brief.
     const limit = item.joint && common(query, surface) >= 2 ? MAX_LINE + 104 : MAX_LINE;
-    if (JSON.stringify(line).length > limit) return [];
+    if (JSON.stringify(line).length > (spare ? 2 * MAX_LINE : limit)) {
+      // A short claim with several proof links can also need extra room.
+      if (!spare && item.kind === "update") wide.push(item);
+      return [];
+    }
     return [
       {
         entry,
@@ -206,7 +215,7 @@ export function renderOrientationBriefs(
       },
     ];
   };
-  const rows = input.flatMap(rowsFor);
+  const rows = input.flatMap((item) => rowsFor(item));
   const ranked = rows.filter((r) => r.entry.kind !== "fact");
 
   // A distant occurrence can lose every slot to nearer repetitions.
@@ -494,7 +503,7 @@ export function renderOrientationBriefs(
           entry.refs.filter((ref) => ref.startsWith("source:")).length === 1,
       )
     ) {
-      rows.push(...earlierFacts().flatMap(rowsFor));
+      rows.push(...earlierFacts().flatMap((item) => rowsFor(item)));
     }
     background = earlierContext(
       blocked.size ? rows.filter((row) => row.entry.kind !== "fact" || independent(row)) : rows,
@@ -540,6 +549,65 @@ export function renderOrientationBriefs(
         row.entry.kind !== "update" || row.matched || row.entry.refs.some((ref) => links.has(ref)),
     );
   }
+  // An appended observation cannot renumber or change a schedule note.
+  const relations = [
+    ...timing(
+      "Today",
+      chosen.filter((r) => r.today).map((r) => r.entry),
+      w.timeZone,
+    ),
+    ...timing(
+      "This week",
+      chosen.filter((r) => !r.today && !r.outside).map((r) => r.entry),
+      w.timeZone,
+    ),
+  ].slice(0, 2);
+  // Spend a final spare slot on at most one complete update. Never change
+  // which originals can open or crowd out a plan, a caveat or a timing note.
+  if (
+    (wide.length || spareUpdates) &&
+    !narrow &&
+    !ambiguousBooking &&
+    !requested &&
+    !proposals.length &&
+    chosen.length + Number(!!background?.prior) < 2 * SLOTS
+  ) {
+    const displayed = [
+      ...chosen.map((r) => r.entry),
+      ...(background?.prior ? [background.prior.entry] : []),
+    ];
+    const refs = new Set(displayed.flatMap((item) => item.refs));
+    const fits: UpdateRoom = (at, links) => {
+      const today = at >= w.todayStart;
+      return (
+        chosen.filter((r) => r.today === today).length < SLOTS &&
+        !links.some(
+          (ref) => refs.has(ref) || (ref.startsWith("source:") && blocked.has(ref.slice(7))),
+        )
+      );
+    };
+    const identifiers = new Set([...query].filter(isRoutingReference));
+    const updates = (spareUpdates?.(fits, wide) ?? wide)
+      .flatMap((item) => rowsFor(item, true))
+      .filter(
+        (r) =>
+          fits(r.entry.at, r.entry.refs) &&
+          (!identifiers.size || common(identifiers, r.surface) > 0) &&
+          !displayed.some((item) => item.text.toLowerCase() === r.entry.text.toLowerCase()),
+      )
+      .sort(
+        (a, b) =>
+          common(identifiers, b.surface) - common(identifiers, a.surface) ||
+          b.entry.priority - a.entry.priority ||
+          common(query, b.surface) - common(query, a.surface) ||
+          b.entry.at - a.entry.at,
+      );
+    for (const row of updates) {
+      chosen.push(row);
+      if (render(relations.length ? relations : undefined).length <= BRIEF_CHARACTERS) break;
+      chosen.pop();
+    }
+  }
   const briefs = {
     today: chosen.filter((x) => x.today).map((x) => x.entry),
     week: chosen.filter((x) => !x.today && !x.outside).map((x) => x.entry),
@@ -567,10 +635,6 @@ export function renderOrientationBriefs(
     ...(Number.isFinite(expiry) ? { validUntil: expiry } : {}),
     ...(w.proposeExcerpts && ambiguousBooking ? { ambiguousBooking: true } : {}),
   };
-  const relations = [
-    ...timing("Today", briefs.today, w.timeZone),
-    ...timing("This week", briefs.week, w.timeZone),
-  ].slice(0, 2);
   if (relations.length) {
     const text = render(relations);
     if (text.length <= BRIEF_CHARACTERS)

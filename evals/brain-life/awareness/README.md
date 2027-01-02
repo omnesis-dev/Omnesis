@@ -10,6 +10,45 @@ There are 42 readings at 24 instants. June follows two groups on the same walk, 
 
 [Opening cost](COST.md) compares database work and checks that the entire view stays identical.
 
+## Can a longer update earn a spare place?
+
+```sh
+NODE_ENV=test node --import tsx evals/brain-life/awareness/spare-updates.mts
+NODE_ENV=test node --import tsx evals/brain-life/awareness/transfer-updates.mts
+```
+
+This offline development replay runs three projects under 21 conditions
+and six questions, including a blank opening. The 378 readings share their
+stories. In 108 readings a full project update can usefully fit in spare
+space. The others include an unrelated question, a booking, a correction,
+excluded or expired evidence, a week boundary and a fact already present in
+the overview. Nine targets have a shorter summary in the overview already.
+Some project labels are absent or deliberately wrong. With two active pages
+the replay varies date, insertion order and page ID separately.
+
+The second replay changes the stories and languages. It pairs an
+owner project with a newer announcement on a similar subject in French,
+German, Spanish, Greek and Japanese. Each of five stories has seven
+conditions and seven questions, including an explicit question about
+the announcement itself. Of 245 readings, 135 have a target and 110
+call for leaving the extra space empty. A wrong topic when the right
+one is available counts as both missed and irrelevant. A correctly
+empty result on an unanswerable question is a separate measure.
+A separate `wrongLabel` group adds 35 readings in the same five
+stories. Only the announcement remains, wrongly marked active.
+These fixtures have informed the selection rules. Use them as
+development comparisons.
+
+Each replay publishes the original documents and wiki pages in a fresh
+in-memory database. It scripts the verification verdict. It checks the
+rendered statement including the last condition, its horizon and every
+supporting link. It records an irrelevant addition even if the fact itself
+is well supported. A separate control compares the appointments, timing
+notes and proposed originals before and after the wiki updates.
+The timings measure the local reader only. To compare selectors, run this
+same pair of files on each revision. Scores describe this particular selection
+problem. They do not measure the model's answers or everyday prevalence.
+
 ## What reaches the model during edits?
 
 ```sh

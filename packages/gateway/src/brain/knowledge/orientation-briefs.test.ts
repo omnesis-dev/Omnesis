@@ -29,6 +29,91 @@ function event(o: Partial<OrientationCandidate> = {}): OrientationCandidate {
   };
 }
 describe("owner highlights", () => {
+  function report(
+    id: string,
+    text = "The new shelf layout remains provisional pending a lighting check. ".repeat(3),
+    at = now - 60_000,
+  ): OrientationCandidate {
+    return {
+      kind: "update",
+      text,
+      at,
+      refs: ["wiki:" + id, "source:" + id],
+      priority: 70,
+      status: "recorded · Studio / Workspace",
+      subject: "wiki:" + id + "#claim:layout",
+    };
+  }
+
+  it("adds one whole extra update in spare room without changing the original timing notes", () => {
+    const first = event({ at: now, until: now + 1800000 });
+    const second = event({ refs: ["source:rent"], text: "Instrument hire" });
+    const spare = report("fabric");
+    const rows = [first, second];
+    const baseline = renderOrientationBriefs(rows, view());
+    expect(baseline.timing).toHaveLength(1);
+    const result = renderOrientationBriefs(rows, view(), undefined, undefined, () => [
+      report("clay", "The glaze is cooling under supervision. ".repeat(5), now - 86400000),
+      report("room"),
+      spare,
+    ]);
+    expect(result.briefs.today).toEqual([
+      ...baseline.briefs.today,
+      { ...spare, text: spare.text.trim() },
+    ]);
+    expect(result.briefs.week).toHaveLength(0);
+    expect(result.timing).toEqual(baseline.timing);
+    expect(result.text.length).toBeLessThanOrEqual(BRIEF_CHARACTERS);
+    expect(result.proposals).toEqual([]);
+  });
+
+  it("keeps a short update and its long citations together, and never clips an oversized row", () => {
+    const wide = report("amber", "A glaze test is scheduled before the first workshop.");
+    wide.refs.push("source:" + "a".repeat(110), "source:" + "b".repeat(110));
+    const picked = renderOrientationBriefs([wide], view());
+    expect(picked.briefs.today).toEqual([wide]);
+    expect(
+      renderOrientationBriefs([], view(), undefined, undefined, () => [
+        report("future", undefined, now + 60000),
+        report("unchanged", "a".repeat(361)),
+        { ...wide, status: "b".repeat(480) },
+        event(),
+      ]).text,
+    ).toBe("");
+  });
+
+  it("cannot use a spare update for a new original or displace a proposed source", () => {
+    const w = { ...view("What time is the Studio listening slot?"), proposeExcerpts: true };
+    const first = event();
+    const before = renderOrientationBriefs([first], w);
+    expect(before.proposals).toHaveLength(1);
+    const unused = (): never => {
+      throw new Error("The proposal has priority.");
+    };
+    expect(renderOrientationBriefs([first], w, undefined, undefined, unused)).toEqual(before);
+    const alone = renderOrientationBriefs(
+      [],
+      { ...view("new shelf layout"), proposeExcerpts: true },
+      undefined,
+      undefined,
+      () => [report("birch")],
+    );
+    expect(alone.briefs.today).toHaveLength(1);
+    expect(alone.proposals).toEqual([]);
+  });
+
+  it("prefers an exact reference to several ordinary words when spending the last slot", () => {
+    const q = view("What is the status of light test LM904 in the studio?");
+    const exact = report("piano", "Shipment LM904 remains on hold awaiting inspection. ".repeat(4));
+    const overlap = report(
+      "gallery",
+      "The studio light test depends on the gallery manager confirming access. ".repeat(3),
+    );
+    expect(
+      renderOrientationBriefs([], q, undefined, undefined, () => [overlap, exact]).briefs.today,
+    ).toMatchObject([{ refs: exact.refs }]);
+  });
+
   it("skips date parsing and earlier evidence when there is no current candidate", () => {
     const unused = (): never => {
       throw new Error("Empty brief should have no work");
