@@ -743,15 +743,24 @@ describe("CodexAppServerBackend", () => {
     },
   );
 
-  it.each(["intact", "overlap", "aborted", "substitution", "duplicate"] as const)(
+  it.each([
+    "intact",
+    "overlap",
+    "aborted",
+    "substitution",
+    "duplicate",
+    "cut",
+    "wrong echo",
+  ] as const)(
     "binds structured delivery to the returned object and one unambiguous call (%s)",
     (variant) => {
       const reads = new CodexReadDeliveries();
-      const data = { label: "palette" };
+      const data = { label: variant === "cut" ? "z".repeat(13_000) : "palette" };
       const commit = vi.fn();
+      const echo = vi.fn();
       const tool = "knowledge_fetch";
       const delivery = reads.begin("read", tool);
-      delivery.hooks.structuredReadDelivery!.stage(data, commit);
+      delivery.hooks.structuredReadDelivery!.stage(data, commit, echo);
       const { text } = delivery.serialize(
         {
           kind: "structured",
@@ -762,12 +771,14 @@ describe("CodexAppServerBackend", () => {
         variant === "aborted" ? AbortSignal.abort() : undefined,
       );
       if (variant === "duplicate") reads.begin("read", tool);
+      expect(echo).not.toHaveBeenCalled();
       reads.acknowledge("read", {
         tool,
         status: "completed",
         success: true,
-        contentItems: [{ type: "inputText", text }],
+        contentItems: [{ type: "inputText", text: variant === "wrong echo" ? text + "!" : text }],
       });
+      expect(echo).toHaveBeenCalledTimes(variant === "intact" || variant === "overlap" ? 1 : 0);
       expect(commit).not.toHaveBeenCalled();
       reads.advance(variant !== "overlap");
       reads.advance(true);

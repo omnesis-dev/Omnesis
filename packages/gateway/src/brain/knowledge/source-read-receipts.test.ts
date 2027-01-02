@@ -4,6 +4,8 @@
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { z } from "zod";
+import { CodexReadDeliveries } from "@omnesis/agent/src/codex-app-server-reads.js";
+import { createFetchManyTool } from "@omnesis/agent/src/tools/fetch-many.js";
 import { createLogger } from "@omnesis/core";
 import { resolveBrainSettings } from "../config.js";
 import { decisionPayloadErasureGeneration } from "../decision-payload.js";
@@ -935,6 +937,177 @@ it.each([true, false])(
     expect(f.settled).toHaveBeenCalledTimes(returned ? 1 : 0);
   },
 );
+
+it("credits only delivered whole sources in a batch with a numeric wiki revision", async () => {
+  const { service } = pageFixture();
+  await service.save({
+    id: "workshop",
+    kind: "wiki",
+    title: "Workshop requirements",
+    expectedRevision: 0,
+    markdown: '<claim id="hours" refs="source:other">Registration opens at noon.</claim>',
+    inputVersions: { "source:other": "v2" },
+  });
+  const f = fixture({ extraTools: buildKnowledgeTools(service, { runId: "run" }) });
+  await f.invoke("knowledge_next_frontier");
+  const staged: Array<{ data: object; commit: () => void }> = [];
+  const result = await f.invoke(
+    "knowledge_reference",
+    { ref: ["wiki:workshop#claim:hours", "source:doc", "source:other#evidence:missing"] },
+    {
+      structuredReadDelivery: {
+        maxCharacters: 12_000,
+        stage: (data, commit) => staged.push({ data, commit }),
+      },
+    },
+  );
+  if (result.kind !== "structured") throw new Error("Expected a reference batch");
+  expect(result.data).toMatchObject({
+    items: [
+      { ok: true, value: { revision: expect.any(Number) } },
+      { ok: true, value: { ref: "source:doc", revision: "v1", text: body } },
+      { ok: false, ref: "source:other#evidence:missing" },
+    ],
+  });
+  const complete = () => f.invoke("knowledge_discovery_complete", completion);
+  expect(await complete()).toMatchObject({ code: "source_read_required" });
+  for (const { data, commit } of staged) {
+    expect(data).toBe(result.data);
+    commit();
+  }
+  expect(f.routeRevision("other")).toBeUndefined();
+  expect(await complete()).toMatchObject({ kind: "structured" });
+  expect(f.settled).toHaveBeenCalledOnce();
+});
+
+it.each(["delivered", "overlap", "revision", "no usage", "erased", "erased after last"] as const)(
+  "paginates a large original across real Codex delivery boundaries (%s)",
+  async (variant) => {
+    const { service } = pageFixture();
+    const text = 'Catalog "🪐" and telescope mount.\n'.repeat(900);
+    db.exec(
+      "CREATE TABLE IF NOT EXISTS knowledge_decision_privacy(id INTEGER PRIMARY KEY,generation INTEGER NOT NULL); INSERT OR IGNORE INTO knowledge_decision_privacy VALUES(1,0)",
+    );
+    const erase = () => db.exec("UPDATE knowledge_decision_privacy SET generation=generation+1");
+    db.prepare("UPDATE documents SET content=? WHERE id='doc'").run(text);
+    const ref = "source:doc";
+    const dependencyReceipts = new KnowledgeDependencyReceipts();
+    const f = fixture({
+      extraTools: buildKnowledgeTools(service, { runId: "run", dependencyReceipts }),
+    });
+    await f.invoke("knowledge_next_frontier");
+    const host = new CodexReadDeliveries();
+    const tool = "knowledge_reference";
+    let cursor: string | undefined;
+    let received = "";
+    let count = 0;
+    do {
+      const id = String(++count);
+      expect(count).toBeLessThan(10);
+      const call = host.begin(id, tool);
+      const result = await f.invoke(tool, { ref, cursor }, call.hooks);
+      const output = call.serialize(result, undefined);
+      expect(output.text.length).toBeLessThanOrEqual(12_000);
+      expect(output.text).toEqual(JSON.stringify(result));
+      const part = JSON.parse(output.text).data;
+      expect(part).toMatchObject({
+        ref,
+        revision: "v1",
+        contentRange: { offset: received.length, totalCharacters: text.length },
+      });
+      expect(part.text.isWellFormed()).toBe(true);
+      received += part.text;
+      cursor = part.nextCursor;
+      host.acknowledge(id, {
+        tool,
+        status: "completed",
+        success: true,
+        contentItems: [{ type: "inputText", text: output.text }],
+      });
+      if (variant === "revision" || variant === "erased") {
+        if (variant === "revision")
+          db.exec("UPDATE documents SET content_hash='v3' WHERE id='doc'");
+        else erase();
+        expect(
+          await f.invoke(tool, { ref, cursor }, host.begin("stale", tool).hooks),
+        ).toMatchObject({ code: "revision_conflict" });
+        host.advance(true);
+        expect(dependencyReceipts.hasRead(ref)).toBe(false);
+        expect(f.routeRevision("doc")).toBeUndefined();
+        return;
+      }
+      if (variant === "overlap" && count === 2) host.advance(false);
+      expect(dependencyReceipts.hasRead(ref)).toBe(false);
+      expect(f.routeRevision("doc")).toBeUndefined();
+    } while (cursor);
+    expect(received).toBe(text);
+    expect(count).toBeGreaterThanOrEqual(3);
+    if (variant === "erased after last") erase();
+    if (variant !== "no usage") host.advance(true);
+    const expected = variant === "delivered" ? "v1" : undefined;
+    expect(dependencyReceipts.readRevision(ref)).toEqual(expected);
+    expect(f.routeRevision("doc")).toEqual(expected);
+    expect(await f.invoke("knowledge_discovery_complete", completion)).toMatchObject(
+      expected
+        ? { kind: "structured" }
+        : { code: variant === "erased after last" ? "revision_conflict" : "source_read_required" },
+    );
+  },
+);
+
+it("makes progress when the first fetch and its retry slots would otherwise be cut", async () => {
+  const text = 'Plaque "☄️" and prism 🪐.\n'.repeat(960);
+  db.prepare("UPDATE documents SET content=? WHERE id='doc'").run(text);
+  const fetch = createFetchManyTool({
+    defaultMaxContentChars: 16_384,
+    port: {
+      fetch: async (id) => ({
+        ref: { documentId: id, sourceId: "test:catalogue", sourceType: "test" },
+        document: { id, content: text },
+      }),
+    },
+  });
+  const f = fixture({ extraTools: [fetch] });
+  const host = new CodexReadDeliveries();
+  await f.invoke("knowledge_next_frontier");
+  let received = "";
+  for (let i = 0; i < 6 && received.length < text.length; i++) {
+    const id = String(i);
+    const call = host.begin(id, "fetch_many");
+    const request = { documentId: "doc", contentOffset: received.length };
+    const documents = i ? [request] : Array.from({ length: 16 }, () => request);
+    const result = await f.invoke("fetch_many", { documents }, call.hooks);
+    const reply = call.serialize(result, undefined);
+    expect(reply.text.length).toBeLessThanOrEqual(12_000);
+    const { items } = JSON.parse(reply.text);
+    expect(items).toHaveLength(documents.length);
+    if (!i)
+      expect(
+        items.slice(1).every((item: { code: string }) => item.code === "result_too_large"),
+      ).toBe(true);
+    const page = items[0].document;
+    expect(page.content).not.toHaveLength(0);
+    expect(page.content.isWellFormed()).toBe(true);
+    expect(page.contentRange.offset).toBe(received.length);
+    received += page.content;
+    expect(page.contentRange.nextOffset).toBe(
+      received.length < text.length ? received.length : undefined,
+    );
+    expect(f.routeRevision("doc")).toBeUndefined();
+    host.acknowledge(id, {
+      tool: "fetch_many",
+      status: i ? "completed" : "failed",
+      success: !!i,
+      contentItems: [{ type: "inputText", text: reply.text }],
+    });
+    host.advance(true);
+  }
+  expect(received).toBe(text);
+  expect(f.routeRevision("doc")).toBe("v1");
+  expect(await f.invoke("knowledge_discovery_complete", completion)).toMatchObject({
+    kind: "structured",
+  });
+});
 
 function fetchedPage(offset: number, end: number, text = body): ToolResult {
   return {

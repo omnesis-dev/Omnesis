@@ -10,6 +10,7 @@
 
 import { z } from "zod";
 
+import { firstDocumentBudget } from "../tool-result-budget.js";
 import { runBatch, BATCH_MAX_ITEMS, type BatchChild } from "./batch.js";
 import {
   createFetchDocumentTool,
@@ -74,8 +75,17 @@ export function createFetchManyTool(deps: FetchDocumentToolDeps): ToolHandle {
       // A batch can request different spans of the same document. The host
       // must know which position survived, independently of completion order.
       const deliver = ctx.deliverDocumentRead;
+      const limit = ctx.structuredReadDelivery?.maxCharacters;
+      const first =
+        deps.defaultMaxContentChars !== undefined &&
+        limit !== undefined &&
+        Number.isFinite(limit) &&
+        !ctx.knowledgeFocus &&
+        !ctx.recallSnippets
+          ? createFetchDocumentTool(deps, firstDocumentBudget(limit, children.length))
+          : singular;
       const items = await runBatch("fetch_document", children, ctx, (a, index) =>
-        singular.invoke(
+        (index === 0 ? first : singular).invoke(
           a,
           deliver
             ? { ...ctx, deliverDocumentRead: (id, commit) => deliver(id, commit, index) }

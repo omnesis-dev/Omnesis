@@ -1190,6 +1190,39 @@ it("direct service saves reject stale dependency evidence before loading a verif
   expect(verifier).not.toHaveBeenCalled();
 });
 
+it("fits the Codex reference budget before granting versions to a batch", async () => {
+  db.prepare("UPDATE documents SET content=? WHERE id='evidence'").run("a".repeat(7_000));
+  db.prepare("INSERT INTO documents VALUES ('second',?,'v2')").run("b".repeat(7_000));
+  const dependencyReceipts = new KnowledgeDependencyReceipts();
+  const tool = buildKnowledgeTools(service, { runId: "run", dependencyReceipts }).find(
+    (entry) => entry.name === "knowledge_reference",
+  )!;
+  const refs = ["source:evidence", "source:second"];
+  const staged: Array<() => void> = [];
+  const ctx = {
+    ...context,
+    structuredReadDelivery: {
+      maxCharacters: 12_000,
+      stage: (_: object, commit: () => void) => staged.push(commit),
+    },
+  };
+  const result = await tool.invoke({ ref: refs }, ctx);
+  expect(JSON.stringify(result).length).toBeLessThanOrEqual(12_000);
+  expect(result).toMatchObject({
+    data: {
+      items: [{ ok: true, value: { ref: refs[0], text: "a".repeat(7_000) } }],
+      deferredRefs: [refs[1]],
+    },
+  });
+  expect(dependencyReceipts.hasRead(refs[0]!)).toBe(false);
+  staged.shift()!();
+  expect(dependencyReceipts.readRevision(refs[0]!)).toBe("v1");
+  expect(dependencyReceipts.hasRead(refs[1]!)).toBe(false);
+  await tool.invoke({ ref: [refs[1]] }, ctx);
+  staged.shift()!();
+  expect(dependencyReceipts.readRevision(refs[1]!)).toBe("v2");
+});
+
 it("advertises one required reference field for both single and batch reads on every backend", () => {
   const reference = buildKnowledgeTools(service, { runId: "run" }).find(
     (entry) => entry.name === "knowledge_reference",
@@ -1207,6 +1240,7 @@ it("advertises one required reference field for both single and batch reads on e
       additionalProperties: false,
       properties: {
         ref: { anyOf: [value, { type: "array", items: value, minItems: 1, maxItems: 16 }] },
+        cursor: expect.objectContaining({ type: "string" }),
       },
     });
   }
@@ -1254,6 +1288,7 @@ it("batch reference reads preserve singular compatibility and reject mixed or ov
     { ref: "" },
     { ref: "x".repeat(1025) },
     { ref: "source:evidence", refs },
+    { ref: refs, cursor: "38dcf28f-058b-40a2-82b1-54c262b933b3" },
     { ref: refs, refs: [] },
     { ref: null, refs },
     { ref: refs, extra: "unexpected" },
@@ -1271,7 +1306,7 @@ it("batch reference reads preserve singular compatibility and reject mixed or ov
     expect(await tool.invoke(input, context)).toMatchObject({
       kind: "error",
       code: "invalid_arguments",
-      message: expect.stringContaining('Use only the field "ref"'),
+      message: expect.stringContaining('Use "ref"'),
     });
   }
   expect(read).not.toHaveBeenCalled();

@@ -166,7 +166,9 @@ export interface ToolContext {
    * only commits reads for the exact data object it delivers intact. */
   structuredReadDelivery?: {
     maxCharacters: number;
-    stage(data: object, commit: () => void): void;
+    /** A host may report an exact echo before it can confirm delivery.
+     * onEcho may enable navigation only. It must never grant a read. */
+    stage(data: object, commit: () => void, onEcho?: () => void): void;
   };
   /**
    * Who this turn speaks for, when the boundary that opened the session could

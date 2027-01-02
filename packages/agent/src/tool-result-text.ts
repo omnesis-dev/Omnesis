@@ -90,10 +90,12 @@ export function serializeToolResultForModel(
   // consume space a paged response reserved for the continuation cursor.
   if (
     result.kind === "structured" &&
-    result.resultType === "knowledge_fetch" &&
     result.data &&
     typeof result.data === "object" &&
-    ("jsonPart" in result.data || ("markdown" in result.data && "readOnly" in result.data))
+    ((result.resultType === "knowledge_fetch" &&
+      ("jsonPart" in result.data || ("markdown" in result.data && "readOnly" in result.data))) ||
+      (result.resultType === "knowledge_reference" &&
+        ("contentRange" in result.data || "jsonPart" in result.data)))
   )
     return JSON.stringify(result);
   const zone = resolvedZone(options.timeZone);

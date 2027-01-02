@@ -186,6 +186,49 @@ describe("bounded default reads", () => {
     expect(whole.document).toEqual({ id: "short", content: "Short memo." });
   });
 
+  it("returns a small error instead of a zero-length continuation when document details alone do not fit", async () => {
+    const tool = createFetchManyTool({
+      port: port(async (id) => ({
+        ref,
+        document: { id, content: body, title: "X".repeat(25_000) },
+      })),
+      defaultMaxContentChars: 16_384,
+    });
+    const result = await tool.invoke(
+      { documents: [{ documentId: "long" }] },
+      { ...ctx, structuredReadDelivery: { maxCharacters: 12_000, stage: () => {} } },
+    );
+    expect(result).toMatchObject({ items: [{ kind: "error", code: "result_too_large" }] });
+    expect(JSON.stringify(result).length).toBeLessThan(12_000);
+  });
+
+  it("keeps surrogate pairs together in later batch positions and rejects a split starting offset", async () => {
+    const content = "A🪐B";
+    const fetch = createFetchManyTool({
+      port: port(async (id) => ({ ref, document: { id, content } })),
+      defaultMaxContentChars: 16_384,
+    });
+    const get = async (contentOffset: number, maxContentChars: number) => {
+      const result = await fetch.invoke(
+        {
+          documents: [
+            { documentId: "long" },
+            { documentId: "long", contentOffset, maxContentChars },
+          ],
+        },
+        { ...ctx, structuredReadDelivery: { maxCharacters: 12_000, stage: () => {} } },
+      );
+      if (result.kind !== "document.batch") throw Error("Expected documents");
+      return result.items[1]!;
+    };
+    const first = await get(0, 2);
+    expect(first).toMatchObject({ document: { content: "A", contentRange: { nextOffset: 1 } } });
+    const last = await get(1, 3);
+    expect(last).toMatchObject({ document: { content: "🪐B", contentRange: { offset: 1 } } });
+    expect(await get(2, 2)).toMatchObject({ kind: "error", code: "invalid_args" });
+    expect(await get(1, 1)).toMatchObject({ kind: "error", code: "invalid_args" });
+  });
+
   it("applies the cap to every document of a fetch_many batch", async () => {
     const tool = createFetchManyTool({ port: longPort, defaultMaxContentChars: 400 });
     expect(tool.description).toContain("contentOffset set to nextOffset");

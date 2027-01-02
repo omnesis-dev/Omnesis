@@ -18,6 +18,7 @@ interface Delivery {
   tool: string;
   echo?: string | true;
   success?: boolean;
+  onEcho?: () => void;
   confirm?: () => void;
 }
 
@@ -44,22 +45,21 @@ export class CodexReadDeliveries {
     // Reserve in invocation order. A duplicate id makes both replies ambiguous.
     if (id) this.calls.set(id, this.calls.has(id) ? undefined : delivery);
     const reads = new PendingDocumentReads();
-    const structured: { data: object; commit: () => void }[] = [];
+    const structured: { data: object; commit: () => void; onEcho?: () => void }[] = [];
     const hooks: ReadAttempt["hooks"] = {
       deliverDocumentRead: reads.stage(0),
       structuredReadDelivery: {
         maxCharacters: READ_CHARACTERS,
-        stage: (data, commit) => structured.push({ data, commit }),
+        stage: (data, commit, onEcho) => structured.push({ data, commit, onEcho }),
       },
     };
     return {
       hooks,
       serialize(result: ToolResult, timeZone: string | undefined, signal?: AbortSignal) {
         const document = result.kind === "document" || result.kind === "document.batch";
-        const commits =
-          result.kind === "structured"
-            ? structured.filter(({ data }) => data === result.data).map(({ commit }) => commit)
-            : [];
+        const matches =
+          result.kind === "structured" ? structured.filter(({ data }) => data === result.data) : [];
+        const commits = matches.map(({ commit }) => commit);
         if (!document && !commits.length)
           return { result, text: serializeToolResultForModel(result, { timeZone }) };
         const fitted = fitToolResultForModel(result, READ_CHARACTERS, { timeZone, toolName: tool });
@@ -70,6 +70,13 @@ export class CodexReadDeliveries {
           }
           delivery.echo = fitted.text;
           delivery.success = !toolResultHasErrors(fitted.result);
+          // The app-server may request another part before usage advances.
+          // Keep only the hooks, not a second copy of every page.
+          const echoes = matches.flatMap(({ onEcho }) => (onEcho ? [onEcho] : []));
+          if (delivery.success && echoes.length)
+            delivery.onEcho = () => {
+              for (const echo of echoes) echo();
+            };
           delivery.confirm = () => {
             for (const commit of commits) commit();
           };
@@ -97,9 +104,10 @@ export class CodexReadDeliveries {
       part.type === "inputText" &&
       "text" in part &&
       part.text === delivery.echo
-    )
+    ) {
       delivery.echo = true;
-    else this.calls.set(id, undefined);
+      delivery.onEcho?.();
+    } else this.calls.set(id, undefined);
   }
 
   advance(quiet: boolean): void {

@@ -779,7 +779,11 @@ Editing reads and full offers keep the claim tags. If necessary,
 Repeat the same id and editing mode with `cursor` set to `nextCursor` until
 it is null. The complete delivered view earns one read. Cursors live only
 in the run, grant no read authority and restart on a changed view or privacy
-scope. The writer still checks the revision and references when committing.
+scope. Codex can request a continuation after the app server echoes the exact
+result, even if it reports usage for several parts together. Every part must
+still pass the ordered delivery checks before a page counts as read. A missing
+confirmation in the middle also withholds the editing snapshot. The writer
+still checks the revision and references when committing.
 For a long original, `fetch_many` can cover it in parts at one revision.
 A source excerpt can ground a brief item. It cannot settle whole-source
 discovery, an unchanged reconciliation or a bootstrap skip. When the backend
@@ -2358,8 +2362,12 @@ request input and the reported window. `/admin/brain/runs` serves both;
 
 Document reads are bounded the same way. A Brain run's `fetch_many` returns at most
 `brain.documentReadChars` characters (default 16384) of each body unless the call
-names a range; a longer body comes back with `contentRange.truncated` and
+names a range. A longer body comes back with `contentRange.truncated` and
 `contentRange.nextOffset`, and the run reads on by fetching again from that offset.
+For a capped host the first body also leaves room for the rest of the reply,
+including a retry entry for each omitted document. The returned range is the
+only span credited. If the details alone cannot fit, the tool returns an error
+without recording a read.
 Paged reads of one revision combine into a complete read for discovery coverage.
 Interactive reads are unchanged.
 Codex background turns have independent runtime capacity, defaulting to four
@@ -3170,10 +3178,19 @@ The same required field takes a single string for an individual reference. The
 runtime also accepts the earlier `refs` array on its own. Supplying both keys
 fails before any read. This keeps a single choice in providers that flatten
 alternative top-level schemas into a list of optional fields.
-The bounded result returns complete views, individual errors, and `deferredRefs` for a
-follow-up batch. Oversized references require a single-reference read. Only complete
-successful reads supply dependency receipts; batching never refreshes stale versions or
-turns an unread source into evidence.
+The result fits both the batch byte limit and the model host's reply limit.
+It returns complete views, individual errors and `deferredRefs` for a follow-up
+batch. If even the list of references cannot fit, request a smaller batch.
+Original source versions are strings. A numeric wiki revision in the same
+batch does not invalidate the other delivered originals.
+
+Read an oversized reference singly. Keep the same `ref` and pass `nextCursor`
+as `cursor` until it is null. Join source `text` ranges at their UTF-16 offsets.
+For other large references, join the `jsonPart` strings before interpreting
+the claim so the surrounding qualifications travel with it. Changes to the
+view or access during pagination require a new read. Only a complete confirmed
+reference supplies a dependency receipt. Discovery can also use complete
+coverage of the same original across verified ranges.
 
 Source-reference reads retain original text and expose record title and dates separately.
 Verification receives bounded source framing; record timestamps do not automatically establish

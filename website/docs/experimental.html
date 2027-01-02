@@ -2190,19 +2190,22 @@
           deferrals retain their reconsideration date.
         </p>
         <p>
-          Brain runs read documents in pages: unless a run asks for a range, each
+          Brain runs read documents in pages. Unless a run asks for a range, each
           <code>fetch_many</code> read returns at most
-          <code>brain.documentReadChars</code> characters of a body. A maintenance run's
-          conversation is also bounded. When a request's input reaches
-          <code>brain.knowledge.contextHandoffRatio</code> of the model's reported context window,
-          or <code>brain.knowledge.contextHandoffTokens</code> when no window is reported, the run
-          stops after its current tool calls and a new run continues the batch from a fresh context.
-          A request the provider refuses as too long is handed on the same way, so settled work is
-          kept. After <code>brain.knowledge.maxStalledHandoffs</code> handoffs in a row that settle
-          nothing, the batch fails the ordinary way. <code>omnesis brain run &lt;id&gt;</code> shows
-          the largest request input and why a run handed off. If the agent finishes a turn early
-          after successfully resolving part of a batch, a new run can pick up the remaining work.
-          Each run counts toward the budget. Reading a record alone does not qualify as progress.
+          <code>brain.documentReadChars</code> characters of a body. A model with a smaller reply
+          limit can receive shorter pages. The Brain can follow a long record or wiki page across
+          replies. It counts a whole record as read only after all parts of the same version have
+          been delivered. A maintenance run's conversation is also bounded. When a request's input
+          reaches <code>brain.knowledge.contextHandoffRatio</code> of the model's reported context
+          window, or <code>brain.knowledge.contextHandoffTokens</code> when no window is reported,
+          the run stops after its current tool calls and a new run continues the batch from a fresh
+          context. A request the provider refuses as too long is handed on the same way, so settled
+          work is kept. After <code>brain.knowledge.maxStalledHandoffs</code> handoffs in a row that
+          settle nothing, the batch fails the ordinary way.
+          <code>omnesis brain run &lt;id&gt;</code> shows the largest request input and why a run
+          handed off. If the agent finishes a turn early after successfully resolving part of a
+          batch, a new run can pick up the remaining work. Each run counts toward the budget.
+          Reading a record alone does not qualify as progress.
         </p>
         <p>
           Bounded organization passes also consider already-interpreted sources together. They can

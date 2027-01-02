@@ -806,6 +806,86 @@ it("binds editing and citation receipts to a contiguous, delivered page, even ac
   ).toMatchObject({ kind: "structured", data: { node: { revision: 2 } } });
 });
 
+it.each(["delayed", "missing middle", "missing last", "restarted"] as const)(
+  "separates navigation across echoed parts from confirmation of a whole wiki (%s)",
+  async (variant) => {
+    const receipts = new KnowledgeDependencyReceipts();
+    const entries = buildKnowledgeTools(service, { runId: "run", dependencyReceipts: receipts });
+    const fetch = entries.find((tool) => tool.name === "knowledge_fetch")!;
+    const parts: Array<{ commit: () => void; echo?: () => void }> = [];
+    const read = (cursor?: string) =>
+      fetch.invoke(
+        { id: "garden", editing: true, cursor },
+        {
+          ...invocation,
+          structuredReadDelivery: {
+            maxCharacters: 670,
+            stage: (_, commit, echo) => parts.push({ commit, echo }),
+          },
+        },
+      );
+    const checkUnread = () => {
+      expect(receipts.editingRead("garden")).toBeUndefined();
+      expect(receipts.hasRead("wiki:garden#claim:beds")).toBe(false);
+      expect(receipts.hasRead("wiki:garden")).toBe(false);
+    };
+    let cursor: string | undefined;
+    do {
+      const result = await read(cursor);
+      if (result.kind !== "structured") throw Error("Expected next part");
+      const { nextCursor } = result.data as { nextCursor: string | null };
+      if (nextCursor) {
+        expect(await read(nextCursor)).toMatchObject({ code: "revision_conflict" });
+        parts.at(-1)!.echo?.();
+      }
+      cursor = nextCursor ?? undefined;
+      checkUnread();
+      expect(parts.length).toBeLessThan(100);
+    } while (cursor);
+    expect(parts.length).toBeGreaterThan(2);
+    const chain = [...parts];
+    if (variant === "restarted") {
+      await read();
+      parts.at(-1)!.echo?.();
+    }
+    for (const [index, part] of chain.entries()) {
+      checkUnread();
+      if (variant === "missing middle" && index === 1) continue;
+      if (variant === "missing last" && index === chain.length - 1) continue;
+      part.commit();
+    }
+    if (variant === "delayed") {
+      expect(receipts.editingRead("garden")?.markdown).toEqual(PAGE);
+      expect(receipts.hasRead("wiki:garden#claim:beds")).toBe(true);
+    } else checkUnread();
+  },
+);
+
+it("does not discard a newer cursor when an older full view is acknowledged", async () => {
+  const fetch = tools().find((tool) => tool.name === "knowledge_fetch")!;
+  const pending: Array<{ commit: () => void; echo?: () => void }> = [];
+  const read = (maxCharacters: number, cursor?: string) =>
+    fetch.invoke(
+      { id: "garden", editing: true, cursor },
+      {
+        ...invocation,
+        structuredReadDelivery: {
+          maxCharacters,
+          stage: (_, commit, echo) => pending.push({ commit, echo }),
+        },
+      },
+    );
+  expect(await read(45_000)).toMatchObject({ data: { markdown: PAGE } });
+  const page = await read(1_300);
+  if (page.kind !== "structured") throw Error("Expected a page");
+  const { nextCursor } = page.data as { nextCursor: string };
+  expect(nextCursor).toBeTruthy();
+  pending[1]!.echo!();
+  pending[0]!.commit();
+  pending[1]!.commit();
+  expect(await read(1_300, nextCursor)).toMatchObject({ kind: "structured" });
+});
+
 it("does not join different revisions or credit an undelivered full response", async () => {
   const dependencyReceipts = new KnowledgeDependencyReceipts();
   const entries = buildKnowledgeTools(service, { runId: "run", dependencyReceipts });

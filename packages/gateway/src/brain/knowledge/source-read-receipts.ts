@@ -51,7 +51,13 @@ const frontierView = z
     ),
   })
   .passthrough();
-const referenceView = z.object({ ref: z.string(), revision: z.string(), text: z.string() });
+// One batch can mix numeric knowledge revisions with opaque source revisions.
+const referenceView = z.object({
+  contentRange: z.unknown().optional(),
+  ref: z.string(),
+  revision: z.union([z.string(), z.number().int().nonnegative()]),
+  text: z.string(),
+});
 const contentRange = z.object({
   offset: z.number().int().nonnegative().safe(),
   returnedCharacters: z.number().int().nonnegative().safe(),
@@ -523,21 +529,24 @@ export function createKnowledgeSourceReadGuard(
             .safeParse(result.data);
           const views = batch.success
             ? batch.data.items.flatMap((item) => (item.ok ? [item.value] : []))
-            : [result.data];
+            : [referenceView.safeParse(result.data).data];
           for (const view of views) {
-            const parsed = referenceView.safeParse(view);
             if (
-              parsed.success &&
-              parsed.data.ref.startsWith("source:") &&
-              !parsed.data.ref.includes("#")
-            )
-              record(
-                parsed.data.ref.slice(7),
-                parsed.data.revision,
-                parsed.data.text,
-                generation,
-                deliver,
-              );
+              typeof view?.revision === "string" &&
+              view.ref.startsWith("source:") &&
+              !view.ref.includes("#")
+            ) {
+              const id = view.ref.slice(7);
+              if (view.contentRange === undefined) {
+                record(id, view.revision, view.text, generation, deliver);
+                continue;
+              }
+              // Unlike fetch_many, a reference returns the version read.
+              // Verify each exact span against that same current source.
+              const current = snapshot(id);
+              if (current?.revision === view.revision)
+                recordPage(id, current, view.text, view.contentRange, generation, current, deliver);
+            }
           }
         }
         if (tool.name === "fetch_many" && result.kind === "document.batch") {

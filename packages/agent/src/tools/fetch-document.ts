@@ -13,7 +13,7 @@
 
 import { z } from "zod";
 
-import { fitKnowledgeContext } from "../tool-result-text.js";
+import { fitKnowledgeContext, serializeToolResultForModel } from "../tool-result-text.js";
 import { instantSafeEnd } from "../local-times.js";
 import { CAPTION_NOTE } from "./caption.js";
 import type { ToolResult } from "@omnesis/core";
@@ -116,7 +116,7 @@ export interface FetchDocumentToolDeps {
 export function documentPagingNote(maxChars: number | undefined): string {
   return maxChars === undefined
     ? ""
-    : ` A body longer than ${maxChars} characters returns its first ${maxChars} with contentRange.truncated and contentRange.nextOffset; read the rest by fetching again with contentOffset set to nextOffset.`;
+    : ` Read up to ${maxChars} body characters by default. The reply limit can shorten a page. Follow contentRange.nextOffset by fetching again with contentOffset set to nextOffset.`;
 }
 
 // A chunk is a position hint. Find a distinctive literal passage on the
@@ -147,7 +147,10 @@ function locatePassage(text: string, limit: number, snippet?: string): number {
   return offset > 0 && /[\uDC00-\uDFFF]/.test(text[offset]!) ? offset - 1 : offset;
 }
 
-export function createFetchDocumentTool(deps: FetchDocumentToolDeps): ToolHandle {
+export function createFetchDocumentTool(
+  deps: FetchDocumentToolDeps,
+  replyBudget?: number,
+): ToolHandle {
   return {
     name: "fetch_document",
     get description() {
@@ -193,7 +196,17 @@ export function createFetchDocumentTool(deps: FetchDocumentToolDeps): ToolHandle
             message: `no document with id ${args.documentId}`,
           };
         }
-        let document = r.document;
+        // The port permits opaque documents. Validate the body before paging
+        // and preserve the complete envelope when measuring the host limit.
+        const result = (value: unknown): DocumentResult => ({
+          kind: "document",
+          ref: r.ref,
+          document: value as DocumentResult["document"],
+          neighbors: r.neighbors ? [...r.neighbors] : undefined,
+          neighborsTruncated: r.neighborsTruncated,
+        });
+        const document = r.document;
+        let page = result(document);
         let full = true;
         let offset = args.contentOffset ?? 0;
         let observed: string | undefined;
@@ -213,38 +226,61 @@ export function createFetchDocumentTool(deps: FetchDocumentToolDeps): ToolHandle
               limit,
               ctx.recallSnippets?.get(args.documentId),
             );
-          // A page boundary inside an instant would leave its clock without
-          // its offset; such a page ends before the instant instead.
-          observed = document.content.slice(
-            offset,
-            instantSafeEnd(document.content, offset, offset + limit),
-          );
-          full = offset === 0 && observed.length === document.content.length;
-          const end = offset + observed.length;
-          if (!full)
-            document = {
-              ...document,
-              content: observed,
-              contentRange: {
-                offset,
-                returnedCharacters: observed.length,
-                totalCharacters: document.content.length,
-                truncated: true,
-                ...(end < document.content.length ? { nextOffset: end } : {}),
-              },
+          // Fit before recording any citation or source receipt. A shorter
+          // delivered page must never inherit the original's full read.
+          const body = document.content;
+          const bounded = deps.defaultMaxContentChars !== undefined;
+          // Offsets count UTF-16 units. A pair cannot be resumed in the
+          // middle or returned when the request allows only one unit.
+          const splitsPair = (at: number) => (body.codePointAt(at - 1) ?? 0) > 0xffff;
+          if (bounded && (splitsPair(offset) || (limit === 1 && splitsPair(offset + 1))))
+            return {
+              kind: "error",
+              code: "invalid_args",
+              message: "Start at a whole character boundary and allow at least two UTF-16 units.",
             };
+          let end = Math.min(
+            body.length,
+            offset + Math.min(limit, Math.max(0, replyBudget ?? Infinity)),
+          );
+          for (;;) {
+            end = instantSafeEnd(body, offset, end);
+            if (bounded && splitsPair(end)) end--;
+            observed = body.slice(offset, end);
+            full = offset === 0 && observed.length === body.length;
+            if (!full)
+              page = result({
+                ...document,
+                content: observed,
+                contentRange: {
+                  offset,
+                  returnedCharacters: observed.length,
+                  totalCharacters: body.length,
+                  truncated: true,
+                  ...(end < body.length ? { nextOffset: end } : {}),
+                },
+              });
+            if (replyBudget === undefined) break;
+            const excess =
+              serializeToolResultForModel(page, { timeZone: ctx.timeZone }).length - replyBudget;
+            if (excess <= 0 && (observed.length || offset >= body.length)) break;
+            if (
+              observed.length <= 1 ||
+              (excess >= observed.length &&
+                serializeToolResultForModel(result({ ...document, content: "" }), {
+                  timeZone: ctx.timeZone,
+                }).length > replyBudget)
+            )
+              return {
+                kind: "error",
+                code: "result_too_large",
+                message:
+                  "Document details exceed the reply limit. Request one document without neighbors or read its source reference.",
+              };
+            end -= Math.min(excess, Math.ceil(observed.length / 5));
+          }
         }
-        // Port's `document` is typed as `unknown` so adapters can return
-        // any shape; the protocol's `docBodySchema` is permissive
-        // (passthrough on extra fields, every field optional except `id`).
-        // We cast at this boundary; the schema validates at the wire side.
-        const { read, item } = fitFocusedRead(ctx, r, {
-          kind: "document",
-          ref: r.ref,
-          document: document as DocumentResult["document"],
-          neighbors: r.neighbors ? [...r.neighbors] : undefined,
-          neighborsTruncated: r.neighborsTruncated,
-        });
+        const { read, item } = fitFocusedRead(ctx, r, page);
         const recorded = deps.citationReads?.record(
           ctx,
           read,

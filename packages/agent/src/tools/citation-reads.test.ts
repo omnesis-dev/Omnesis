@@ -1036,6 +1036,51 @@ it("offers note-only recovery for full reads but never for incomplete spans", as
   });
 });
 
+it("stages only the span a bounded fetch can deliver, even with local clock annotations", async () => {
+  const content =
+    "Prism assembly is complete. " +
+    "2029-05-07T12:30:00Z ".repeat(220) +
+    "Calibration is planned.";
+  const f = fixture(512, content);
+  const fetch = createFetchManyTool({
+    port: f.port,
+    citationReads: f.citationReads,
+    defaultMaxContentChars: 16_384,
+  });
+  const pending: Array<() => void> = [];
+  const result = await fetch.invoke(
+    { documents: [{ documentId: "original" }] },
+    {
+      ...ctx,
+      timeZone: "America/Chicago",
+      structuredReadDelivery: { maxCharacters: 6_000, stage: () => {} },
+      deliverDocumentRead: (_id, commit) => pending.push(commit),
+    },
+  );
+  expect(result).toMatchObject({
+    items: [
+      {
+        kind: "document",
+        document: {
+          contentRange: { offset: 0, truncated: true, nextOffset: expect.any(Number) },
+        },
+      },
+    ],
+  });
+  expect(pending).toHaveLength(1);
+  expect(await cite(f, "original", "Prism assembly is complete.")).toMatchObject({
+    code: "citation_read_required",
+  });
+  pending[0]!();
+  expect(await cite(f, "original", "Prism assembly is complete.")).toMatchObject({
+    kind: "annotate.recorded",
+  });
+  expect(await cite(f, "original", "Calibration is planned.")).toMatchObject({
+    code: "citation_read_required",
+  });
+  expect(await cite(f, "original")).toMatchObject({ code: "citation_read_required" });
+});
+
 it("diagnoses ambiguous whitespace matches while retaining exact quote acceptance", async () => {
   const f = fixture(512, "Ready\n now. Ready\t now.");
   await f.fetch.invoke({ documents: [{ documentId: "original" }] }, ctx);
