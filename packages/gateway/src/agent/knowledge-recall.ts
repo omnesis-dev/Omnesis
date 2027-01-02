@@ -531,7 +531,7 @@ export function recallTool(
     // Session progress can reach the structured logs before validation.
     summarize: () => "Find original records",
     description:
-      "Quick first pass on original documents. Share a useful preliminary finding promptly. Always run an independent search_many for document facts in this turn, even on a hit. If already searched, follow new clues. Use search_many directly for filters. For changing plans or competing matches use limit=8 and includeLeads=true for alternatives. survey=true returns hits only. Open decisive hits and retry omitted reads with fetch_many. Check later replies, corrections and both ends of partial reads. Cite exact quotes from returned passages. No match cannot establish absence.",
+      "Quick first pass on original documents. Use only when lookup is allowed. Share a useful preliminary finding promptly. Always run an independent search_many for document facts in this turn, even on a hit. If already searched, follow new clues. Use search_many directly for filters. For changing plans or competing matches use limit=8 and includeLeads=true for alternatives. survey=true returns hits only. Open decisive hits and retry omitted reads with fetch_many. Check later replies, corrections and both ends of partial reads. Cite exact quotes from returned passages. No match cannot establish absence.",
     async invoke(raw, ctx) {
       const parsed = args.safeParse(raw);
       if (!parsed.success)
