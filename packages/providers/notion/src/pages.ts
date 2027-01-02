@@ -52,9 +52,6 @@ type SearchPage = Awaited<ReturnType<NotionClient["searchPages"]>>;
  */
 const FORGET_MISSING_MS = 7 * 24 * 60 * 60 * 1000;
 
-/** While such a page is this new, every snapshot is preceded by asking again. */
-const RECHECK_MISSING_MS = 2 * 24 * 60 * 60 * 1000;
-
 /**
  * Lookups of one pass that may find nothing to do. Pages Notion's search never
  * lists are checked this many at a time, in turns.
@@ -264,7 +261,7 @@ export class NotionPagesSource {
       else if (!isAboutOneObject(err)) throw err;
       else {
         this.readableDatabases.set(id, undefined);
-        limit?.failed();
+        if (isNoAnswer(err)) limit?.failed();
       }
     }
     return this.readableDatabases.get(id);
@@ -384,7 +381,9 @@ export class NotionPagesSource {
     signal: AbortSignal | undefined,
   ): Promise<SyncResult<NotionPagesCursor>> {
     if (stored?.settling) return this.settle(stored, this.openStep(stored, budget, signal), signal);
-    let cursor = stored?.startCursor ? stored : this.startPass(stored ?? {});
+    // A step can end before the first part of the listing is dealt with.
+    const underWay = stored?.startCursor !== undefined || stored?.handled !== undefined;
+    let cursor = underWay ? stored : this.startPass(stored ?? {});
 
     let response: SearchPage;
     try {
@@ -521,9 +520,7 @@ export class NotionPagesSource {
     const recheck =
       cursor.recheck ??
       Object.keys(missing).filter(
-        (id) =>
-          (cursor.snapshotMode && missingFor(id) < RECHECK_MISSING_MS) ||
-          missingFor(id) >= FORGET_MISSING_MS,
+        (id) => cursor.snapshotMode || missingFor(id) >= FORGET_MISSING_MS,
       );
 
     /** Hand over what was settled so far. */

@@ -502,6 +502,7 @@ export class NotionDatabasesSource {
         summaryHashes: undefined,
         skippedDbs: undefined,
         previousDatabases: gone.unsettled,
+        unsettledSince: gone.unsettledSince,
         snapshot: discoveryHole ? { blindSpot: DISCOVERY_HOLE_REASON } : {},
         discoveryCursor: undefined,
         discoveryStartedOver: undefined,
@@ -561,6 +562,7 @@ export class NotionDatabasesSource {
       missingDatabaseIds,
       missingSince,
       previousDatabases: gone.unsettled,
+      unsettledSince: gone.unsettledSince,
       currentDbIndex: 0,
       lastSyncTime: currentCursor.lastSyncTime,
       passStartedAt: currentCursor.passStartedAt,
@@ -574,7 +576,7 @@ export class NotionDatabasesSource {
         ...new Set([
           ...(currentCursor.relist ?? []).filter((id) => known.has(id)),
           ...newDatabases
-            .filter(({ dataSourceId }) => dataSourceId && this.movedIn.delete(dataSourceId))
+            .filter(({ dataSourceId }) => dataSourceId && this.movedIn.has(dataSourceId))
             .map(({ id }) => id),
         ]),
       ],
@@ -652,8 +654,8 @@ export class NotionDatabasesSource {
    * Find out what became of the databases the discovery no longer lists, and
    * put those that are there all the same back on the list, as right after a
    * move. One in the trash is deleted now with its rows. One Notion does not
-   * find is left to the snapshots, unless the discovery was not complete: then
-   * the next one decides.
+   * find is left to the snapshots. While no discovery is complete there are none
+   * that could delete it, so it is deleted once it has stayed away for a week.
    */
   private async settleAbsentDatabases(
     cursor: NotionDatabasesCursor,
@@ -663,6 +665,7 @@ export class NotionDatabasesSource {
     const rows = { ...cursor.rows };
     const missing: string[] = [];
     const unsettled: DatabaseMeta[] = [];
+    const unsettledSince: Record<string, string> = {};
     const deletedExternalIds: string[] = [];
     const analytics: TableWrite[] = [];
     const listed = new Set(databases.map((db) => db.id));
@@ -671,22 +674,27 @@ export class NotionDatabasesSource {
       if (listed.has(db.id) || cursor.missingDatabaseIds?.includes(db.id)) continue;
       const table = tableNameOf(db.id);
       let found;
+      let gone = false;
       try {
         found = await this.client.getDatabase(db.id, db.dataSourceId);
       } catch (err) {
         if (isInaccessibleNotionError(err)) {
-          if (incomplete) {
-            unsettled.push(db);
+          if (!incomplete) {
+            missing.push(db.id);
+            // The empty record keeps the table in the snapshots.
+            if (rows[table]) rows[table] = {};
             continue;
           }
-          missing.push(db.id);
-          // The empty record keeps the table in the snapshots.
-          if (rows[table]) rows[table] = {};
-          continue;
-        }
-        if (!isSkippable(err)) throw err;
+          const since = cursor.unsettledSince?.[db.id] ?? new Date(this.now()).toISOString();
+          if (this.now() - Date.parse(since) < FORGET_MISSING_MS) {
+            unsettled.push(db);
+            unsettledSince[db.id] = since;
+            continue;
+          }
+          gone = true;
+        } else if (!isSkippable(err)) throw err;
       }
-      if (!found || !isFullDatabase(found) || !isTrashed(found)) {
+      if (!gone && (!found || !isFullDatabase(found) || !isTrashed(found))) {
         databases.push(db);
         continue;
       }
@@ -694,7 +702,9 @@ export class NotionDatabasesSource {
       delete rows[table];
       // A row that was moved to another database before keeps its document.
       const elsewhere = new Set(Object.values(rows).flatMap((ledger) => Object.keys(ledger)));
-      log.info(`Db "${db.title}" is in the trash: deleting it and its ${ids.length} rows`);
+      log.info(
+        `Db "${db.title}" is ${gone ? "gone" : "in the trash"}: deleting it and its ${ids.length} rows`,
+      );
       deletedExternalIds.push(
         databaseExternalId(db.id),
         ...ids.filter((id) => !elsewhere.has(id)).flatMap((id) => this.documentsOfRow(id)),
@@ -707,6 +717,7 @@ export class NotionDatabasesSource {
       rows,
       missing,
       unsettled: unsettled.length > 0 ? unsettled : undefined,
+      unsettledSince: unsettled.length > 0 ? unsettledSince : undefined,
       deletedExternalIds,
       analytics,
     };
@@ -924,24 +935,13 @@ export class NotionDatabasesSource {
       // A row the query just listed can be gone by the time its page is read,
       // and Notion fails to serve some pages at all. Its properties are kept in
       // the table, and its document stays as it was rather than losing what the
-      // page said. A row without a document gets one of its properties.
+      // page said.
       let content: PageContent;
       try {
         content = await this.client.getPageContent(page.id);
       } catch (err) {
         if (!isAboutOneObject(err)) throw err;
         putOff(err);
-        if (before === undefined) {
-          const nothing = { markdown: "", links: [], mentionedUserIds: [], files: [] };
-          const row = await this.renderRow(
-            page,
-            { ...nothing, complete: false },
-            { ...db, title },
-            budget,
-            signal,
-          );
-          documents.push(row.parent, ...row.documents);
-        }
         present(id, propertyFiles(page));
         return;
       }
@@ -1023,7 +1023,9 @@ export class NotionDatabasesSource {
 
     const moved = new Set(cursor.relist);
     if (ended && !truncated) {
-      if (walk.full) moved.delete(db.id);
+      if (walk.full) {
+        if (moved.delete(db.id) && db.dataSourceId) this.movedIn.delete(db.dataSourceId);
+      }
       const all = new Set([...(cursor.listedRows ?? []), ...listedRows]);
       // What a full listing left out. A listing of the edited rows shows
       // nothing of the others, so those whose turn has come are asked for.
@@ -1058,6 +1060,11 @@ export class NotionDatabasesSource {
           found.kind === "exists" ? this.homeOf(found.page, cursor.databases) : undefined;
         if (found.kind === "exists" && home === db) {
           await readIfChanged(found.page);
+          continue;
+        }
+        if (found.kind === "not-found" && !walk.full) {
+          // One answer is not enough to delete a row no listing left out.
+          moved.add(db.id);
           continue;
         }
         // In the trash, deleted for good, or somewhere else. In another

@@ -213,6 +213,8 @@ export interface NotionDatabasesCursor extends SyncCursor {
   discoveryIncomplete?: boolean;
   /** The databases of the last pass, while a discovery replaces `databases`. */
   previousDatabases?: DatabaseMeta[];
+  /** Since when those an incomplete discovery left out are not found (ISO 8601). */
+  unsettledSince?: Record<string, string>;
   /**
    * Databases absent from a complete discovery. Keep naming their empty
    * partitions until they reappear, so gateway absence deadlines can mature
@@ -285,6 +287,7 @@ export function isNotionDatabasesCursor(v: unknown): v is NotionDatabasesCursor 
   if (c.handledRows !== undefined && !isStringArray(c.handledRows)) return false;
   if (c.missingDatabaseIds !== undefined && !isStringArray(c.missingDatabaseIds)) return false;
   if (c.missingSince !== undefined && !isStringRecord(c.missingSince)) return false;
+  if (c.unsettledSince !== undefined && !isStringRecord(c.unsettledSince)) return false;
   if (c.relist !== undefined && !isStringArray(c.relist)) return false;
   return true;
 }

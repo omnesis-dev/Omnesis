@@ -788,6 +788,28 @@ describe("pages", () => {
     expect(ids()).toEqual(["page-plain"]);
   });
 
+  it.each([
+    ["one database that takes very long to fail", 1, "timeout", 8 * MINUTE],
+    ["three databases that fail", 3, 500, 0],
+    ["three databases that answer with an error", 3, 400, 0],
+  ] as const)("gets past the rows of %s", async (_what, count, status, takes) => {
+    for (let n = 0; n < count; n++) {
+      notion.database(`bad${n}`);
+      notion.page(`r${n}`, { parent: `bad${n}ds` });
+    }
+    notion.page("plain", { edited: START - DAY });
+    later(HOUR);
+    intercept("getDatabase", () => async () => {
+      later(takes);
+      if (status === "timeout") throw new RequestTimeoutError();
+      const code = status === 500 ? APIErrorCode.InternalServerError : APIErrorCode.ValidationError;
+      throw error(code, status);
+    });
+    const source = pages();
+    for (let sync = 0; sync < 2; sync++) expect(await steps(source, 5)).toBeLessThan(5);
+    expect(ids()).toEqual(["page-plain"]);
+  });
+
   it("goes on past a page that always takes too long", async () => {
     notion.page("bad");
     notion.page("good", { edited: START - DAY });
@@ -828,6 +850,8 @@ describe("pages", () => {
     later(HOUR);
     await source.pass();
     notion.pages.get("x")!.gone = false;
+    // The collector was off for a while.
+    later(3 * DAY);
     for (let pass = 0; pass < 8; pass++) {
       later(6 * HOUR);
       const { presentExternalIds } = await source.pass();
@@ -1183,10 +1207,7 @@ describe("databases", () => {
     later(HOUR);
     const source = databases();
     await source.pass();
-    expect(ids()).toHaveLength(7);
-    expect(stored.get("row-d")?.content).toContain("d body");
-    expect(stored.get("row-b")?.content).toContain("| Name | b |");
-    expect(stored.get("row-b")?.content).not.toContain("b body");
+    expect(ids()).toEqual(["db-tasks", "db-vendors", "row-a", "row-d", "row-v"]);
     expect(rowsOf("notion_tasks")).toEqual(["a", "b", "c", "d"]);
     notion.refusals.clear();
     later(HOUR);
@@ -1468,7 +1489,7 @@ describe("databases", () => {
     later(HOUR);
     const source = databases();
     await days(1, source);
-    expect(ids()).toEqual(["db-tasks", "row-bad", "row-good"]);
+    expect(ids()).toEqual(["db-tasks", "row-good"]);
     notion.edit("bad", { values: { Stage: select("Done") } });
     later(30 * MINUTE);
     await source.pass();
@@ -1486,6 +1507,65 @@ describe("databases", () => {
     const result = await databases().pass();
     expect(result.presentExternalIds).toBeUndefined();
     expect(result.issues).toEqual([expect.objectContaining({ code: "snapshot-withheld" })]);
+  });
+
+  it("keeps what was stored of a row that cannot be read where it moved", async () => {
+    notion.database("one");
+    notion.database("two");
+    notion.page("x", { parent: "oneds" });
+    later(HOUR);
+    const source = databases();
+    await source.pass();
+    notion.pages.get("x")!.parent = "twods";
+    notion.refuse("x", 500);
+    later(HOUR);
+    await source.pass();
+    expect(stored.get("row-x")?.content).toContain("x body");
+    expect(rowsOf("notion_two")).toEqual(["x"]);
+  });
+
+  it("deletes a database that stays away though no discovery is complete", async () => {
+    notion.database("a");
+    notion.database("lost");
+    notion.page("t", { parent: "lostds" });
+    later(HOUR);
+    const source = databases();
+    await source.pass();
+    intercept("searchDatabases", (search) => async (cursor?: string) => ({
+      ...(await search.call(notion.client, cursor)),
+      request_status: { type: "incomplete" },
+    }));
+    notion.sources.get("lostds")!.gone = true;
+    notion.pages.get("t")!.gone = true;
+    await days(6, source);
+    expect(ids()).toEqual(["db-a", "db-lost", "row-t"]);
+    await days(2, source);
+    expect(ids()).toEqual(["db-a"]);
+    expect(rowsOf("notion_lost")).toEqual([]);
+  });
+
+  it("does not delete a large database's row for one answer that it is not there", async () => {
+    notion.database("big");
+    for (let n = 0; n < 10_002; n++) {
+      const created = START - n * 1000;
+      notion.page(`t${n}`, { parent: "bigds", body: "", created, edited: START - DAY });
+    }
+    later(HOUR);
+    const source = databases();
+    await source.pass();
+    later(DAY);
+    await source.pass();
+    let refused = 0;
+    intercept("getPage", (getPage) => async (id: string) => {
+      if (refused++ === 0) throw notFound();
+      return getPage.call(notion.client, id);
+    });
+    for (let pass = 0; pass < 2; pass++) {
+      later(HOUR);
+      expect((await source.pass()).deletedExternalIds ?? []).toEqual([]);
+    }
+    expect(refused).toBeGreaterThan(0);
+    expect(rowsOf("notion_big")).toHaveLength(10_002);
   });
 
   it("keeps reading the rest daily while one database is out of reach", async () => {
@@ -1547,6 +1627,12 @@ describe("both sources", () => {
     notion.pages.get("x")!.parent = "bigds";
     later(30 * MINUTE);
     await pageSource.pass();
+    // A sync that fails on the way does not forget about it.
+    const { client } = notion;
+    const query = client.queryDatabase;
+    client.queryDatabase = () => Promise.reject(error(APIErrorCode.RateLimited, 429));
+    await expect(databaseSource.pass()).rejects.toMatchObject({ kind: "rate-limit" });
+    client.queryDatabase = query;
     await databaseSource.pass();
     expect(stored.has("page-x")).toBe(false);
     expect(stored.has("row-x")).toBe(true);
