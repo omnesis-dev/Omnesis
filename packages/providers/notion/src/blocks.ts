@@ -102,7 +102,13 @@ function link(
   return text ? `[${label}](${url}) ${text}` : `[${label}](${url})`;
 }
 
-function renderBlock(node: BlockWithChildren, depth: number, refs: References): string {
+/** `place` is the block's number among the numbered items it stands with. */
+function renderBlock(
+  node: BlockWithChildren,
+  depth: number,
+  refs: References,
+  place: number,
+): string {
   const { block, children } = node;
   const line = (text: string) => `${indent(text, depth)}\n`;
   const nested = () => renderAll(children, depth + 1, refs);
@@ -125,7 +131,7 @@ function renderBlock(node: BlockWithChildren, depth: number, refs: References): 
     case "bulleted_list_item":
       return line(`- ${richText(block.bulleted_list_item.rich_text, refs)}`) + nested();
     case "numbered_list_item":
-      return line(`1. ${richText(block.numbered_list_item.rich_text, refs)}`) + nested();
+      return line(`${place}. ${richText(block.numbered_list_item.rich_text, refs)}`) + nested();
     case "to_do": {
       const box = block.to_do.checked ? "x" : " ";
       return line(`- [${box}] ${richText(block.to_do.rich_text, refs)}`) + nested();
@@ -136,8 +142,11 @@ function renderBlock(node: BlockWithChildren, depth: number, refs: References): 
     case "code": {
       const text = block.code.rich_text.map((item) => item.plain_text).join("");
       const caption = richText(block.code.caption, refs);
-      const fence = `\`\`\`${block.code.language ?? ""}\n${text}\n\`\`\``;
-      return line(caption ? `${fence}\n${caption}` : fence);
+      // Longer than any run of backticks in the code, which would end it early.
+      const runs = (text.match(/`+/g) ?? []).map((run) => run.length);
+      const fence = "`".repeat(Math.max(2, ...runs) + 1);
+      const code = `${fence}${block.code.language ?? ""}\n${text}\n${fence}`;
+      return line(caption ? `${code}\n${caption}` : code);
     }
 
     case "quote":
@@ -215,7 +224,15 @@ function renderBlock(node: BlockWithChildren, depth: number, refs: References): 
 }
 
 function renderAll(nodes: readonly BlockWithChildren[], depth: number, refs: References): string {
-  return nodes.map((node) => renderBlock(node, depth, refs)).join("");
+  let place = 0;
+  return nodes
+    .map((node) => {
+      const { block } = node;
+      if (block.type !== "numbered_list_item") place = 0;
+      else place = block.numbered_list_item.list_start_index ?? place + 1;
+      return renderBlock(node, depth, refs, place);
+    })
+    .join("");
 }
 
 /** Text that keeps to one cell of a markdown table. */

@@ -82,6 +82,29 @@ describe("links and captions", () => {
     expect(render(block("link_preview", { url }))).toBe(`[link preview](${url})`);
   });
 
+  test("numbered items count up, and start over after anything else", () => {
+    const item = (value: string, ...children: BlockWithChildren[]) =>
+      say("numbered_list_item", value, children);
+    expect(
+      render(
+        item("One", item("Inner one"), item("Inner two")),
+        item("Two"),
+        p("Then"),
+        item("New"),
+      ),
+    ).toBe("1. One\n  1. Inner one\n  2. Inner two\n2. Two\nThen\n1. New");
+  });
+
+  test("a numbered list starts where Notion says", () => {
+    const five = say("numbered_list_item", "Five", [], { list_start_index: 5 });
+    expect(render(five, say("numbered_list_item", "Six"))).toBe("5. Five\n6. Six");
+  });
+
+  test("code that holds a fence gets a longer one", () => {
+    const code = { rich_text: [text('fence = "```"')], language: "python", caption: [] };
+    expect(render(block("code", code))).toBe('````python\nfence = "```"\n````');
+  });
+
   test("code is kept as written, with its caption under it", () => {
     const code = { rich_text: [text("a ** b", { bold: true })], language: "python" };
     expect(render(block("code", { ...code, caption: [text("Powers")] }))).toBe(
