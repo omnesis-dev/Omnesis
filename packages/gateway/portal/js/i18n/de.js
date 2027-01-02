@@ -217,6 +217,9 @@ export const de = {
     "other": "{number} Stapel{more}. Öffnen Sie einen Stapel, um Eingaben und Ergebnisse nachzuvollziehen."
   },
   "brain.activity.maintenance.batchError": "Dieser Stapel konnte nicht geladen werden. {error}",
+  "brain.activity.maintenance.recentSource": "Aktuelle Änderung",
+  "brain.activity.maintenance.lastStart": "Letzter Start am {date}",
+  "brain.activity.maintenance.recentWindow": "Bei der Planung kam dieser Stapel für einen früheren Start infrage. Höchstens jeder vierte Start kann eine noch offene aktuelle Änderung vorziehen. Die Frist für diesen Stapel endet am {date}.",
   "brain.activity.maintenance.batchId": "Stapel {id}",
   "brain.activity.maintenance.batchList": "Liste der Wartungsstapel",
   "brain.activity.maintenance.batchSection": "Wartungsstapel",
@@ -230,7 +233,7 @@ export const de = {
   "brain.activity.maintenance.details": "Stapeldetails",
   "brain.activity.maintenance.eligible": "Möglich ab {date}",
   "brain.activity.maintenance.filters": "Wartungsfilter",
-  "brain.activity.maintenance.finishedAt": " · Beendet {date}",
+  "brain.activity.maintenance.finishedAt": "Beendet {date}",
   "brain.activity.maintenance.history": "Verlauf",
   "brain.activity.maintenance.incomplete": "Historische Zuordnungen der Entscheidungen sind unvollständig.",
   "brain.activity.maintenance.inputChecks": "Eingabeprüfungen",

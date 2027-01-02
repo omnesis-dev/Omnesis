@@ -12,7 +12,8 @@ import {
 function fixture() {
   const db = new Database(":memory:");
   db.exec(`CREATE TABLE knowledge_batches(id TEXT PRIMARY KEY,run_id TEXT,tier TEXT,status TEXT,revision INTEGER,created_at INTEGER,updated_at INTEGER,finished_at INTEGER);
-    CREATE TABLE knowledge_work(id TEXT PRIMARY KEY,batch_id TEXT,reason TEXT);`);
+    CREATE TABLE knowledge_work(id TEXT PRIMARY KEY,batch_id TEXT,reason TEXT);
+    CREATE TABLE cognition_runs(id TEXT PRIMARY KEY,kind TEXT,payload_json TEXT,last_attempt_at INTEGER);`);
   createKnowledgeBatchReadIndexes(db);
   createKnowledgeBatchReadIndexes(db);
   const batch = (
@@ -38,6 +39,45 @@ function fixture() {
 }
 
 describe("maintenance batch filters and pagination", () => {
+  it("reports planning cutoffs and the last start only for the bound maintenance run", () => {
+    const { db, batch } = fixture();
+    try {
+      const insert = db.prepare("INSERT INTO cognition_runs VALUES(?,?,?,?)");
+      const base = { focus: "knowledge-maintenance", recentSourceWorkId: "private-work-key" };
+      const examples = [
+        ["marked", {}, "routine", "synthesis", 300],
+        ["unclaimed", {}, "routine", "synthesis", null],
+        ["plain", { recentSourceWorkId: undefined }, "routine", "synthesis", 400],
+        ["continued", { continuedFromRunId: "other" }, "routine", "synthesis", 500],
+        ["rebound", { batchId: "marked" }, "routine", "synthesis", 600],
+        ["wrongkind", {}, "routine", "data", 700],
+        ["wrongfocus", { focus: "other" }, "routine", "synthesis", 800],
+        ["legacy", { recentSourceWorkId: "" }, "routine", "synthesis", 900],
+        ["immediate", {}, "immediate", "synthesis", 1000],
+      ] as const;
+      for (const [id, payload, tier, kind, start] of examples) {
+        batch(id, 100, tier);
+        insert.run(`run_${id}`, kind, JSON.stringify({ ...base, batchId: id, ...payload }), start);
+      }
+      batch("malformed", 100);
+      insert.run("run_malformed", "synthesis", "{", 200);
+      batch("pruned", 100);
+      const { items } = readKnowledgeBatches(db);
+      expect(items).toHaveLength(11);
+      for (const row of items) {
+        expect(readKnowledgeBatch(db, row.id)).toEqual(row);
+        expect(JSON.stringify(row)).not.toContain("private-work-key");
+        const marked = row.id === "marked" || row.id === "unclaimed";
+        expect(row.recentSourceUntil).toBe(marked ? 86_400_100 : null);
+        const start = examples.find(([id]) => id === row.id)?.[4];
+        expect(row.lastAttemptAt).toBe(
+          ["rebound", "wrongkind", "wrongfocus"].includes(row.id) ? null : (start ?? null),
+        );
+      }
+    } finally {
+      db.close();
+    }
+  });
   it("filters exact reasons, tier and status before limiting and exposes every mixed-batch reason", () => {
     const { db, batch } = fixture();
     try {

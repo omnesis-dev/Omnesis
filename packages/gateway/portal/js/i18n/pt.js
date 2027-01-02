@@ -217,6 +217,9 @@ export const pt = {
     "other": "{number} lotes{more}. Abra um lote para rastrear entradas e resultados."
   },
   "brain.activity.maintenance.batchError": "Não foi possível carregar este lote. {error}",
+  "brain.activity.maintenance.recentSource": "Alteração recente",
+  "brain.activity.maintenance.lastStart": "Último início em {date}",
+  "brain.activity.maintenance.recentWindow": "Este lote atendia aos critérios no planejamento. No máximo um em cada quatro inícios pode priorizar alterações recentes ainda pendentes. O prazo deste lote termina em {date}.",
   "brain.activity.maintenance.batchId": "Lote {id}",
   "brain.activity.maintenance.batchList": "Lista de lotes de manutenção",
   "brain.activity.maintenance.batchSection": "Lotes de manutenção",
@@ -230,7 +233,7 @@ export const pt = {
   "brain.activity.maintenance.details": "Detalhes do lote",
   "brain.activity.maintenance.eligible": "Elegível {date}",
   "brain.activity.maintenance.filters": "Filtros de manutenção",
-  "brain.activity.maintenance.finishedAt": " · Concluído {date}",
+  "brain.activity.maintenance.finishedAt": "Concluído {date}",
   "brain.activity.maintenance.history": "Histórico",
   "brain.activity.maintenance.incomplete": "As associações históricas de decisões estão incompletas.",
   "brain.activity.maintenance.inputChecks": "Verificações de entrada",

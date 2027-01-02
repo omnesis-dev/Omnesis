@@ -3,6 +3,7 @@
 
 import { BadRequestError } from "../../http/errors.js";
 import { decodePageCursor, encodePageCursor } from "../../http/pagination-cursor.js";
+import { RECENT_SOURCE_PREFERENCE_MS } from "../storage/engine-state.js";
 import type { MaintenanceTier } from "./planner.js";
 import type { KnowledgeWorkReason } from "./work.js";
 import type Database from "better-sqlite3";
@@ -24,10 +25,24 @@ interface BatchRow {
   createdAt: number;
   updatedAt: number;
   finishedAt: number | null;
+  lastAttemptAt: number | null;
+  recentSourceUntil: number | null;
   reasonsJson: string;
 }
+// The marker records a planning decision, not a promise of priority or proof of
+// a queue jump. Keep the work key in storage. A missing or invalid run must
+// not hide the batch, and a replacement run cannot inherit its predecessor's dates.
+const fromBatches = `knowledge_batches b LEFT JOIN cognition_runs r ON r.id=b.run_id
+  AND r.kind='synthesis' AND CASE WHEN json_valid(r.payload_json) THEN
+    json_extract(r.payload_json,'$.focus')='knowledge-maintenance' AND
+    json_extract(r.payload_json,'$.batchId')=b.id END`;
 const projection = `b.id,b.run_id AS runId,b.tier,b.status,b.revision,
   b.created_at AS createdAt,b.updated_at AS updatedAt,b.finished_at AS finishedAt,
+  r.last_attempt_at AS lastAttemptAt,
+  CASE WHEN b.tier='routine' AND json_type(r.payload_json,'$.recentSourceWorkId')='text'
+    AND length(json_extract(r.payload_json,'$.recentSourceWorkId'))>0
+    AND json_extract(r.payload_json,'$.continuedFromRunId') IS NULL
+    THEN b.created_at+${RECENT_SOURCE_PREFERENCE_MS} END AS recentSourceUntil,
   (SELECT json_group_array(reason) FROM
     (SELECT DISTINCT w.reason FROM knowledge_work w WHERE w.batch_id=b.id ORDER BY w.reason)) AS reasonsJson`;
 function item(row: BatchRow) {
@@ -94,7 +109,7 @@ export function readKnowledgeBatches(
     }
     const rows = db
       .prepare<Record<string, string | number>, BatchRow>(
-        `SELECT ${projection} FROM knowledge_batches b ${clauses.length ? `WHERE ${clauses.join(" AND ")}` : ""}
+        `SELECT ${projection} FROM ${fromBatches} ${clauses.length ? `WHERE ${clauses.join(" AND ")}` : ""}
        ORDER BY b.created_at DESC,b.id LIMIT @limit`,
       )
       .all(values);
@@ -115,7 +130,7 @@ export function readKnowledgeBatches(
 /** Detail shares the same reason provenance as the filtered list. */
 export function readKnowledgeBatch(db: Database.Database, id: string) {
   const row = db
-    .prepare<[string], BatchRow>(`SELECT ${projection} FROM knowledge_batches b WHERE b.id=?`)
+    .prepare<[string], BatchRow>(`SELECT ${projection} FROM ${fromBatches} WHERE b.id=?`)
     .get(id);
   return row ? item(row) : null;
 }

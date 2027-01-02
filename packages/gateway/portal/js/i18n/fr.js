@@ -217,6 +217,9 @@ export const fr = {
     "other": "{number} lots{more}. Ouvrez un lot pour suivre ses entrées et résultats."
   },
   "brain.activity.maintenance.batchError": "Impossible de charger ce lot. {error}",
+  "brain.activity.maintenance.recentSource": "Changement récent",
+  "brain.activity.maintenance.lastStart": "Dernier démarrage le {date}",
+  "brain.activity.maintenance.recentWindow": "Ce lot remplissait les critères lors de sa planification. Au plus un démarrage sur quatre peut donner la priorité aux changements récents encore en attente. La limite pour ce lot est le {date}.",
   "brain.activity.maintenance.batchId": "Lot {id}",
   "brain.activity.maintenance.batchList": "Liste des lots de maintenance",
   "brain.activity.maintenance.batchSection": "Lots de maintenance",
@@ -230,7 +233,7 @@ export const fr = {
   "brain.activity.maintenance.details": "Détails du lot",
   "brain.activity.maintenance.eligible": "Éligible le {date}",
   "brain.activity.maintenance.filters": "Filtres de maintenance",
-  "brain.activity.maintenance.finishedAt": " · Terminé le {date}",
+  "brain.activity.maintenance.finishedAt": "Terminé le {date}",
   "brain.activity.maintenance.history": "Historique",
   "brain.activity.maintenance.incomplete": "Les associations de décisions historiques sont incomplètes.",
   "brain.activity.maintenance.inputChecks": "Contrôles des entrées",
