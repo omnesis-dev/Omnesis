@@ -18,6 +18,7 @@ import {
   isNoAnswer,
   isTrashed,
   lookUpPage,
+  markStale,
   plainId,
   standingOf,
   unreadableIssues,
@@ -34,6 +35,7 @@ import {
   type NotionClient,
   type PageContent,
 } from "./client.js";
+import { Holders, type Place } from "./holders.js";
 import { StepLimit } from "./step-limit.js";
 import type { SyncOptions, SyncResult } from "@omnesis/source-sdk";
 import type { DocumentInput, ProviderId, SourceId } from "@omnesis/types";
@@ -71,6 +73,8 @@ export class NotionPagesSource {
   private userMap?: UserMap;
   private selfUserId?: string;
   private files?: NotionFileReader;
+  /** The pages the sync under way has taken on to read again. */
+  private claimed: string[] = [];
   /** Whether the databases source can read each data source, as this pass found it. */
   private readonly readableDatabases = new Map<string, boolean | undefined>();
 
@@ -88,6 +92,8 @@ export class NotionPagesSource {
     private readonly databasesAreRead: () => boolean = () => true,
     /** Told the data source of a page that has become a row. */
     private readonly onMovedIntoDatabase: (dataSourceId: string) => void = () => {},
+    /** Which page shows which; shared with the databases source. */
+    private readonly holders = new Holders(),
   ) {
     this.client = client;
     this.sourceId = sourceId;
@@ -112,6 +118,7 @@ export class NotionPagesSource {
     cursor: NotionPagesCursor | null,
     opts?: SyncOptions,
   ): Promise<SyncResult<NotionPagesCursor>> {
+    this.claimed = [];
     try {
       const budget = await this.files?.begin(opts?.run);
       const result = await this.runSync(cursor, budget, opts?.signal);
@@ -128,6 +135,7 @@ export class NotionPagesSource {
         issues: [...(result.issues ?? []), ...this.files.issues()],
       };
     } catch (err) {
+      this.holders.giveBack(this.claimed);
       if (opts?.signal?.aborted) throw err;
       throw mapNotionApiError(err);
     }
@@ -289,22 +297,28 @@ export class NotionPagesSource {
         delete step.known[id];
       },
       /** A page that is a database's row now belongs to the databases source. */
-      handOver: (page: PageObjectResponse) => {
+      handOver: async (page: PageObjectResponse) => {
         const id = plainId(page.id);
-        if (step.known[id] !== undefined && page.parent.type === "data_source_id") {
-          this.onMovedIntoDatabase(page.parent.data_source_id);
+        if (step.known[id] !== undefined) {
+          if (page.parent.type === "data_source_id") {
+            this.onMovedIntoDatabase(page.parent.data_source_id);
+          }
+          await step.touchHolders(id);
         }
         step.retire(id);
       },
-      /**
-       * Have the page this one is on read again. It lists its sub-pages by
-       * title, and Notion does not count a change among them as an edit of it.
-       * The first pass reads every page anyway.
-       */
-      touchParent: ({ parent }: PageObjectResponse) => {
-        if (parent.type !== "page_id" || cursor.lastSnapshotAt === undefined) return;
-        const id = plainId(parent.page_id);
-        if (step.known[id] && !step.known[id].startsWith(UNREAD)) step.known[id] = UNREAD;
+      /** Have the pages that show this one by title read again. */
+      touchHolders: async (id: string, place?: Place) => {
+        // The first pass reads every page anyway.
+        if (cursor.lastSnapshotAt === undefined) return;
+        await this.holders.changed(this.client, id, place);
+        step.claimStale();
+      },
+      /** Take on the pages to read again, whichever source found them. */
+      claimStale: () => {
+        const ids = this.holders.claim((id) => step.known[id] !== undefined);
+        this.claimed.push(...ids);
+        for (const id of ids) markStale(step.known, id);
       },
       /** Name a page's documents in the snapshot, with those of the files on it. */
       present: (id: string, listed?: PageContent["files"]) => {
@@ -353,12 +367,15 @@ export class NotionPagesSource {
           return;
         }
         step.limit.succeeded();
+        this.holders.learn(id, content.children);
         const rendered = await this.render(page, content, budget, signal);
         step.documents.push(rendered.parent, ...rendered.documents);
         step.deletedExternalIds.push(...rendered.deletedExternalIds);
         step.known[id] = entry;
         step.present(id, content.files);
-        if (standing === "changed" && !before?.startsWith(UNREAD)) step.touchParent(page);
+        if (standing === "changed" && !before?.startsWith(UNREAD)) {
+          await step.touchHolders(id, page.parent);
+        }
       },
     };
     return step;
@@ -407,6 +424,7 @@ export class NotionPagesSource {
     let skippedPartial = 0;
     let skippedRows = 0;
 
+    step.claimStale();
     const handled = new Set(cursor.handled);
     for (const result of response.results) {
       if (handled.has(result.id)) continue;
@@ -439,13 +457,18 @@ export class NotionPagesSource {
         continue;
       }
       if (isTrashed(result)) {
-        if (step.known[id] !== undefined) step.retire(id);
+        if (step.known[id] !== undefined) {
+          await step.touchHolders(id, result.parent);
+          step.retire(id);
+        }
         continue;
       }
       const readAsRow = isDatabaseRow(result) ? await this.isReadAsRow(result, step.limit) : false;
       if (readAsRow) {
         skippedRows++;
-        if (step.known[id] !== undefined || cursor.retireRowCopies) step.handOver(result);
+        if (step.known[id] !== undefined || cursor.retireRowCopies) {
+          await step.handOver(result);
+        }
       } else if (readAsRow === undefined) {
         step.present(id);
       } else {
@@ -541,7 +564,7 @@ export class NotionPagesSource {
     /** Deal with a page that is there though the listing left it out. */
     const settleFound = async (page: PageObjectResponse) => {
       const readAsRow = isDatabaseRow(page) ? await this.isReadAsRow(page, step.limit) : false;
-      if (readAsRow) step.handOver(page);
+      if (readAsRow) await step.handOver(page);
       // Notion's search lags behind a move, and can leave a page out.
       else if (readAsRow === false) await step.readIfChanged(page);
       else step.present(plainId(page.id));
@@ -562,9 +585,10 @@ export class NotionPagesSource {
       }
       if (found.kind === "not-found") {
         if (missingFor(id) < FORGET_MISSING_MS) continue;
+        await step.touchHolders(id);
         step.retire(id);
       } else if (found.kind === "trashed") {
-        step.touchParent(found.page);
+        await step.touchHolders(id, found.page.parent);
         step.retire(id);
       } else {
         await settleFound(found.page);
@@ -591,11 +615,12 @@ export class NotionPagesSource {
       const found = await lookUpPage(this.client, id);
       step.limit.lookedUp(found.kind !== "unknown");
       if (found.kind === "trashed") {
-        step.touchParent(found.page);
+        await step.touchHolders(id, found.page.parent);
         step.retire(id);
         continue;
       }
       if (found.kind === "not-found") {
+        await step.touchHolders(id);
         // Deleted for good or no longer shared. Snapshots that leave it out let
         // the gateway delete it once that has lasted.
         missing[id] = new Date().toISOString();

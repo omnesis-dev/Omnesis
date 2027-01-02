@@ -30,6 +30,9 @@ export const UNREAD = "-";
 /** Ends an entry read while its edit time could still cover another edit. */
 const READ_AGAIN = "!";
 
+/** Something that was read and shows a title that has changed since. */
+export const STALE = UNREAD + READ_AGAIN;
+
 /** Ends an entry whose turn in the daily reading of everything has come. */
 const DUE = "~";
 
@@ -103,6 +106,16 @@ export function hasDue(ledger: Ledger): boolean {
 /** The ids of what still waits for its turn to be read again. */
 export function dueIds(ledger: Ledger): string[] {
   return Object.keys(ledger).filter((id) => ledger[id]!.endsWith(DUE));
+}
+
+/** The ids of what shows a title that has changed since it was read. */
+export function staleIds(ledger: Ledger): string[] {
+  return Object.keys(ledger).filter((id) => ledger[id] === STALE);
+}
+
+/** Have something read again, unless it waits to be read already. */
+export function markStale(ledger: Ledger, id: string): void {
+  if (ledger[id] !== undefined && !ledger[id].startsWith(UNREAD)) ledger[id] = STALE;
 }
 
 function failuresOf(entry: string | undefined): { failures: number; retryAt: number } {

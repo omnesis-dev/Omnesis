@@ -10,6 +10,7 @@ import type {
   UserObjectResponse,
 } from "@notionhq/client/build/src/api-endpoints.js";
 import type { BlockWithChildren, RenderedBlocks } from "./blocks.js";
+import type { Place } from "./holders.js";
 
 const log = createLogger("source:notion");
 
@@ -269,6 +270,14 @@ export class NotionClient {
         start_cursor: startCursor,
       }),
     );
+  }
+
+  /** Where a block is: on a page, or inside another block. */
+  async getBlockParent(blockId: string): Promise<Place | undefined> {
+    const block = await this.retry("getBlock", () =>
+      this.client.blocks.retrieve({ block_id: blockId }),
+    );
+    return "parent" in block ? block.parent : undefined;
   }
 
   async getPage(pageId: string) {

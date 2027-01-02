@@ -145,7 +145,7 @@ describe("what a page points at", () => {
     const database = block("child_database", { title: "Tasks" });
     child.block.id = "aaaa-1";
     database.block.id = "bbbb-2";
-    const { links, markdown } = renderBlocks([
+    const { children, links, markdown } = renderBlocks([
       say("bulleted_list_item", "Nested", [say("toggle", "Deeper", [child, database])]),
       block("link_to_page", { type: "database_id", database_id: "bbbb-2" }),
       block("link_to_page", { type: "page_id", page_id: "cccc-3" }),
@@ -165,6 +165,8 @@ describe("what a page points at", () => {
       "row-dddd4",
     ]);
     expect(markdown).toContain("[child page: Plan]");
+    // Only what is on the page, not what it points at.
+    expect(children).toEqual(["aaaa-1", "bbbb-2"]);
     expect(markdown).toContain("[Plan](https://notion.so/dddd4)");
   });
 

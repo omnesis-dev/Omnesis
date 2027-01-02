@@ -62,7 +62,14 @@ function pagesInstance(pages: SearchResponse[]): SourceInstance {
       return r;
     },
     async getPageContent(id: string) {
-      return { markdown: `# ${id}`, links: [], mentionedUserIds: [], files: [], complete: true };
+      return {
+        markdown: `# ${id}`,
+        links: [],
+        mentionedUserIds: [],
+        files: [],
+        children: [],
+        complete: true,
+      };
     },
   } as unknown as NotionClient;
   const source = new NotionPagesSource(client, pagesSourceId, providerId);

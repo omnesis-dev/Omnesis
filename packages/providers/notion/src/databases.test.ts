@@ -21,6 +21,7 @@ const noBody = async () => ({
   links: [],
   mentionedUserIds: [],
   files: [],
+  children: [],
   complete: true,
 });
 

@@ -182,6 +182,7 @@ describe("real Notion database lifecycle through both storage planes", () => {
         links: [],
         mentionedUserIds: [],
         files: [],
+        children: [],
         complete: true,
       }),
       queryDatabase: async (id: string) => ({

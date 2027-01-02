@@ -27,6 +27,8 @@ export interface RenderedBlocks {
   mentionedUserIds: string[];
   /** The files Notion hosts for the page, in reading order. */
   files: NotionFile[];
+  /** Notion ids of the pages and databases on the page, which it shows by title. */
+  children: string[];
 }
 
 interface References {
@@ -266,6 +268,15 @@ function collectFiles(nodes: readonly BlockWithChildren[]): NotionFile[] {
   });
 }
 
+/** The pages and databases anywhere in a page. */
+function collectChildren(nodes: readonly BlockWithChildren[]): string[] {
+  return nodes.flatMap(({ block, children }) =>
+    block.type === "child_page" || block.type === "child_database"
+      ? [block.id]
+      : collectChildren(children),
+  );
+}
+
 export function renderBlocks(nodes: readonly BlockWithChildren[]): RenderedBlocks {
   const refs: References = { links: new Set(), users: new Set() };
   const markdown = renderAll(nodes, 0, refs).trim();
@@ -274,5 +285,6 @@ export function renderBlocks(nodes: readonly BlockWithChildren[]): RenderedBlock
     links: [...refs.links],
     mentionedUserIds: [...refs.users],
     files: collectFiles(nodes),
+    children: collectChildren(nodes),
   };
 }
