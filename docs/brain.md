@@ -774,7 +774,16 @@ letting it overwrite a newer revision. Interrupted work remains durable.
 A backend that shortens tool replies records reads only for content that fits
 in its final reply. Maintenance `knowledge_fetch` and frontier offers
 carry the page body once in `markdown`. Ordinary reads show the text.
-Editing reads and full offers keep the claim tags. If necessary,
+Editing reads and full offers keep the claim tags. For wiki and root editing
+replies over 12,000 serialized characters, the gateway checks whether
+every claim's text is exactly recoverable from its tag, including nested
+claims. When this saves space, the reply omits the duplicate `text` fields
+in `readOnly.claims`. Each claim keeps its ID, parent, references, verification,
+witnesses and meaning revision. This changes only the reply. The cursor still
+checks the full view. The run retains up to 16 original editing snapshots
+within 2 MiB total. A snapshot larger than that cannot be retained even
+when the reply fits. Reading a page never credits the underlying sources.
+If necessary,
 `knowledge_fetch` returns a sequence of `jsonPart` strings.
 Repeat the same id and editing mode with `cursor` set to `nextCursor` until
 it is null. The complete delivered view earns one read. Cursors live only
@@ -1558,7 +1567,10 @@ list of edits to the tagged Markdown returned by the latest complete
 to use that exact read. An explicit revision must match, and a concurrent
 change requires a new read. For one claim, `replace_claim` takes `claimId` and
 `markdown` containing the entire tagged replacement with the same ID. Keep
-nested claims or account for their removal. Other operations are
+nested claims or account for their removal. A malformed replacement gets
+an `edit_invalid` error identifying the operation and expected claim tags.
+The run can correct it using the same editing read while the page and
+its dependencies remain current. Other operations are
 `replace_section`, `insert_section`, `delete_section` and `replace_text`.
 A section runs from its heading to the next heading of the
 same or a higher level and carries the claim tags that open just before its

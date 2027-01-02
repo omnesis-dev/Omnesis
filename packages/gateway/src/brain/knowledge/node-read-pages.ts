@@ -3,13 +3,23 @@
 
 import { createHash, randomUUID } from "node:crypto";
 import { serializeToolResultForModel } from "@omnesis/agent";
+import { compactEditingView, type KnowledgeNodeView } from "./node-view.js";
 import { KnowledgeStorageError } from "./types.js";
 import type { ToolContext } from "@omnesis/agent";
-import type { KnowledgeNodeView } from "./node-view.js";
 import type { KnowledgeReferenceView } from "./reference-reader.js";
 
 type Delivery = ToolContext["structuredReadDelivery"];
-type Progress = { cursor: string; version: string; next: number; confirmed: boolean };
+type Progress = {
+  cursor: string;
+  version: string;
+  compact: boolean;
+  next: number;
+  confirmed: boolean;
+};
+
+// Use the same projection on every backend and across changes of delivery
+// budget. Below one typical tool reply keep the convenient per-claim copy.
+const LONG_EDITING_VIEW = 12_000;
 
 /**
  * Only the next offset of an acknowledged prefix is retained. Never cache
@@ -36,6 +46,25 @@ export class KnowledgeReadPages {
     const size = (data: object) =>
       serializeToolResultForModel({ kind: "structured", resultType, data }, { timeZone }).length;
     const audience = scope();
+    const tagged = editing && !reference && (view.kind === "wiki" || view.kind === "root");
+    // Bind the cursor to the full view, including verification-only changes.
+    // Only an identical view can reuse the first part's markup check.
+    const digest = (json: string) =>
+      createHash("sha256").update(audience).update("\0").update(json).digest("hex");
+    const full = cursor ? JSON.stringify(view) : undefined;
+    const progress = cursor ? active : undefined;
+    if (
+      cursor &&
+      (!delivery || !full || progress?.cursor !== cursor || progress.version !== digest(full))
+    )
+      throw this.restart(reference);
+    const initialSize = !cursor && tagged ? size(view) : undefined;
+    const longReply = initialSize !== undefined && initialSize > LONG_EDITING_VIEW;
+    const reply =
+      tagged && (longReply || progress?.compact)
+        ? compactEditingView(view, progress?.compact)
+        : view;
+    const replySize = () => (reply === view ? initialSize : undefined) ?? size(reply);
     const done = () => {
       if (scope() !== audience) return;
       if (this.reads.get(key) === active) this.reads.delete(key);
@@ -46,20 +75,14 @@ export class KnowledgeReadPages {
       (!cursor &&
         (delivery.maxCharacters === Infinity ||
           ((!reference || view.text.length <= delivery.maxCharacters) &&
-            size(view) <= delivery.maxCharacters)))
+            replySize() <= delivery.maxCharacters)))
     ) {
-      if (cursor) throw this.restart(reference);
-      if (delivery) delivery.stage(view, done);
+      if (delivery) delivery.stage(reply, done);
       else done();
-      return view;
+      return reply;
     }
 
-    // The cursor fixes the exact serialized view, including verification-only changes.
-    const json = JSON.stringify(view);
-    const version = createHash("sha256").update(audience).update("\0").update(json).digest("hex");
-    const progress = cursor ? active : undefined;
-    if (cursor && (progress?.cursor !== cursor || progress.version !== version))
-      throw this.restart(reference);
+    const json = reply === view && full ? full : JSON.stringify(reply);
     const start = progress?.next ?? 0;
     const next = randomUUID();
     // Source ranges use original-text offsets for discovery. A claim can
@@ -117,7 +140,13 @@ export class KnowledgeReadPages {
         data,
         key,
         progress,
-        { cursor: next, version, next: end, confirmed: false },
+        {
+          cursor: next,
+          version: progress?.version ?? digest(reply === view ? json : JSON.stringify(view)),
+          compact: reply !== view,
+          next: end,
+          confirmed: false,
+        },
         scope,
         audience,
       );

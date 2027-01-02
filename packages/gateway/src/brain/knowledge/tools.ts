@@ -1385,7 +1385,7 @@ export function buildKnowledgeTools(
       "knowledge_edit",
       [
         "Change part of a wiki or root page. Update the current state in place. Adding another date-named section to a mostly date-named page is refused. Use knowledge_save only to create a page or to restructure most of it.",
-        "First read knowledge_fetch({id,editing:true}). For one claim prefer replace_claim with its claimId. Use replace_section or delete_section for whole sections, insert_section for a new tagged section, replace_text for one exact passage. A missing or ambiguous target or a section boundary inside a claim fails without saving. Check the returned headings or occurrence count.",
+        "First read knowledge_fetch({id,editing:true}). For one claim prefer replace_claim with its claimId and the complete claim in markdown, including both tags, refs and retained nested claims. Use replace_section or delete_section for whole sections, insert_section for a new tagged section, replace_text for one exact passage. A missing or ambiguous target or a section boundary inside a claim fails without saving. Check the returned headings or occurrence count.",
         "Every knowledge_save check applies to the result. Give node.claimRemovals for dropped claims, node.navigationRemovals for dropped root links and knowledge_reference reads or node.inputVersions for new refs. Untouched claims keep their versions. Maintenance uses the same frontier, fingerprint and review fields.",
         "Success returns revision and changed sections without the page. Fetch again with editing:true before further edits. A refusal saves nothing. Retry without fetching only if the error confirms the editing read is still current.",
         claimGuidance,

@@ -1342,7 +1342,10 @@
           project and topic wikis, and observations for a daily morning brief. These runs can spend
           model tokens when nobody is asking a question. You can set daily limits on runs and
           tokens. When an original or wiki is too long for one tool reply, a background run can read
-          it in parts. A partial read alone does not let the run edit the page.
+          it in parts. When editing a long wiki page, Brain can read each claim directly in the page
+          instead of receiving a second copy of its text. It still gets the references and
+          verification status for each claim. A partial read alone does not let the run edit the
+          page.
         </p>
         <p>
           The agent writes its own replies. It can use a verified claim from a relevant wiki page

@@ -125,14 +125,20 @@ export function applyWikiEdits(markdown: string, edits: readonly WikiEditOp[]): 
           );
         const { start, end } = target.sourceSpan;
         const replacement = normalize(edit.markdown);
-        const outer = parseClaimMarkup(replacement).claims.find(
-          (claim) => claim.id === edit.claimId,
-        );
-        if (!outer || outer.sourceSpan.start !== 0 || outer.sourceSpan.end !== replacement.length)
-          throw new WikiEditError(
+        const invalid = (why: string) =>
+          new WikiEditError(
             "edit_invalid",
-            `${where}: supply exactly one tagged claim with the same id, including its refs and any nested claims.`,
+            `${where}: ${why}. Send the complete claim in markdown, from <claim id="${target.id}" refs="…"> through </claim>, with the actual references and retained nested claims. Include no text or whitespace outside those tags.`,
           );
+        let outer: ParsedClaim | undefined;
+        try {
+          outer = parseClaimMarkup(replacement).claims.find((claim) => claim.id === edit.claimId);
+        } catch (error) {
+          if (error instanceof ClaimMarkupError) throw invalid(error.message);
+          throw error;
+        }
+        if (!outer || outer.sourceSpan.start !== 0 || outer.sourceSpan.end !== replacement.length)
+          throw invalid("Expected exactly one tagged claim with the same id");
         if (text.slice(start, end) === replacement)
           throw new WikiEditError("edit_invalid", `${where}: claim is unchanged`);
         note(listWikiHeadings(text.slice(start, end))[0]?.label ?? sectionLabelAt(text, start));

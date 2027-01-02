@@ -4,6 +4,7 @@
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { createLogger } from "@omnesis/core";
+import { serializeToolResultForModel } from "@omnesis/agent";
 import { resolveBrainSettings } from "../config.js";
 import { createBriefsStorageTables } from "../storage/schema.js";
 import { createKnowledgeTables, getKnowledgeClaims, saveKnowledgeNode } from "./storage.js";
@@ -12,6 +13,7 @@ import { KnowledgeService } from "./service.js";
 import { directKnowledgeGate } from "./writer.js";
 import { buildKnowledgeTools } from "./tools.js";
 import { fitKnowledgeFrontierItem } from "./engine-frontier.js";
+import { KnowledgeReadPages } from "./node-read-pages.js";
 import type { ToolHandle } from "@omnesis/agent";
 import type { KnowledgeNodeView } from "./node-view.js";
 
@@ -66,6 +68,105 @@ const saveIssues = (node: Record<string, unknown>, extra: Record<string, unknown
   const parsed = handle("knowledge_save").schema.safeParse({ node, ...extra });
   return parsed.success ? [] : parsed.error.issues.map((issue) => issue.message);
 };
+
+it("counts the tool envelope when deciding whether one editing reply fits", async () => {
+  const view = await fetchView();
+  const text = "Wheel throwing. ".repeat(300);
+  view.markdown = '<claim id="hours" refs="source:notice">' + text + "</claim>";
+  view.readOnly.claims[0]!.text = text;
+  const pages = new KnowledgeReadPages();
+  const size = (data: object) =>
+    serializeToolResultForModel({ kind: "structured", resultType: "knowledge_fetch", data }).length;
+  const read = () =>
+    pages.read(
+      view,
+      true,
+      undefined,
+      { maxCharacters: 12_000, stage: (_, commit) => commit() },
+      () => "same",
+      () => {},
+    );
+  view.markdown += "x".repeat(12_000 - size(view));
+  expect(size(view)).toBe(12_000);
+  expect(read()).toBe(view);
+  view.markdown += "x";
+  expect(size(view)).toBe(12_001);
+  expect(JSON.stringify(view).length).toBeLessThan(12_000);
+  const reply = read();
+  expect(reply).toHaveProperty("markdown", view.markdown);
+  expect(reply).not.toHaveProperty("readOnly.claims.0.text");
+  expect(size(reply)).toBeLessThan(12_000);
+});
+
+it("keeps every claim copy when the tagged view cannot reproduce all of them", async () => {
+  const pages = new KnowledgeReadPages();
+  const view = await fetchView();
+  const text = "An open studio. ".repeat(450);
+  view.markdown = '<claim id="hours" refs="source:notice">' + text + "</claim>";
+  const claim = view.readOnly.claims[0]!;
+  claim.text = text;
+  const read = (node: KnowledgeNodeView, editing = true) =>
+    pages.read(
+      node,
+      editing,
+      undefined,
+      undefined,
+      () => "same",
+      () => {},
+    );
+  expect(read(view)).not.toHaveProperty("readOnly.claims.0.text");
+  expect(read(view, false)).toBe(view);
+  for (const node of [
+    { ...view, kind: "observation" as const },
+    { ...view, markdown: view.markdown.replace("</claim>", "") },
+    { ...view, markdown: view.markdown.replace("hours", "schedule") },
+    { ...view, markdown: view.markdown.replace("studio", "hall") },
+    { ...view, markdown: view.markdown + '<claim id="late" refs="">Extra.</claim>' },
+  ])
+    expect(read(node)).toBe(node);
+  claim.parentId = "schedule";
+  expect(read(view)).toBe(view);
+});
+
+it("rejects a changed audience or verification during a compact read, even with more room", async () => {
+  const view = await fetchView();
+  const claim = view.readOnly.claims[0]!;
+  claim.text = "Printing class. ".repeat(950);
+  view.markdown = '<claim id="hours" refs="source:notice">' + claim.text + "</claim>";
+  const pages = new KnowledgeReadPages();
+  let scope = "first";
+  let credited = 0;
+  const read = (cursor?: string) =>
+    pages.read(
+      view,
+      true,
+      cursor,
+      {
+        maxCharacters: cursor ? Infinity : 12_000,
+        stage: (_, commit) => commit(),
+      },
+      () => scope,
+      () => credited++,
+    );
+  const first = read();
+  if (!("jsonPart" in first) || !first.nextCursor) throw Error("Expected a continuation");
+  const next = () => read(first.nextCursor!);
+  scope = "second";
+  expect(next).toThrow(/Page or cursor changed/);
+  scope = "first";
+  const original = claim.verification;
+  claim.verification = "rejected";
+  expect(next).toThrow(/Page or cursor changed/);
+  expect(credited).toBe(0);
+  claim.verification = original;
+  const last = next();
+  if (!("jsonPart" in last)) throw Error("Expected the last part");
+  expect(last.nextCursor).toBeNull();
+  const reply = JSON.parse(first.jsonPart + last.jsonPart);
+  expect(reply.markdown).toBe(view.markdown);
+  expect(reply.readOnly.claims[0]).not.toHaveProperty("text");
+  expect(credited).toBe(1);
+});
 
 it("keeps one complete page body for reading, editing and exact-fit frontier offers", async () => {
   const reading = await handle("knowledge_fetch").invoke({ id: "studio" }, invocation);
