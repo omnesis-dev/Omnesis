@@ -15,6 +15,7 @@ import {
   hasDue,
   isAboutOneObject,
   isFullPage,
+  isNoAnswer,
   isTrashed,
   lookUpPage,
   plainId,
@@ -45,10 +46,14 @@ const log = createLogger("source:notion-pages");
 type SearchPage = Awaited<ReturnType<NotionClient["searchPages"]>>;
 
 /**
- * How long a page Notion answers "not found" for is followed. By then the
- * gateway has deleted it, or its snapshots have failed for a week.
+ * How long a page Notion answers "not found" for is left to the snapshots. By
+ * then the gateway has deleted it, or its snapshots have failed for a week, and
+ * the page is asked for a last time.
  */
 const FORGET_MISSING_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** While such a page is this new, every snapshot is preceded by asking again. */
+const RECHECK_MISSING_MS = 2 * 24 * 60 * 60 * 1000;
 
 /**
  * Lookups of one pass that may find nothing to do. Pages Notion's search never
@@ -70,7 +75,7 @@ export class NotionPagesSource {
   private selfUserId?: string;
   private files?: NotionFileReader;
   /** Whether the databases source can read each data source, as this pass found it. */
-  private readonly readableDatabases = new Map<string, boolean>();
+  private readonly readableDatabases = new Map<string, boolean | undefined>();
 
   constructor(
     client: NotionClient,
@@ -84,6 +89,8 @@ export class NotionPagesSource {
     files?: NotionFileReader,
     /** Whether the databases source reads this workspace too. */
     private readonly databasesAreRead: () => boolean = () => true,
+    /** Told the data source of a page that has become a row. */
+    private readonly onMovedIntoDatabase: (dataSourceId: string) => void = () => {},
   ) {
     this.client = client;
     this.sourceId = sourceId;
@@ -240,22 +247,25 @@ export class NotionPagesSource {
    * told now. A row can be shared without its database, and the databases
    * source may not have been added; such a row is read as the page it also is.
    */
-  private async isReadAsRow(page: PageObjectResponse): Promise<boolean | undefined> {
+  private async isReadAsRow(
+    page: PageObjectResponse,
+    limit?: StepLimit,
+  ): Promise<boolean | undefined> {
     const { parent } = page;
     if (!this.databasesAreRead()) return false;
     if (parent.type !== "data_source_id") return true;
     const { data_source_id: id, database_id: databaseId } = parent;
-    const known = this.readableDatabases.get(id);
-    if (known !== undefined) return known;
+    if (this.readableDatabases.has(id)) return this.readableDatabases.get(id);
     try {
       await this.client.getDatabase(databaseId, id);
       this.readableDatabases.set(id, true);
     } catch (err) {
-      if (!isInaccessibleNotionError(err)) {
-        if (isAboutOneObject(err)) return undefined;
-        throw err;
+      if (isInaccessibleNotionError(err)) this.readableDatabases.set(id, false);
+      else if (!isAboutOneObject(err)) throw err;
+      else {
+        this.readableDatabases.set(id, undefined);
+        limit?.failed();
       }
-      this.readableDatabases.set(id, false);
     }
     return this.readableDatabases.get(id);
   }
@@ -281,6 +291,14 @@ export class NotionPagesSource {
         step.deletedExternalIds.push(externalId, ...(this.files?.presentIds(externalId) ?? []));
         delete step.known[id];
       },
+      /** A page that is a database's row now belongs to the databases source. */
+      handOver: (page: PageObjectResponse) => {
+        const id = plainId(page.id);
+        if (step.known[id] !== undefined && page.parent.type === "data_source_id") {
+          this.onMovedIntoDatabase(page.parent.data_source_id);
+        }
+        step.retire(id);
+      },
       /**
        * Have the page this one is on read again. It lists its sub-pages by
        * title, and Notion does not count a change among them as an edit of it.
@@ -305,14 +323,12 @@ export class NotionPagesSource {
         const before = step.known[id];
         // The retention window is a choice made here, not a deletion in Notion.
         if (this.isTooOld(page)) {
-          step.known[id] ??= UNREAD;
+          step.known[id] = UNREAD;
           step.present(id);
           return;
         }
         const entry = this.fingerprintOf(page);
-        // The gateway may have deleted a page that could not be found for a while.
-        const wasMissing = cursor.missing?.[id] !== undefined;
-        const standing = wasMissing ? "changed" : standingOf(before, entry, Date.now());
+        const standing = standingOf(before, entry, Date.now());
         if (
           standing === "current" ||
           standing === "waiting" ||
@@ -332,7 +348,7 @@ export class NotionPagesSource {
           if (!isAboutOneObject(err)) throw err;
           const { kind } = mapNotionApiError(err);
           if (kind === "permission") step.refused = true;
-          if (kind === "transient") step.limit.failed();
+          if (isNoAnswer(err)) step.limit.failed();
           step.unreadable++;
           log.warn(`Page ${page.id} is not readable and is tried again later: ${kind}`);
           step.known[id] = failedRead(before, Date.now());
@@ -392,11 +408,13 @@ export class NotionPagesSource {
     let skippedPartial = 0;
     let skippedRows = 0;
 
+    const handled = new Set(cursor.handled);
     for (const result of response.results) {
+      if (handled.has(result.id)) continue;
       const reached = step.limit.reached;
       if (reached) {
-        // The same part of the listing is asked for again. What was read of it
-        // is in the ledger by then.
+        // The same part of the listing is asked for again, and what was dealt
+        // with is passed over.
         return syncPage(
           step.documents,
           {
@@ -404,26 +422,31 @@ export class NotionPagesSource {
             known: step.known,
             rereadsLeft: step.rereadsLeft,
             refused: step.refused,
+            snapshotIds: [...(cursor.snapshotIds ?? []), ...step.listedIds],
+            snapshotDirty: cursor.snapshotDirty || skippedPartial > 0 || undefined,
+            handled: [...handled],
           },
           { hasMore: reached === "pause", deletedExternalIds: step.deletedExternalIds },
         );
       }
+      handled.add(result.id);
+      const id = plainId(result.id);
       if (!isFullPage(result)) {
         // Notion says it exists and nothing else, so a snapshot without it
         // would be wrong.
         skippedPartial++;
-        step.listedIds.push(pageExternalId(plainId(result.id)));
+        step.listedIds.push(pageExternalId(id));
+        if (step.known[id] !== undefined) step.known[id] = UNREAD;
         continue;
       }
-      const id = plainId(result.id);
       if (isTrashed(result)) {
         if (step.known[id] !== undefined) step.retire(id);
         continue;
       }
-      const readAsRow = isDatabaseRow(result) ? await this.isReadAsRow(result) : false;
+      const readAsRow = isDatabaseRow(result) ? await this.isReadAsRow(result, step.limit) : false;
       if (readAsRow) {
         skippedRows++;
-        if (step.known[id] !== undefined || cursor.retireRowCopies) step.retire(id);
+        if (step.known[id] !== undefined || cursor.retireRowCopies) step.handOver(result);
       } else if (readAsRow === undefined) {
         step.present(id);
       } else {
@@ -443,6 +466,7 @@ export class NotionPagesSource {
       known: step.known,
       rereadsLeft: step.rereadsLeft,
       refused: step.refused,
+      handled: undefined,
       snapshotDirty: cursor.snapshotDirty || skippedPartial > 0 || incomplete || undefined,
     };
 
@@ -489,12 +513,66 @@ export class NotionPagesSource {
     const { known } = step;
     const listed = new Set([...(cursor.snapshotIds ?? []), ...step.listedIds]);
     const isListed = (id: string) => listed.has(pageExternalId(id));
-    const missing: Record<string, string> = {};
-    for (const [id, since] of Object.entries(cursor.missing ?? {})) {
-      // It comes back by being listed again.
-      if (isListed(id) || known[id] === undefined) continue;
-      if (Date.now() - Date.parse(since) < FORGET_MISSING_MS) missing[id] = since;
-      else delete known[id];
+    const missing = Object.fromEntries(
+      // One that is listed again has come back.
+      Object.entries(cursor.missing ?? {}).filter(([id]) => !isListed(id) && known[id]),
+    );
+    const missingFor = (id: string) => Date.now() - Date.parse(missing[id]!);
+    const recheck =
+      cursor.recheck ??
+      Object.keys(missing).filter(
+        (id) =>
+          (cursor.snapshotMode && missingFor(id) < RECHECK_MISSING_MS) ||
+          missingFor(id) >= FORGET_MISSING_MS,
+      );
+
+    /** Hand over what was settled so far. */
+    const pause = (reached: "pause" | "stop", place: Partial<NotionPagesCursor>) =>
+      syncPage(
+        step.documents,
+        {
+          ...cursor,
+          known,
+          missing,
+          rereadsLeft: step.rereadsLeft,
+          refused: step.refused,
+          snapshotIds: [...(cursor.snapshotIds ?? []), ...step.listedIds],
+          ...place,
+        },
+        { hasMore: reached === "pause", deletedExternalIds: step.deletedExternalIds },
+      );
+    /** Deal with a page that is there though the listing left it out. */
+    const settleFound = async (page: PageObjectResponse) => {
+      const readAsRow = isDatabaseRow(page) ? await this.isReadAsRow(page, step.limit) : false;
+      if (readAsRow) step.handOver(page);
+      // Notion's search lags behind a move, and can leave a page out.
+      else if (readAsRow === false) await step.readIfChanged(page);
+      else step.present(plainId(page.id));
+      return readAsRow === true;
+    };
+
+    for (const [index, id] of recheck.entries()) {
+      if (missing[id] === undefined) continue;
+      if (step.limit.reached) {
+        return pause(step.limit.reached, { recheck: recheck.slice(index) });
+      }
+      signal?.throwIfAborted();
+      const found = await lookUpPage(this.client, id);
+      step.limit.lookedUp(found.kind !== "unknown");
+      if (found.kind === "unknown") {
+        step.present(id);
+        continue;
+      }
+      if (found.kind === "not-found") {
+        if (missingFor(id) < FORGET_MISSING_MS) continue;
+        step.retire(id);
+      } else if (found.kind === "trashed") {
+        step.touchParent(found.page);
+        step.retire(id);
+      } else {
+        await settleFound(found.page);
+      }
+      delete missing[id];
     }
 
     let lookupsLeft = cursor.lookupsLeft ?? LOOKUPS_IN_VAIN;
@@ -509,22 +587,8 @@ export class NotionPagesSource {
         step.present(id);
         continue;
       }
-      const reached = step.limit.reached;
-      if (reached) {
-        return syncPage(
-          step.documents,
-          {
-            ...cursor,
-            known,
-            missing,
-            lookupsLeft,
-            lookedUpTo,
-            rereadsLeft: step.rereadsLeft,
-            refused: step.refused,
-            snapshotIds: [...(cursor.snapshotIds ?? []), ...step.listedIds],
-          },
-          { hasMore: reached === "pause", deletedExternalIds: step.deletedExternalIds },
-        );
+      if (step.limit.reached) {
+        return pause(step.limit.reached, { recheck: [], lookupsLeft, lookedUpTo });
       }
       signal?.throwIfAborted();
       const found = await lookUpPage(this.client, id);
@@ -538,27 +602,27 @@ export class NotionPagesSource {
         // Deleted for good or no longer shared. Snapshots that leave it out let
         // the gateway delete it once that has lasted.
         missing[id] = new Date().toISOString();
+        // It is read again if it comes back: the gateway may have deleted it.
+        known[id] = UNREAD;
         continue;
       }
-      const readAsRow =
-        found.kind === "exists" && isDatabaseRow(found.page)
-          ? await this.isReadAsRow(found.page)
-          : false;
-      if (readAsRow) {
-        step.retire(id);
-        continue;
-      }
+      if (found.kind === "exists" && (await settleFound(found.page))) continue;
       lookupsLeft--;
       lookedUpTo = id;
-      // Notion's search lags behind a move, and can leave a page out.
-      if (found.kind === "exists" && readAsRow === false) await step.readIfChanged(found.page);
-      else step.present(id);
+      if (found.kind === "unknown") {
+        known[id] = failedRead(known[id], Date.now());
+        step.present(id);
+      }
     }
 
     const { documents, deletedExternalIds } = step;
     const presentExternalIds = [...(cursor.snapshotIds ?? []), ...step.listedIds];
     const entries = Object.values(known);
-    if (step.refused && !entries.some((entry) => !entry.startsWith(UNREAD))) {
+    if (
+      step.refused &&
+      entries.every((entry) => entry.startsWith(UNREAD)) &&
+      (await this.isContentRefused(Object.keys(known).find((id) => !missing[id])))
+    ) {
       throw new SyncError(
         "permission",
         "Notion does not let Omnesis read the content of any page. Give the connection the " +
@@ -606,6 +670,21 @@ export class NotionPagesSource {
     });
   }
 
+  /**
+   * Ask for a page's content once more. A sync that fails keeps the bookmark it
+   * started from, so the refusals noted there can be older than a repair.
+   */
+  private async isContentRefused(id: string | undefined): Promise<boolean> {
+    if (id === undefined) return false;
+    try {
+      await this.client.getPageContent(id);
+      return false;
+    } catch (err) {
+      if (!isAboutOneObject(err)) throw err;
+      return mapNotionApiError(err).kind === "permission";
+    }
+  }
+
   /** Decide what the pass that starts now reads and asserts. */
   private startPass(cursor: NotionPagesCursor): NotionPagesCursor {
     this.readableDatabases.clear();
@@ -621,6 +700,8 @@ export class NotionPagesSource {
       snapshotIds: undefined,
       snapshotDirty: undefined,
       refused: undefined,
+      handled: undefined,
+      recheck: undefined,
       lookupsLeft: LOOKUPS_IN_VAIN,
       rereadsLeft: REREADS_PER_PASS,
       snapshotMode: isSnapshotDue(

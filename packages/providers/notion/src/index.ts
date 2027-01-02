@@ -103,6 +103,18 @@ function countDatabasesSource(accountId: string, by: 1 | -1): void {
   databasesSources.set(accountId, (databasesSources.get(accountId) ?? 0) + by);
 }
 
+/**
+ * Data sources a page has moved into, by workspace. The pages source sees the
+ * move; a large database, which is not listed in full at every sync, does not.
+ */
+const movedIntoDatabases = new Map<string, Set<string>>();
+
+function movedInto(accountId: string): Set<string> {
+  const moved = movedIntoDatabases.get(accountId) ?? new Set<string>();
+  movedIntoDatabases.set(accountId, moved);
+  return moved;
+}
+
 // ── Provider Definition ──────────────────────────────────────────────
 
 export default defineProvider<NotionContext>({
@@ -262,6 +274,7 @@ export default defineProvider<NotionContext>({
           ctx.selfUserId,
           fileReader("page-files", { host, sourceConfig }),
           () => (databasesSources.get(ctx.accountId) ?? 0) > 0,
+          (dataSourceId) => movedInto(ctx.accountId).add(dataSourceId),
         );
         // Surface the icon at the runtime instance level too. The
         // collector only ships instance-level icons to the gateway's
@@ -317,6 +330,7 @@ export default defineProvider<NotionContext>({
           {
             selfUserId: ctx.selfUserId,
             files: fileReader("row-files", { host, sourceConfig }),
+            movedIn: movedInto(ctx.accountId),
           },
         );
         countDatabasesSource(ctx.accountId, 1);

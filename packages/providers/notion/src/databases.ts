@@ -22,11 +22,13 @@ import {
   REREADS_PER_PASS,
   UNREAD,
   allDue,
+  dueIds,
   failedRead,
   fingerprint,
   hasDue,
   isAboutOneObject,
   isFullPage,
+  isNoAnswer,
   isTrashed,
   lookUpPage,
   plainId,
@@ -112,7 +114,7 @@ const FORGET_MISSING_MS = 7 * 24 * 60 * 60 * 1000;
  * "everything" is, so no per-database gap can carry it.
  */
 const DISCOVERY_HOLE_REASON =
-  "discovery returned a database Notion would not describe, so it never entered the database list";
+  "Notion did not describe every database, so at least one never entered the database list";
 
 function computeSkipBackoff(failures: number): number {
   const idx = Math.min(failures - 1, SKIP_BACKOFF_MS.length - 1);
@@ -168,6 +170,7 @@ export class NotionDatabasesSource {
   private selfUserId?: string;
   private now: () => number;
   private files?: NotionFileReader;
+  private readonly movedIn: Set<string>;
   /** Titles of the rows seen so far, by id, to name what a relation points at. */
   private readonly titles = new Map<string, string>();
 
@@ -182,6 +185,8 @@ export class NotionDatabasesSource {
       selfUserId?: string;
       /** Reads the files in the rows' properties; without it rows only name them. */
       files?: NotionFileReader;
+      /** Data sources the pages source has seen a page move into. */
+      movedIn?: Set<string>;
     } = {},
   ) {
     this.client = client;
@@ -192,6 +197,7 @@ export class NotionDatabasesSource {
     this.selfUserId = opts.selfUserId;
     this.now = opts.nowFn ?? Date.now;
     this.files = opts.files;
+    this.movedIn = opts.movedIn ?? new Set();
   }
 
   /** Read every row's files again from the next sync on. */
@@ -457,7 +463,9 @@ export class NotionDatabasesSource {
     log.info(`Discovery complete: ${newDatabases.length} databases found`);
 
     const discoveryHole =
-      response.has_more || this.carryDiscoveryHole(currentCursor, undescribedDatabases) === true;
+      response.has_more ||
+      response.request_status?.type === "incomplete" ||
+      this.carryDiscoveryHole(currentCursor, undescribedDatabases) === true;
     const gone = await this.settleAbsentDatabases(currentCursor, newDatabases, discoveryHole);
     const known = new Set(newDatabases.map((d) => d.id));
     const now = this.now();
@@ -522,9 +530,7 @@ export class NotionDatabasesSource {
     // Once a day the turn of every row comes to be read again, and every row
     // is written again. Everything is named to the gateway once a day too, and
     // more often while a database is missing or cannot be read.
-    const everythingIsDue =
-      isSnapshotDue(currentCursor.lastReadAt, SNAPSHOT_INTERVAL_MS, now) &&
-      !Object.values(rows).some(hasDue);
+    const everythingIsDue = isSnapshotDue(currentCursor.lastReadAt, SNAPSHOT_INTERVAL_MS, now);
     const inSnapshotMode =
       everythingIsDue ||
       Boolean(currentCursor.inSnapshotMode) ||
@@ -543,6 +549,12 @@ export class NotionDatabasesSource {
       );
     }
 
+    // The smallest first, so that a large one does not use up the rereads of
+    // every pass while the others wait.
+    const sizeOf = ({ id }: DatabaseMeta) => Object.keys(rows[tableNameOf(id)] ?? {}).length;
+    const sizes = new Map(newDatabases.map((db) => [db, sizeOf(db)]));
+    newDatabases.sort((a, b) => sizes.get(a)! - sizes.get(b)!);
+
     const syncCursor: NotionDatabasesCursor = {
       phase: "sync-db",
       databases: newDatabases,
@@ -558,7 +570,14 @@ export class NotionDatabasesSource {
       lastSnapshotAt: currentCursor.lastSnapshotAt,
       lastReadAt: everythingIsDue ? new Date(now).toISOString() : currentCursor.lastReadAt,
       rereadsLeft: REREADS_PER_PASS,
-      relist: currentCursor.relist?.filter((id) => known.has(id)),
+      relist: [
+        ...new Set([
+          ...(currentCursor.relist ?? []).filter((id) => known.has(id)),
+          ...newDatabases
+            .filter(({ dataSourceId }) => dataSourceId && this.movedIn.delete(dataSourceId))
+            .map(({ id }) => id),
+        ]),
+      ],
       inSnapshotMode,
       // A rewalk starting behind a discovery that could not describe every
       // database it was handed is already incomplete on its first step: the
@@ -571,7 +590,13 @@ export class NotionDatabasesSource {
         : undefined,
       discoveryIncomplete: discoveryHole || undefined,
       rows: everythingIsDue
-        ? Object.fromEntries(Object.entries(rows).map(([table, ledger]) => [table, allDue(ledger)]))
+        ? Object.fromEntries(
+            // A large database, or one out of reach, first ends the turns it is at.
+            Object.entries(rows).map(([table, ledger]) => [
+              table,
+              hasDue(ledger) ? ledger : allDue(ledger),
+            ]),
+          )
         : rows,
     };
 
@@ -794,6 +819,7 @@ export class NotionDatabasesSource {
             ...cursor,
             dbPageCursor: undefined,
             listedRows: undefined,
+            handledRows: undefined,
             walk: { ...walk, createdFrom: undefined, startedOver: true },
           },
           hasMore: true,
@@ -846,7 +872,7 @@ export class NotionDatabasesSource {
       this.titles.set(id, extractPageTitle(listed));
       // The retention window is a choice made here, not a deletion in Notion.
       if (this.isTooOld(listed)) {
-        ledger[id] ??= UNREAD;
+        ledger[id] = UNREAD;
         present(id);
         return;
       }
@@ -858,21 +884,27 @@ export class NotionDatabasesSource {
       const before = ledger[id];
       const standing = standingOf(before, entry, this.now());
       const read = standing === "changed" || (standing === "due" && rereadsLeft > 0);
-      if (!read && !walk.changed) {
+      if (!read && !walk.changed && standing !== "waiting") {
         present(id);
         return;
       }
       /** Leave the row's document as it is, and read the row again later. */
       const putOff = (err: unknown) => {
         const { kind } = mapNotionApiError(err);
-        if (kind === "transient") limit.failed();
+        if (isNoAnswer(err)) limit.failed();
         log.warn(`Row ${listed.id} is not readable and is tried again later: ${kind}`);
         ledger[id] = failedRead(before, this.now());
       };
       let page = listed;
       let whole = true;
       try {
-        if (mayHoldMoreValues(listed)) page = await this.client.completeProperties(listed);
+        if (mayHoldMoreValues(listed)) {
+          if (standing === "waiting") whole = false;
+          else {
+            page = await this.client.completeProperties(listed);
+            limit.succeeded();
+          }
+        }
       } catch (err) {
         if (!isAboutOneObject(err)) throw err;
         putOff(err);
@@ -892,13 +924,24 @@ export class NotionDatabasesSource {
       // A row the query just listed can be gone by the time its page is read,
       // and Notion fails to serve some pages at all. Its properties are kept in
       // the table, and its document stays as it was rather than losing what the
-      // page said.
+      // page said. A row without a document gets one of its properties.
       let content: PageContent;
       try {
         content = await this.client.getPageContent(page.id);
       } catch (err) {
         if (!isAboutOneObject(err)) throw err;
         putOff(err);
+        if (before === undefined) {
+          const nothing = { markdown: "", links: [], mentionedUserIds: [], files: [] };
+          const row = await this.renderRow(
+            page,
+            { ...nothing, complete: false },
+            { ...db, title },
+            budget,
+            signal,
+          );
+          documents.push(row.parent, ...row.documents);
+        }
         present(id, propertyFiles(page));
         return;
       }
@@ -939,10 +982,22 @@ export class NotionDatabasesSource {
     });
     const deletedKeys: { id: string }[] = [];
 
+    const handled = new Set(cursor.handledRows);
     for (const result of response?.results ?? []) {
-      // The same part of the listing is asked for again. What was read of it is
-      // in the ledger by then.
-      if (limit.reached) return pause(limit.reached, {});
+      if (handled.has(result.id)) continue;
+      if (limit.reached) {
+        // The same part of the listing is asked for again, and what was dealt
+        // with is passed over.
+        return pause(limit.reached, {
+          emittedSummary: true,
+          handledRows: [...handled],
+          listedRows: walk.full ? [...(cursor.listedRows ?? []), ...listedRows] : undefined,
+          snapshot: cursor.inSnapshotMode
+            ? this.resumeSnapshot(cursor).add(db.id, snapshotIdsThisPage).toLedger()
+            : cursor.snapshot,
+        });
+      }
+      handled.add(result.id);
       if (isFullPage(result)) {
         await readIfChanged(result);
         continue;
@@ -950,7 +1005,7 @@ export class NotionDatabasesSource {
       // Notion says the row exists and nothing else, so nothing is read or
       // deleted on its account.
       const id = plainId(result.id);
-      ledger[id] ??= UNREAD;
+      ledger[id] = UNREAD;
       present(id);
     }
 
@@ -967,10 +1022,16 @@ export class NotionDatabasesSource {
     const ended = !goesOnFrom && !(response?.has_more && response.next_cursor);
 
     const moved = new Set(cursor.relist);
-    if (ended && !truncated && walk.full) {
-      moved.delete(db.id);
+    if (ended && !truncated) {
+      if (walk.full) moved.delete(db.id);
       const all = new Set([...(cursor.listedRows ?? []), ...listedRows]);
-      const absent = walk.settling ?? Object.keys(ledger).filter((id) => !all.has(id));
+      // What a full listing left out. A listing of the edited rows shows
+      // nothing of the others, so those whose turn has come are asked for.
+      const absent =
+        walk.settling ??
+        (walk.full
+          ? Object.keys(ledger).filter((id) => !all.has(id))
+          : dueIds(ledger).slice(0, Math.max(0, rereadsLeft)));
       for (const [index, id] of absent.entries()) {
         if (limit.reached) {
           return pause(limit.reached, {
@@ -978,6 +1039,7 @@ export class NotionDatabasesSource {
             emittedSummary: true,
             walk: { ...walk, settling: absent.slice(index) },
             listedRows: undefined,
+            handledRows: undefined,
             relist: [...moved],
             snapshot: cursor.inSnapshotMode
               ? this.resumeSnapshot(cursor).add(db.id, snapshotIdsThisPage).toLedger()
@@ -988,6 +1050,7 @@ export class NotionDatabasesSource {
         const found = await lookUpPage(this.client, id);
         limit.lookedUp(found.kind !== "unknown");
         if (found.kind === "unknown") {
+          ledger[id] = failedRead(ledger[id], this.now());
           present(id);
           continue;
         }
@@ -1039,6 +1102,7 @@ export class NotionDatabasesSource {
       summaryHashes: nextSummaryHashes,
       rows: { ...cursor.rows, [schema.tableName]: ledger },
       rereadsLeft,
+      handledRows: undefined,
       relist: moved.size > 0 ? [...moved] : undefined,
     };
     if (!ended) {
@@ -1319,6 +1383,7 @@ export class NotionDatabasesSource {
       emittedSummary: false,
       walk: undefined,
       listedRows: undefined,
+      handledRows: undefined,
     };
 
     return {

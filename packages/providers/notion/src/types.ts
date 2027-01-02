@@ -48,6 +48,8 @@ export interface NotionPagesCursor extends SyncCursor {
   pageCursors?: string[];
   /** External ids of everything the pass has listed so far. */
   snapshotIds?: string[];
+  /** What was dealt with already of the part of the listing at `startCursor`. */
+  handled?: string[];
   /** The listing was started over once, after Notion forgot its place. */
   startedOver?: boolean;
   /** The listing is complete, and what it left out is being looked up. */
@@ -73,6 +75,8 @@ export interface NotionPagesCursor extends SyncCursor {
   lastSnapshotAt?: string;
   /** Pages Notion no longer finds, and since when. */
   missing?: Record<string, string>;
+  /** Those of them the pass still has to ask for once more. */
+  recheck?: string[];
   /** Database rows were stored as pages too, and those copies are to be deleted. */
   retireRowCopies?: boolean;
 }
@@ -101,6 +105,8 @@ export function isNotionPagesCursor(v: unknown): v is NotionPagesCursor {
   if (c.lookedUpTo !== undefined && typeof c.lookedUpTo !== "string") return false;
   if (c.retireRowCopies !== undefined && typeof c.retireRowCopies !== "boolean") return false;
   if (c.startCursor !== undefined && typeof c.startCursor !== "string") return false;
+  if (c.handled !== undefined && !isStringArray(c.handled)) return false;
+  if (c.recheck !== undefined && !isStringArray(c.recheck)) return false;
   if (
     c.pageCursors !== undefined &&
     (!isStringArray(c.pageCursors) ||
@@ -234,6 +240,8 @@ export interface NotionDatabasesCursor extends SyncCursor {
   walk?: DatabaseWalk;
   /** Ids of the rows listed so far of the current database. */
   listedRows?: string[];
+  /** Rows dealt with already of the part of the listing at `dbPageCursor`. */
+  handledRows?: string[];
 }
 
 /** One database's listing, over as many steps as it takes. */
@@ -246,7 +254,7 @@ export interface DatabaseWalk {
   createdFrom?: string;
   /** The listing was started over once, after Notion forgot its place. */
   startedOver?: boolean;
-  /** Rows the finished listing left out, which are still to be looked up. */
+  /** Rows still to be looked up now that the listing is finished. */
   settling?: string[];
 }
 
@@ -274,6 +282,7 @@ export function isNotionDatabasesCursor(v: unknown): v is NotionDatabasesCursor 
   )
     return false;
   if (c.listedRows !== undefined && !isStringArray(c.listedRows)) return false;
+  if (c.handledRows !== undefined && !isStringArray(c.handledRows)) return false;
   if (c.missingDatabaseIds !== undefined && !isStringArray(c.missingDatabaseIds)) return false;
   if (c.missingSince !== undefined && !isStringRecord(c.missingSince)) return false;
   if (c.relist !== undefined && !isStringArray(c.relist)) return false;

@@ -12,7 +12,7 @@
  */
 
 import { createHash } from "node:crypto";
-import { isHTTPResponseError } from "@notionhq/client";
+import { RequestTimeoutError, isHTTPResponseError } from "@notionhq/client";
 import { mapNotionApiError } from "./api-error.js";
 import { isNotionObjectNotFound, type NotionClient } from "./client.js";
 import type { SyncIssue } from "@omnesis/types";
@@ -100,6 +100,11 @@ export function hasDue(ledger: Ledger): boolean {
   return Object.values(ledger).some((entry) => entry.endsWith(DUE));
 }
 
+/** The ids of what still waits for its turn to be read again. */
+export function dueIds(ledger: Ledger): string[] {
+  return Object.keys(ledger).filter((id) => ledger[id]!.endsWith(DUE));
+}
+
 function failuresOf(entry: string | undefined): { failures: number; retryAt: number } {
   const [minute, failures] = entry?.startsWith(UNREAD) ? entry.slice(1).split(".") : [];
   if (!minute || !failures) return { failures: 0, retryAt: 0 };
@@ -134,13 +139,21 @@ export function unreadableIssues(unit: "pages" | "rows", ledgers: readonly Ledge
 }
 
 /**
- * Whether an error is Notion's answer about the one object that was asked for,
- * and not about the connection as a whole.
+ * Whether an error may concern only the one object that was asked for, and not
+ * the connection as a whole. Notion can take too long over a single page every
+ * time it is asked; that it is slow with everything shows in several in a row.
  */
 export function isAboutOneObject(err: unknown): boolean {
+  if (RequestTimeoutError.isRequestTimeoutError(err)) return true;
   if (!isHTTPResponseError(err)) return false;
   const { kind } = mapNotionApiError(err);
   return kind !== "auth" && kind !== "rate-limit";
+}
+
+/** Whether Notion failed to answer, rather than refusing. */
+export function isNoAnswer(err: unknown): boolean {
+  const { kind } = mapNotionApiError(err);
+  return kind === "transient" || kind === "network";
 }
 
 export function isFullPage(result: unknown): result is PageObjectResponse {

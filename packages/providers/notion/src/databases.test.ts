@@ -1407,7 +1407,7 @@ describe("NotionDatabasesSource — snapshot reconciliation", () => {
     expect(c.phase).toBe("sync-db");
     expect(c.inSnapshotMode).toBe(true);
     expect(c.snapshot?.blindSpot, "a clean final page must not clear an earlier hole").toContain(
-      "would not describe",
+      "did not describe",
     );
     expect(c.discoveryIncomplete, "cached discovery remains incomplete until a new search").toBe(
       true,
@@ -1453,7 +1453,7 @@ describe("NotionDatabasesSource — snapshot reconciliation", () => {
     let c = result.cursor as NotionDatabasesCursor;
     expect(c.inSnapshotMode).toBe(true);
     expect(c.snapshot?.blindSpot, "a database nobody could describe is never walked").toContain(
-      "would not describe",
+      "did not describe",
     );
 
     // Walk the rewalk out. A database that never entered the list cannot be
