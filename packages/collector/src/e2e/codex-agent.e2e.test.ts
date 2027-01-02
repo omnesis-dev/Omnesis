@@ -228,7 +228,7 @@ describe("Codex agent backend — spawned gateway E2E", () => {
   }, 240_000);
 
   test(
-    "the portal's first no-lookup turn shows the same highlights Codex receives",
+    "the portal and Codex agree on first-turn highlights for memory and message-only requests",
     async () => {
       const now = "2026-11-03T12:00:00Z";
       const fixture = createFixture("omnesis-codex-orientation-", "no-tool", {
@@ -253,12 +253,6 @@ describe("Codex agent backend — spawned gateway E2E", () => {
           method: "POST",
           body: JSON.stringify({ title, deadline: { type: "by", date: now.slice(0, 10) } }),
         });
-        const { sessionId } = await portalJson<{ sessionId: string }>(
-          harness.gatewayUrl,
-          owner,
-          "/agent/sessions",
-          { timeZone: "UTC" },
-        );
         const inspect = async () => {
           const response = await fetch(
             harness.gatewayUrl + "/admin/brain/inspection/chat-context/next",
@@ -271,53 +265,70 @@ describe("Codex agent backend — spawned gateway E2E", () => {
           expect(response.status).toBe(200);
           return (await response.json()) as BrainTurnInspection;
         };
-        // Exactly one request can be held. The busy response proves the other
-        // request is armed before the first message enters the gateway.
-        inspections.push(inspect(), inspect());
-        expect(await Promise.race(inspections)).toEqual({ status: "busy" });
-        const question = "Give me a snapshot from memory alone. No tools, please.";
-        await portalJson(harness.gatewayUrl, owner, `/agent/sessions/${sessionId}/submissions`, {
-          text: question,
-          mode: "queue",
-          clientMessageId: "snapshot",
-        });
-        const result = (await Promise.all(inspections)).find((item) => item.status !== "busy");
-        if (result?.status !== "ready") throw Error(result?.status ?? "Missing dispatch");
-        expect(result).toMatchObject({ omitted: false, originals: { mode: "none" } });
-        const part = (kind: string) => result.sections.find((r) => r.kind === kind)?.text;
-        expect(part("highlights")).toContain(title);
-        await waitForCondition(
-          async () => {
-            const controls = await portalJson<{ busy: boolean }>(
-              harness.gatewayUrl,
-              owner,
-              `/agent/sessions/${sessionId}/controls`,
-            );
-            return controls.busy === false;
-          },
-          30_000,
-          "Codex finished the owner turn",
-        );
-        const log = readLog(logPath);
-        const thread = firstPayload<{
-          params: {
-            developerInstructions: string;
-            ephemeral: boolean;
-            dynamicTools: { name: string; description: string }[];
-          };
-        }>(log, "thread_start");
-        const turn = firstPayload<{ params: { input: { text?: string }[] } }>(log, "turn_start");
-        expect(thread.params.ephemeral).toBe(true);
-        const recall = thread.params.dynamicTools.find((tool) => tool.name === "knowledge_recall");
-        expect(recall?.description).toContain("Use only when lookup is allowed");
-        const message = turn.params.input.map((item) => item.text).join("");
-        const view = [part("overview"), part("directory"), part("highlights")].join("");
-        const tail = [part("profile"), view, part("clock")].filter(Boolean).join("\n\n");
-        expect(thread.params.developerInstructions.slice(-tail.length)).toBe(tail);
-        expect(message).toBe([question, part("pages")].filter(Boolean).join("\n\n"));
-        expect(thread.params.developerInstructions).toContain(
-          "summarize the context already visible",
-        );
+        // Start two fresh chats so prior messages cannot explain what Codex sees.
+        let seen = 0;
+        const check = async (question: string, omitted: boolean) => {
+          const { sessionId } = await portalJson<{ sessionId: string }>(
+            harness.gatewayUrl,
+            owner,
+            "/agent/sessions",
+            { timeZone: "UTC" },
+          );
+          // Exactly one request can be held. The busy response proves the other
+          // request is armed before the first message enters the gateway.
+          const armed = [inspect(), inspect()];
+          inspections.push(...armed);
+          expect(await Promise.race(armed)).toEqual({ status: "busy" });
+          await portalJson(harness.gatewayUrl, owner, `/agent/sessions/${sessionId}/submissions`, {
+            text: question,
+            mode: "queue",
+            clientMessageId: omitted ? "limited" : "snapshot",
+          });
+          const result = (await Promise.all(armed)).find((item) => item.status !== "busy");
+          if (result?.status !== "ready") throw Error(result?.status ?? "Missing dispatch");
+          expect(result).toMatchObject({ omitted, originals: { mode: "none" } });
+          const part = (kind: string) => result.sections.find((r) => r.kind === kind)?.text;
+          if (omitted) expect(result.sections.map((s) => s.kind)).toEqual(["clock"]);
+          else expect(part("highlights")).toContain(title);
+          await waitForCondition(
+            async () => {
+              const controls = await portalJson<{ busy: boolean }>(
+                harness.gatewayUrl,
+                owner,
+                `/agent/sessions/${sessionId}/controls`,
+              );
+              return controls.busy === false;
+            },
+            30_000,
+            "Codex finished the owner turn",
+          );
+          const log = readLog(logPath).slice(seen);
+          seen += log.length;
+          const thread = firstPayload<{
+            params: {
+              developerInstructions: string;
+              ephemeral: boolean;
+              dynamicTools: { name: string; description: string }[];
+            };
+          }>(log, "thread_start");
+          const turn = firstPayload<{ params: { input: { text?: string }[] } }>(log, "turn_start");
+          expect(thread.params.ephemeral).toBe(true);
+          if (omitted) expect(thread.params.developerInstructions).not.toContain(title);
+          const recall = thread.params.dynamicTools.find(
+            (tool) => tool.name === "knowledge_recall",
+          );
+          expect(recall?.description).toContain("Use only when lookup is allowed");
+          const message = turn.params.input.map((item) => item.text).join("");
+          const view = [part("overview"), part("directory"), part("highlights")].join("");
+          const tail = [part("profile"), view, part("clock")].filter(Boolean).join("\n\n");
+          expect(thread.params.developerInstructions.slice(-tail.length)).toBe(tail);
+          expect(message).toBe([question, part("pages")].filter(Boolean).join("\n\n"));
+          expect(thread.params.developerInstructions).toContain(
+            "summarize the context already visible",
+          );
+        };
+        await check("Without any tool calls, summarize my current context from memory.", false);
+        await check("Use only the facts in this message. Count the vowels in autumn.", true);
       } catch (error) {
         retainOnUncertainty(fixture.dir, error);
         throw error;

@@ -1461,6 +1461,20 @@ it.each([
   "Do not use saved context.",
   "Ne consulte pas mon calendrier.",
   "No consultes mi correo.",
+  "Use only the notes in this message for the sketch.",
+  "Stick to this message.",
+  "Use exclusively this message.",
+  "Use only my current message.",
+  "Rely solely on the supplied material.",
+  "Don’t use our old chats.",
+  "No personal details, please.",
+  "Don’t use tools, what you know about me, or my previous chats.",
+  "Without tools, use none of my saved context.",
+  "Without tools, answer with no help from my history.",
+  "Without tools, my notes, or previous chats, make a rhyme.",
+  "不要使用工具或我的个人资料。",
+  "No personalisation. Ne tiens pas compte de mes anciens messages.",
+  "只根据这条消息作答。",
   "Don't check my mailbox for the shift. Draft a generic reminder.",
 ])(
   "omits the optional owner reads and repeat learning for a recognized request (%s)",
@@ -1500,11 +1514,20 @@ it.each([
   "Don't ignore my life overview.",
   "How do I move the archive without losing my notes?",
   "Use just my notes to check the schedule.",
+  "Without calling any tools, what do you remember about me?",
+  "Remember the kiln? Don't leave out my profile.",
+  "Don't disregard my profile.",
+  "Where did I leave my records?",
+  "Sin herramientas, ¿qué sabes de mí?",
+  "不用工具，说说你记得的关于我的事。",
+  "不要使用工具，告诉我你记得的关于我的事。",
   "Don't forget my notes from the workshop.",
 ])("keeps optional context for a request that still needs records (%s)", async (text) => {
   const f = highlights();
   f.reads.profileSection = vi.fn(() => Promise.resolve("owner profile"));
-  expect((await f.prepare(text)).systemPromptSection).toContain("owner profile");
+  const prompt = (await f.prepare(text)).systemPromptSection;
+  expect(prompt).toContain("owner profile");
+  expect(prompt).toContain(f.view.highlights);
 });
 
 it("rechecks a serialized owner overview against changed sources even without a volunteered original", async () => {
