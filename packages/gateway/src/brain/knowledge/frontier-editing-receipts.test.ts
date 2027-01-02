@@ -40,6 +40,77 @@ const offer = {
   depth: 0,
 };
 
+it("points to every unoffered explanation before consulting any source receipt", () => {
+  let generation = 0;
+  const receipts = new FrontierEditingReceipts(() => generation);
+  const note = { sourceId: "press", claimId: "setting", reason: "different_scope" } as const;
+  const read = vi.fn(() => "current");
+  const ask = () =>
+    receipts.routeReads(
+      offer.id,
+      offer.inputFingerprint,
+      [note, { ...note, sourceId: "other-original" }, { ...note, claimId: "other-statement" }],
+      read,
+    );
+  receipts.offered([{ ...offer, reconciliation: [{ ...note, reason: "open_question" }] }]);
+  expect(ask).toThrowError(
+    expect.objectContaining({
+      code: "reconciliation_not_offered",
+      message: expect.stringContaining("reconciliationReasons[1], reconciliationReasons[2]"),
+    }),
+  );
+  expect(ask).toThrowError(
+    expect.objectContaining({
+      message: expect.not.stringMatching(
+        /other-original|other-statement|press|setting|reconciliationReasons\[0\]/,
+      ),
+    }),
+  );
+  expect(read).not.toHaveBeenCalled();
+  expect(() =>
+    receipts.routeReads(offer.id, offer.inputFingerprint, [note, note, note], read),
+  ).toThrowError(
+    expect.objectContaining({
+      code: "claim_invalid",
+      message: expect.stringContaining("reconciliationReasons[1], reconciliationReasons[2]"),
+    }),
+  );
+  expect(read).not.toHaveBeenCalled();
+  receipts.offered([offer]);
+  expect(ask).toThrow("Omit reconciliationReasons");
+  generation++;
+  expect(ask).toThrowError(expect.objectContaining({ code: "revision_conflict" }));
+  expect(read).not.toHaveBeenCalled();
+});
+
+it("identifies all offered pairs missing a complete original and still checks their versions", () => {
+  const receipts = new FrontierEditingReceipts(() => 0);
+  const notes = ["loom", "press", "lathe"].map((sourceId) => ({
+    sourceId,
+    claimId: "setting",
+    reason: "earlier_state" as const,
+  }));
+  receipts.offered([
+    {
+      ...offer,
+      inputVersions: { "source:loom": "current" },
+      reconciliation: notes.map((note) => ({ ...note, reason: "open_question" })),
+    },
+  ]);
+  const resolve = (read: (sourceId: string) => string | undefined) =>
+    receipts.routeReads(offer.id, offer.inputFingerprint, notes, read);
+  expect(() => resolve((id) => (id === "press" ? "current" : undefined))).toThrowError(
+    expect.objectContaining({
+      code: "reconciliation_read_required",
+      message: expect.stringContaining("reconciliationReasons[0], reconciliationReasons[2]"),
+    }),
+  );
+  expect(() => resolve(() => "old")).toThrow("source changed");
+  expect(resolve(() => "current")).toEqual(
+    notes.map((note) => ({ ...note, sourceRevision: "current" })),
+  );
+});
+
 it("requires a returned offer followed by a complete editing read; equivalent offers retain it", () => {
   const receipts = new FrontierEditingReceipts(() => 0);
   receipts.editing(snapshot, () => {});

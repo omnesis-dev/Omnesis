@@ -4747,9 +4747,14 @@ describe("knowledge coordinator", () => {
     it.each([
       ["knowledge_save", "nested"],
       ["knowledge_save", "flat"],
+      ["knowledge_save", "split versions"],
+      ["knowledge_save", "stale evidence"],
       ["knowledge_edit", "nested"],
       ["knowledge_edit", "flat"],
+      ["knowledge_edit", "split versions"],
+      ["knowledge_edit", "stale evidence"],
       ["knowledge_edit", "stale revision"],
+      ["knowledge_edit", "wrong offer"],
     ] as const)(
       "checks revisions and keeps scheduling details out of %s results (%s)",
       async (name, form) => {
@@ -4795,9 +4800,52 @@ describe("knowledge coordinator", () => {
           expect(node().metadata.quietReviews).toBeUndefined();
           return;
         }
+        if (form === "wrong offer") {
+          // The splice fails before saveNode. Even then the server cannot
+          // promise a one-step retry on an invalid assignment.
+          const malformed = {
+            ...review,
+            node: { id: page, edits: [{ op: "delete_section", heading: "Missing section" }] },
+          };
+          const current = await call(name, malformed);
+          expect(current).toMatchObject({
+            code: "edit_target_not_found",
+            message: expect.stringContaining("still the current page"),
+          });
+          const invalid = await call(name, { ...malformed, inputFingerprint: "not-offered" });
+          expect(invalid).toMatchObject({ kind: "error", code: "edit_target_not_found" });
+          expect(JSON.stringify(invalid)).not.toContain("still the current page");
+          const result = await call(name, {
+            ...review,
+            node: fields,
+            inputFingerprint: "not-offered",
+          });
+          expect(result).toMatchObject({ kind: "error", code: "revision_conflict" });
+          expect(JSON.stringify(result)).not.toContain("still the current page");
+          expect(node().revision).toBe(1);
+          return;
+        }
+        if (form === "stale evidence") {
+          // Neither a fresh read nor an unchanged claim can mask a stale override.
+          await call("knowledge_reference", { ref: "source:kit" });
+          const result = await call(name, {
+            ...review,
+            node: fields,
+            inputVersions: { "source:kit": "previous" },
+          });
+          expect(result).toMatchObject({
+            kind: "error",
+            code: "revision_conflict",
+            message: expect.stringContaining('Stale dependency version for "source:kit"'),
+          });
+          expect(node().revision).toBe(1);
+          expect(node().metadata.quietReviews).toBeUndefined();
+          return;
+        }
         const response = await call(name, {
           ...review,
           ...(form === "flat" ? fields : { node: fields }),
+          ...(form === "split versions" ? { inputVersions: versions() } : {}),
         });
         expect(response).toMatchObject({
           kind: "structured",

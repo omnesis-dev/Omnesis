@@ -1345,7 +1345,9 @@
           it in parts. When editing a long wiki page, Brain can read each claim directly in the page
           instead of receiving a second copy of its text. It still gets the references and
           verification status for each claim. A partial read alone does not let the run edit the
-          page.
+          page. If an edit fails, Brain can reuse a complete reading when the gateway confirms it
+          still applies. When the page or the work assigned to the run changes, Brain needs a fresh
+          reading.
         </p>
         <p>
           The agent writes its own replies. It can use a verified claim from a relevant wiki page

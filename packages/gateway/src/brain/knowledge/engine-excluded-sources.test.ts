@@ -477,16 +477,24 @@ describe("brain.excludedSources page citations", () => {
     expect(verified).toEqual([]);
   });
 
-  it.each(["nested", "flat"])(
+  it.each(["nested", "flat", "split versions"])(
     "refuses a %s edit to a hidden claim even if the arguments name no source",
     async (shape) => {
-      const call = await fencedTools("workshop", shape === "flat");
+      const call = await fencedTools("workshop", shape !== "nested");
       const node = {
         id: "workshop",
         edits: [{ op: "replace_text", old: "north hall", new: "south hall" }],
       };
-      const result = await call("knowledge_edit", shape === "flat" ? node : { node });
+      const result = await call(
+        "knowledge_edit",
+        shape === "flat"
+          ? node
+          : shape === "split versions"
+            ? { node, inputVersions: {} }
+            : { node },
+      );
       expect(result).toMatchObject({ kind: "error", code: "excluded_source" });
+      expect(JSON.stringify(result)).not.toContain("still the current page");
       expect(verified).toEqual([]);
       expect(service.fetch("workshop", true)).toMatchObject({ revision: 1, markdown: PAGE });
     },
