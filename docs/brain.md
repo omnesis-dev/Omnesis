@@ -1804,6 +1804,32 @@ saved page nor the two highlights lists.
   The result is selective. A missing event does not prove availability.
   Page and source handles lead to the normal read and citation checks.
 
+One spare place across both lists can hold a longer wiki observation.
+Rank short entries first. Preserve timing notes, earlier context and the
+choice of originals. When an original is proposed, a booking is ambiguous,
+a date is requested or a crowded day has a strong focus, skip this step.
+Otherwise consider whole observations of up to 360 UTF-16 units, with a
+640-unit limit for the serialized line including its qualifications and
+sources. A shorter observation with long citations can use this place too.
+The combined limit stays at 1,350.
+
+Longer claims use only unfilled places in the same eight-claim shortlist
+per page. Try at most four with the proof budget left by shorter claims.
+For a specific question require a match to the statement. An identifier
+must match, including its suffix. A short query can name a subject that
+the heading and the statement share. Otherwise look for several common
+terms. For the neutral preview and recognized check-ins, also consider
+topics linked from the overview and projects marked active or, without
+an activity label, given importance of at least 0.7. A short list of
+multilingual phrases helps recognize check-ins. An unfamiliar phrasing
+can miss that fallback. Break ties by overview links, review signals,
+agreement with the heading and evidence time. A project label can be
+wrong or missing. It never verifies the claim or establishes what the
+owner cares about.
+An update already stated in full in the overview needs no extra place.
+The [offline replay](../evals/brain-life/awareness/README.md) measures
+irrelevant additions separately from unsupported claims.
+
 Naming a booking's full title beside a single weekday, ISO date or relative
 day such as tomorrow can bring that occurrence forward. A single distinctive
 term of at least five characters can qualify when it is the entire title.

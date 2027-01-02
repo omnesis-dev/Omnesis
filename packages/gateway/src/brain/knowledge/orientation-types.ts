@@ -92,6 +92,9 @@ export interface OrientationCandidate {
   status?: string;
 }
 
+/** Test a prospective update against earlier choices before spending proof reads. */
+export type UpdateRoom = (at: number, refs: readonly string[]) => boolean;
+
 /** A prompt candidate identifies the source version behind one displayed
  * row. It confers no permission to read, disclose, or cite the document. */
 export interface HighlightCandidate {

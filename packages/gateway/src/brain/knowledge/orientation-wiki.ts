@@ -6,13 +6,14 @@ import { cuePrefix, isRoutingReference } from "./routing-terms.js";
 import { common, descriptiveConnection, words } from "./orientation-openings.js";
 import { ownerRouteLookup } from "./page-directory.js";
 import { orientationPages } from "./orientation-pages.js";
+import { updatePriority, type DisplayedOverview } from "./orientation-updates.js";
 import { proofPolicyCurrentSql } from "./proof-policy.js";
 import { readQualifiedKnowledgeSupport } from "./qualified-support.js";
 import { liveOriginals } from "./related-originals.js";
 import { KNOWLEDGE_SOURCE_ID } from "./source-meta.js";
 import { orientationObservation, orientationSourceBudget } from "./orientation-claims.js";
 import type { KnowledgeProofInputs } from "./reference-reader.js";
-import type { OrientationCandidate, OrientationWindow } from "./orientation-types.js";
+import type { OrientationCandidate, OrientationWindow, UpdateRoom } from "./orientation-types.js";
 import type Database from "better-sqlite3";
 
 /** A fact goes in the period in which its evidence was recorded. A later
@@ -26,6 +27,7 @@ export function wikiCandidates(
   canOpen = ownerRouteLookup(db).canOpen,
   calendar: readonly OrientationCandidate[] = [],
   inputs?: KnowledgeProofInputs,
+  overview?: DisplayedOverview,
 ) {
   const current: OrientationCandidate[] = [];
   if (isBrainExcludedSource(w.excludedSources, KNOWLEDGE_SOURCE_ID)) return { current };
@@ -39,32 +41,49 @@ export function wikiCandidates(
       WHERE node_id=? AND parent_id IS NULL
         AND id NOT IN (SELECT parent_id FROM knowledge_claims WHERE node_id=? AND parent_id IS NOT NULL)
         AND verification='verified' AND ${proofPolicyCurrentSql("contextual")}
-        AND modality='observation' AND epistemic_status='asserted' AND length(text)<=180
+        AND modality='observation' AND epistemic_status='asserted'
         AND (valid_from IS NULL OR valid_from<=?) AND (valid_until IS NULL OR valid_until>?)`;
+  const short = eligible + " AND length(text)<=180";
+  const extended = db.prepare<[string, string, number, number, number], Claim>(
+    eligible + " AND length(text) BETWEEN 181 AND 360 ORDER BY id LIMIT ?",
+  );
   const claims = db.prepare<[string, string, number, number, number], Claim>(
-    eligible + " ORDER BY id LIMIT ?",
+    short + " ORDER BY id LIMIT ?",
   );
   const targeted = db.prepare<[string, string, number, number, string], Claim>(
-    eligible + " AND id IN (SELECT value FROM json_each(?)) ORDER BY id LIMIT 4",
+    eligible +
+      " AND length(text)<=360 AND id IN (SELECT value FROM json_each(?)) ORDER BY id LIMIT 4",
   );
   const terms = words(cuePrefix(w.query, 1024));
   const references = new Set([...terms].filter(isRoutingReference));
-  const matches = (row: Claim) => {
-    const tokens = words(row.text);
+  const matches = (text: string) => {
+    if (!terms.size) return 0;
+    const tokens = words(text);
     // A shared identifier outranks any number of ordinary matches.
     // This only orders the small pool before the usual support checks.
     return common(terms, tokens) + terms.size * common(references, tokens);
   };
   function shortlist({ id, cued, hints }: (typeof pages)[number]) {
     const params = [id, id, w.now, w.now] as const;
-    const likely = hints.size ? targeted.all(...params, JSON.stringify([...hints])) : [];
+    const linked = hints.size ? targeted.all(...params, JSON.stringify([...hints])) : [];
+    const likely = linked.filter((c) => c.text.length <= 180);
     const pool = claims.all(...params, cued ? 48 : 8);
     if (cued && pool.length > 8) {
-      const overlap = new Map(pool.map((c) => [c.id, matches(c)]));
+      const overlap = new Map(pool.map((c) => [c.id, matches(c.text)]));
       pool.sort((a, b) => overlap.get(b.id)! - overlap.get(a.id)!);
     }
     const rows = cued ? [...pool.slice(0, 4), ...likely, ...pool] : [...likely, ...pool];
-    return [...new Map(rows.map((c) => [c.id, c])).values()].slice(0, 8);
+    const selected = [...new Map(rows.map((c) => [c.id, c])).values()].slice(0, 8);
+    // Keep all short candidates first, including old facts useful for context.
+    // Only borrow unfilled places within the same eight claims per page.
+    const limit = Math.min(4, 8 - selected.length);
+    if (!limit) return selected;
+    const extra = linked.filter((c) => c.text.length > 180);
+    if (extra.length < limit) extra.push(...extended.all(...params, limit));
+    return [...new Map([...selected, ...extra].map((c) => [c.id, c])).values()].slice(
+      0,
+      selected.length + limit,
+    );
   }
   const dependencies = db.prepare<
     [string, string],
@@ -117,6 +136,7 @@ export function wikiCandidates(
   );
   const allowSourceRead = orientationSourceBudget(db, check, w.excludedSources);
   type Witnesses = Map<string, { docs: string[]; at: number; joint?: boolean }>;
+  const spare: { id: string; ref: string; docs: string[]; at: number; text: string }[] = [];
   const background: { id: string; prior: Witnesses }[] = [];
   const indirect: typeof background = [];
   // A current notice can supply a place or name absent from the question.
@@ -137,6 +157,11 @@ export function wikiCandidates(
         continue;
       const at = Math.max(...docs.map((id) => Date.parse(rows.get(id)?.created ?? "")));
       if (!Number.isFinite(at) || at > w.now) continue;
+      if (text.length > 180) {
+        if (text.length <= 360 && at >= w.weekStart)
+          spare.push({ id: page.id, ref, docs, at, text });
+        continue;
+      }
       if (at >= w.weekStart) active.set(ref, { docs, at, joint });
       else if (terms.size >= 3 && docs.length === 1) possible.push({ ref, docs, at, text });
     }
@@ -182,6 +207,9 @@ export function wikiCandidates(
   // ranking. The caller still owns the same synchronous read snapshot.
   return {
     current,
+    // Verify only after ranking short updates, originals and Earlier. Use
+    // the same snapshot and whatever remains of its proof budget.
+    spareUpdates: spare.length || current.length ? spareUpdates : undefined,
     earlier() {
       const facts: OrientationCandidate[] = [];
       for (const { id, prior } of [...background, ...indirect].slice(0, historyLimit)) {
@@ -191,6 +219,31 @@ export function wikiCandidates(
       return facts;
     },
   };
+
+  function spareUpdates(fits: UpdateRoom, wide: readonly OrientationCandidate[] = []) {
+    if (!spare.length && !wide.length) return [];
+    const priority = updatePriority(db, w.query, terms, overview);
+    const eligible = spare
+      .filter(({ id, docs, at }) => fits(at, links(id, docs)))
+      .map((c) => ({ ...c, priority: priority(c.id, c.text) }))
+      .filter((c) => c.priority)
+      .sort((a, b) => b.priority - a.priority || b.at - a.at);
+    const updates: OrientationCandidate[] = [...wide];
+    for (const { id, ref, docs, at } of eligible.slice(0, 4)) {
+      check();
+      append(updates, id, new Map([[ref, { docs, at }]]), "update");
+    }
+    return updates
+      .map((item) => ({
+        ...item,
+        priority: priority(item.refs[0]!.slice("wiki:".length), item.text),
+      }))
+      .filter((i) => i.priority);
+  }
+
+  function links(id: string, docs: string[]) {
+    return ["wiki:" + id, ...docs.map((doc) => "source:" + doc)];
+  }
 
   function append(
     result: OrientationCandidate[],
@@ -220,7 +273,7 @@ export function wikiCandidates(
         kind,
         at: item.at,
         text: observation.text,
-        refs: ["wiki:" + pageId, ...item.docs.map((doc) => "source:" + doc)],
+        refs: links(pageId, item.docs),
         status: [
           "recorded",
           observation.topic,

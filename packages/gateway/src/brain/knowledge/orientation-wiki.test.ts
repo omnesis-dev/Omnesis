@@ -33,14 +33,15 @@ const now = Date.parse("2026-07-09T16:00:00Z");
 const recent = "2026-07-09T09:00:00Z";
 const earlier = "2026-07-07T15:45:00Z";
 const statement = "The studio moved to the west wing.";
-const window = orientationWindow({
+const opening = {
   now,
   timeZone: "UTC",
   tasks: false,
   query: "",
   excludedSources: [],
   rootMaxChars: 8000,
-});
+};
+const window = orientationWindow(opening);
 
 beforeEach(() => {
   db = createFreshTestMemoryDatabase();
@@ -59,6 +60,7 @@ function page(
   refs: string[],
   state: Omit<KnowledgeClaimState, "id"> = {},
   kind: "wiki" | "root" = "wiki",
+  text = statement,
 ) {
   const { node } = saveKnowledgeNode(
     db,
@@ -67,7 +69,7 @@ function page(
       kind,
       title: "Studio directory",
       expectedRevision: 0,
-      markdown: `## Relocation\n<claim id="move" refs="${refs.join(" ")}">${statement}</claim>`,
+      markdown: `## Relocation\n<claim id="move" refs="${refs.join(" ")}">${text}</claim>`,
       inputVersions: Object.fromEntries(
         refs.map((ref) => [ref, ref.startsWith("wiki:") ? 1 : "body"]),
       ),
@@ -82,6 +84,7 @@ function page(
     id,
   );
   upsertDocuments(db, [buildKnowledgeDocumentInput(node)]);
+  return node;
 }
 
 function wikiCandidates(...args: Parameters<typeof candidatesForBrief>) {
@@ -91,6 +94,341 @@ function wikiCandidates(...args: Parameters<typeof candidatesForBrief>) {
 
 const read = (excludedSources: string[] = []) =>
   db.transaction(() => wikiCandidates(db, { ...window, excludedSources }, () => {}))();
+
+function activeProject(id: string) {
+  db.prepare(
+    "UPDATE knowledge_nodes SET metadata_json=json_set(metadata_json,'$.activity','active') WHERE id=?",
+  ).run(id);
+}
+
+it("uses spare room for one complete recent observation with all its qualifications", () => {
+  const notice =
+    "The studio may relocate to the west wing for the summer sessions. Its two north rooms remain available for the evening class. The committee still needs a signed inspection report before any equipment can be moved.";
+  expect(notice.length).toBeGreaterThan(180);
+  original("permit", earlier, notice);
+  original("plan", recent, notice);
+  page(
+    "rooms",
+    ["source:permit", "source:plan"],
+    { attribution: "Studio committee", validUntil: now + 60000 },
+    "wiki",
+    notice,
+  );
+  activeProject("rooms");
+  const view = (excludedSources: string[] = []) =>
+    captureOwnerOrientation(db, { ...window, rootMaxChars: 8000, preview: true, excludedSources });
+  const shown = view();
+  expect(shown.briefs.today).toMatchObject([
+    {
+      text: notice,
+      refs: ["wiki:rooms", "source:permit", "source:plan"],
+      at: Date.parse(recent),
+    },
+  ]);
+  expect(shown.text).toContain("Studio committee");
+  expect(shown.excerpts?.preview?.today[0]?.text).toBe(notice);
+  expect(shown.excerpts?.validUntil).toBe(now + 60000);
+  expect(shown.overview).not.toContain("wiki:rooms");
+  expect(view(["fixture:permit"]).text).not.toContain(notice);
+  expect(
+    captureOwnerOrientation(db, { ...window, now: now + 60000, rootMaxChars: 8000 }).text,
+  ).not.toContain(notice);
+  db.exec("UPDATE documents SET content_hash='replaced' WHERE id='plan'");
+  expect(view().text).not.toContain(notice);
+});
+
+it("does not spend spare proof reads on a full day while a different horizon is empty", () => {
+  for (let i = 0; i < 7; i++) {
+    const id = "press_" + i;
+    const value =
+      i < 3
+        ? "Press " + i + " was serviced."
+        : "The supplier is awaiting the final diagram to install station " +
+          i +
+          ". " +
+          "A technician from the installer has yet to confirm enough space for ventilation. Please keep the adjacent storage cabinet empty until then.";
+    original(id, recent, value);
+    page(id, ["source:" + id], {}, "wiki", value);
+  }
+  const week =
+    "A new notice proposes Saturday openings for the practice room, conditional on two staff members being available. The trial starts only once the committee approves the schedule and its hiring budget.";
+  original("roster", earlier, week);
+  page("staffing", ["source:roster"], {}, "wiki", week);
+  activeProject("staffing");
+  for (let i = 0; i < 7; i++) activeProject("press_" + i);
+  const result = captureOwnerOrientation(db, opening);
+  expect(result.briefs.today).toHaveLength(3);
+  expect(result.briefs.week).toMatchObject([{ text: week }]);
+});
+
+it("checks a fresh long claim by its direct support link past older long passages", () => {
+  const text =
+    "The recording booth is now available for the evening ensemble. The audio feed still needs calibration by the studio engineer. Reservations remain provisional until the sound check passes.";
+  const old = "Acoustic panels are ordered pending a check on the upper walkway. ".repeat(3);
+  const id = "booth";
+  original("booth_plan", recent, text);
+  original("panels", "2025-12-05T14:00:00Z", old);
+  const { node } = saveKnowledgeNode(
+    db,
+    {
+      id,
+      kind: "wiki",
+      title: "Audio facilities",
+      expectedRevision: 0,
+      markdown: [
+        ...Array.from(
+          { length: 6 },
+          (_, i) => `<claim id="a${i}" refs="source:panels">${old}</claim>`,
+        ),
+        `<claim id="z" refs="source:booth_plan">${text}</claim>`,
+      ].join("\n"),
+      inputVersions: { "source:booth_plan": "body", "source:panels": "body" },
+    },
+    now - 1,
+  );
+  db.prepare("UPDATE knowledge_claims SET verification='verified',verifier=? WHERE node_id=?").run(
+    CONTEXTUAL_VERIFIER,
+    id,
+  );
+  upsertDocuments(db, [buildKnowledgeDocumentInput(node)]);
+  activeProject(id);
+  expect(text.length).toBeGreaterThan(180);
+  const recording = recordStatements(db);
+  try {
+    const result = db.transaction(() =>
+      candidatesForBrief(db, window, () => {}).spareUpdates?.(() => true),
+    )();
+    expect(result).toMatchObject([{ text }]);
+  } finally {
+    recording.stop();
+  }
+  expect(
+    ledgerScans(db, recording.statements, [
+      "documents",
+      "knowledge_dependencies",
+      "knowledge_claims",
+    ]),
+  ).toEqual([]);
+});
+
+it("prefers a current project to a newer quiet one and still answers a direct question", () => {
+  const projects = [
+    [
+      "panel",
+      "active",
+      earlier,
+      "The workshop accepted the blue panel for the entrance mural. Maintenance will first need to check the reinforced rail before the panel can hang safely in the upper gallery for the summer exhibition.",
+    ],
+    [
+      "other",
+      "quiet",
+      recent,
+      "Another department has new rules for borrowing the engraving tools. A volunteer showed how to calibrate the cutter. First-time users still need to pass the introductory class to use it outside staffed hours.",
+    ],
+  ] as const;
+  for (const [id, activity, date, content] of projects) {
+    original(id, date, content);
+    page(id, ["source:" + id], {}, "wiki", content);
+    db.prepare(
+      "UPDATE knowledge_nodes SET metadata_json=json_set(metadata_json,'$.activity',?) WHERE id=?",
+    ).run(activity, id);
+  }
+  const view = captureOwnerOrientation(db, opening);
+  expect(view.briefs.today).toEqual([]);
+  expect(view.briefs.week).toMatchObject([{ text: projects[0][3] }]);
+  expect(
+    captureOwnerOrientation(db, { ...opening, query: "What about borrowing engraving tools?" })
+      .briefs.today,
+  ).toMatchObject([{ text: projects[1][3] }]);
+  expect(
+    captureOwnerOrientation(db, { ...opening, excludedSources: ["fixture:panel"] }).briefs,
+  ).toEqual({ today: [], week: [] });
+});
+
+it("retains a quiet page's label when an unrelated claim puts the page under review", () => {
+  const value =
+    "The afternoon demonstration shows how to trim a glazed edge. The instructor will supply the tools and has requested a separate tray for wheel trimmings to keep the shared sinks clear of grit.";
+  original("trim", recent, value);
+  const node = page("wheel", ["source:trim"], {}, "wiki", value);
+  db.prepare(
+    "UPDATE knowledge_nodes SET metadata_json=json_set(metadata_json,'$.activity','quiet'), validity='stale' WHERE id='wheel'",
+  ).run();
+  upsertDocuments(db, [buildKnowledgeDocumentInput({ ...node, validity: "stale" })]);
+  expect(captureOwnerOrientation(db, opening).briefs.today).toEqual([]);
+  expect(
+    captureOwnerOrientation(db, { ...opening, query: "How do I trim a glazed edge?" }).briefs.today,
+  ).toMatchObject([{ text: value }]);
+});
+
+it("keeps a longer report for orientation and its own subject, leaving unrelated questions alone", () => {
+  const report =
+    "The studio reopened its small animation room following the wiring inspection. The director will lend out the camera kits on request. Only instructors may operate the stage lights while the ventilation is under repair.";
+  original("stage", recent, report);
+  page("venue", ["source:stage"], {}, "wiki", report);
+  activeProject("venue");
+  const view = (query: string) => captureOwnerOrientation(db, { ...opening, query }).briefs.today;
+  for (const query of [
+    "What is new with my projects?",
+    "Catch me up.",
+    "Can I have an overview?",
+    "Tell me about my life, my week, and my priorities.",
+    "Sans chercher, résume mes projets en cours.",
+    "Wie steht es um meine Projekte?",
+    "最近のプロジェクトは？",
+    "Did the studio reopen?",
+    "Can I borrow any camera kits?",
+  ]) {
+    expect(view(query), query).toMatchObject([{ text: report }]);
+  }
+  for (const query of [
+    "Where are the spare bicycle wheels?",
+    "Give me a telescope overview.",
+    "Catch me up on the bicycle workshop.",
+    "Who renewed my life insurance?",
+    "What's new with my weekly paper delivery?",
+    "Do you know about meeting rooms?",
+    "What changed on my plate order?",
+    "Did anyone order a new repair manual?",
+    "Are the camera straps waterproof?",
+    "¿Dónde está el pedido de papel?",
+    "Read ticket QM1228 about camera kits.",
+  ]) {
+    expect(view(query), query).toEqual([]);
+  }
+});
+
+it("prefers a report on its own page subject over a newer incidental mention", () => {
+  const name =
+    "Studio members will receive reusable keys this quarter. The welcome desk will still be staffed until the last lesson finishes. Please wait for an individual confirmation before returning a paper pass.";
+  const other =
+    "The noticeboard lists a collection of postcards at the railway museum, along with the dates of six special talks. A volunteer will open the archive on Thursdays during the school holidays.";
+  original("entry", earlier, name);
+  original("news", recent, other);
+  page("news", ["source:news"], {}, "wiki", other);
+  page("entry", ["source:entry"], {}, "wiki", name);
+  activeProject("entry");
+  activeProject("news");
+  expect(captureOwnerOrientation(db, opening).briefs.week).toMatchObject([{ text: name }]);
+});
+
+it("keeps an unlabelled report out of a general update until it has an importance signal", () => {
+  const report =
+    "The school orchestra has a new home for rehearsals. The council will open the hall for the autumn term. Before that date, only the librarian can collect the instrument cases from the old hall.";
+  original("winds", recent, report);
+  page("hall", ["source:winds"], {}, "wiki", report);
+  const updates = (query: string) =>
+    captureOwnerOrientation(db, { ...opening, query }).briefs.today;
+  expect(updates("")).toEqual([]);
+  expect(updates("What is going on in my life?")).toEqual([]);
+  expect(updates("Will the school orchestra have a place for rehearsals?")).toMatchObject([
+    { text: report },
+  ]);
+  db.exec(
+    "UPDATE knowledge_nodes SET metadata_json=json_set(metadata_json,'$.importance',0.85) WHERE id='hall'",
+  );
+  expect(updates("")).toMatchObject([{ text: report }]);
+  expect(updates("What is going on with the weather forecast?")).toEqual([]);
+});
+
+it("recognizes a ticket followed by a particle and rejects different compound tickets", () => {
+  const notice =
+    "The tailor has approved the dye lot for the incoming uniforms, batch WN4027. The workshop will make the first twelve samples next month. A further order is conditional on the fabric passing a wash test.";
+  original("dye", recent, notice);
+  page("cloth", ["source:dye"], {}, "wiki", notice);
+  const view = (query: string) => captureOwnerOrientation(db, { ...opening, query }).briefs.today;
+  expect(view("WN4027の状況は？")).toMatchObject([{ text: notice }]);
+  expect(view("WN4028の状況は？")).toEqual([]);
+  expect(view("What is new with the dye lot in WN4027-A?")).toEqual([]);
+  expect(view("Compare WN4027 with WN4028.")).toEqual([]);
+});
+
+it("does not match an unrelated question on common particles or auxiliary verbs", () => {
+  const reports = [
+    [
+      "Meine letzte Chorprobe habe ich zusammen mit den Solisten im Museum abgehalten. Für meinen neuen Auftritt darf ich erst dann Karten ausgeben, wenn der Abenddienst die Sitzplätze für den zweiten Durchgang freigibt.",
+      "Habe ich meinen Regenschirm im Zug vergessen?",
+      "Kann ich Karten für die Solisten im Museum bekommen?",
+    ],
+    [
+      "春祭りの期間中、小さな広場の仮設舞台では町の演劇クラブが手作りの人形を使って秋の物語を上演する予定です。照明の準備がまだ終わっていないので、午後の公演だけが決まっています。客席の後ろには立ち見の場所を作って、車いすを使っている人には入口の近くに席を取ってあります。整理券の受け取りには前日に配るお知らせと申込用紙の両方が必要なので、当日までなくさないように注意してください。",
+      "どの電車に乗って店に行けばいいの？",
+      "人形を使った舞台の照明はどうなった？",
+    ],
+  ] as const;
+  for (const [i, [value, unrelated, direct]] of reports.entries()) {
+    const id = "show" + i;
+    expect(value.length).toBeGreaterThan(180);
+    original(id, recent, value);
+    page(id, ["source:" + id], {}, "wiki", value);
+    activeProject(id);
+    const pick = (query: string) => captureOwnerOrientation(db, { ...opening, query }).briefs.today;
+    expect(pick(unrelated)).toEqual([]);
+    expect(pick(direct)).toMatchObject([{ text: value }]);
+  }
+});
+
+it("uses the displayed overview to break ties without repeating its evidence", () => {
+  const focus =
+    "A cabinet for the stained glass collection was approved after the first humidity test. The collection will stay in the west storeroom while the conservator inspects the lining and checks the final lock.";
+  const alternative =
+    "The pottery society published its updated schedule for the winter season. A visiting teacher will demonstrate hand building on alternate weekends, though the first date still needs enough registrations.";
+  original("glass", earlier, focus);
+  original("clay", recent, alternative);
+  page("cabinet", ["source:glass"], {}, "wiki", focus);
+  page("pottery", ["source:clay"], {}, "wiki", alternative);
+  activeProject("pottery");
+  const capture = () => captureOwnerOrientation(db, opening);
+  expect(capture().briefs.today).toMatchObject([{ text: alternative }]);
+  page(
+    "life",
+    ["wiki:cabinet#claim:move"],
+    {},
+    "root",
+    "A cabinet for the stained glass collection was approved.",
+  );
+  const linked = capture();
+  expect(linked.overview).toContain("wiki:cabinet");
+  expect(linked.briefs.week).toMatchObject([{ text: focus }]);
+  expect(
+    captureOwnerOrientation(db, { ...opening, query: "Which pottery teacher is visiting?" }).briefs
+      .today,
+  ).toMatchObject([{ text: alternative }]);
+  expect(
+    captureOwnerOrientation(db, { ...opening, excludedSources: ["fixture:glass"] }).text,
+  ).not.toContain(focus);
+});
+
+it("does not spend extra room restating a complete observation in the overview", () => {
+  const text =
+    "The committee has approved a portable loom for the craft room. The cabinet will hold the frame overnight, and a volunteer will check the brackets after the final session each day throughout the workshop.";
+  original("frame", recent, text);
+  page("weaving", ["source:frame"], {}, "wiki", text);
+  activeProject("weaving");
+  page("life", ["wiki:weaving#claim:move"], {}, "root", text);
+  const view = captureOwnerOrientation(db, opening);
+  expect(view.overview).toContain(text);
+  expect(view.briefs).toEqual({ today: [], week: [] });
+});
+
+it("never clips a longer qualification, revives old proof or treats a mention as an update", () => {
+  const text = "Weigh a sample after the first firing. ".repeat(6);
+  original("old", "2026-03-08T10:50:00Z", text);
+  original("question", recent, "Could we revisit the procedure?");
+  page(
+    "dry",
+    ["source:old", "source:question"],
+    { relations: { "source:question": "context" } },
+    "wiki",
+    text,
+  );
+  original("whole", recent, text + text);
+  page("whole", ["source:whole"], {}, "wiki", text + text);
+  activeProject("dry");
+  activeProject("whole");
+  const view = captureOwnerOrientation(db, { ...window, rootMaxChars: 8000 });
+  expect(view.briefs).toEqual({ today: [], week: [] });
+  expect(view.text).not.toContain("first firing");
+});
 
 it("omits the empty bootstrap overview until it can orient the reader", () => {
   const root = {

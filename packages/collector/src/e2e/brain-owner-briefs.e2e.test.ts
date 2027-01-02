@@ -299,6 +299,90 @@ function confirmDecision({ systemPrompt }: ConversationContext) {
   return { calls, finalText: "Check the latest equipment sheet." };
 }
 
+it("carries a complete project update into a tool-free turn and drops it on correction", async () => {
+  const notice = {
+    sourceId: "synthetic:score@example.com",
+    externalId: "chimes",
+    documentType: "document",
+    title: "Ensemble seating",
+    content:
+      "The ensemble can rehearse the bell arrangement in the rehearsal loft. Only six stands fit beside the piano. The director has asked the brass players to wait downstairs until the percussion section packs up.",
+    sourceCreatedAt: sunday + "T10:00:00Z",
+    sourceUpdatedAt: sunday + "T10:00:00Z",
+  };
+  const independent = {
+    ...notice,
+    externalId: "archive",
+    title: "Pattern archive",
+    content: "The design library received the new pattern book.",
+    sourceCreatedAt: sunday + "T09:00:00Z",
+  };
+  expect(notice.content.length).toBeGreaterThan(180);
+  await bench.harness.pushDocuments([notice, independent]);
+  const ensemble = await bench.docId(notice.externalId);
+  const archive = await bench.docId(independent.externalId);
+  await bench.drainUntilQuiet({ includeUpcoming: false });
+  // Start from recorded verification verdicts. The chat worker rechecks
+  // each page, original and revision on both requests.
+  bench.withWriteHandle((db) => {
+    for (const [item, source] of [
+      [notice, ensemble],
+      [independent, archive],
+    ] as const) {
+      const ref = "source:" + source;
+      const { node } = saveKnowledgeNode(
+        db,
+        {
+          id: item.externalId,
+          kind: "wiki",
+          title: item.title,
+          expectedRevision: 0,
+          markdown: `<claim id="plan" refs="${ref}">${item.content}</claim>`,
+          inputVersions: { [ref]: readKnowledgeSourceRevision(db, source)! },
+        },
+        Date.parse(sunday + "T10:10:00Z"),
+      );
+      db.prepare(
+        "UPDATE knowledge_claims SET verification='verified',verifier=? WHERE node_id=?",
+      ).run(CONTEXTUAL_VERIFIER, node.id);
+      upsertDocuments(db, [buildKnowledgeDocumentInput(node)]);
+    }
+  });
+  await bench.harness.refreshSearchSnapshot();
+  await bench.drainUntilQuiet({ includeUpcoming: false });
+  const request = async () => {
+    const reply = await ownerRequest(greeting + " for the ensemble rehearsal?");
+    expect(reply.answer).toBe("Let's practice Italian.");
+    const wire = reply.prompt.split(highlightsHeader)[1]?.split("\n")[1];
+    const { Today: rows } = z
+      .object({ Today: z.array(z.array(z.string())) })
+      .parse(JSON.parse(wire ?? "null"));
+    expect(rows.map((row) => row.slice(2))).toContainEqual([
+      independent.content,
+      "wiki:archive",
+      "source:" + archive,
+    ]);
+    return { rows, prompt: reply.prompt };
+  };
+  const first = await request();
+  expect(first.rows.map((row) => row.slice(2))).toContainEqual([
+    notice.content,
+    "wiki:chimes",
+    "source:" + ensemble,
+  ]);
+  await bench.harness.pushDocuments([
+    {
+      ...notice,
+      content: "The rehearsal loft is closed until further notice.",
+      sourceUpdatedAt: sunday + "T12:00:00Z",
+    },
+  ]);
+  await bench.drainUntilQuiet({ includeUpcoming: false });
+  const next = await request();
+  expect(next.rows.flat()).not.toContain("source:" + ensemble);
+  expect(next.prompt).not.toContain(notice.content);
+}, 90_000);
+
 it("lets one owner answer cite both the new decision and the old requirement until either changes", async () => {
   const sourceId = "synthetic:woodshop@example.com";
   const first = {
