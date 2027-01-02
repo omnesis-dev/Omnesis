@@ -150,59 +150,60 @@ public struct WatchPageDelivery: Decodable, Equatable, Sendable {
     }
 }
 
-/// Why a watch stopped when what it reads changed under it.
-public struct WatchDrift: Decodable, Equatable, Sendable {
-    public struct Entry: Decodable, Equatable, Sendable {
-        public let label: String?
-        public let target: String?
-        public let field: String?
-        public let kind: String?
-        /// What the owner calls the thing that changed. Nil where it has no
-        /// name, and from a gateway that only sends its own words.
-        public let name: String?
-        /// Document types the watch now also takes from a source, and those it
-        /// no longer can.
-        public let added: [String]
-        public let removed: [String]
+/// One thing that changed under a watch.
+public struct WatchDriftEntry: Decodable, Equatable, Sendable {
+    public let label: String?
+    public let target: String?
+    public let field: String?
+    public let kind: String?
+    /// What the owner calls the thing that changed. Nil where it has no
+    /// name, and from a gateway that only sends its own words.
+    public let name: String?
+    /// Document types the watch now also takes from a source, and those it
+    /// no longer can.
+    public let added: [String]
+    public let removed: [String]
 
-        public init(
-            label: String? = nil,
-            target: String? = nil,
-            field: String? = nil,
-            kind: String? = nil,
-            name: String? = nil,
-            added: [String] = [],
-            removed: [String] = []
-        ) {
-            self.label = label
-            self.target = target
-            self.field = field
-            self.kind = kind
-            self.name = name
-            self.added = added
-            self.removed = removed
-        }
-
-        private enum CodingKeys: String, CodingKey { case label, target, field, kind, name, added, removed }
-
-        public init(from decoder: Decoder) throws {
-            let values = try decoder.container(keyedBy: CodingKeys.self)
-            label = values.lenient(String.self, forKey: .label)
-            target = values.lenient(String.self, forKey: .target)
-            field = values.lenient(String.self, forKey: .field)
-            kind = values.lenient(String.self, forKey: .kind)
-            name = values.lenient(String.self, forKey: .name)
-            added = values.lenient([String].self, forKey: .added) ?? []
-            removed = values.lenient([String].self, forKey: .removed) ?? []
-        }
-
-        /// The changed entry in the gateway's words, else by the names it carries.
-        public var text: String {
-            if let label, !label.isEmpty { return label }
-            return [target, field].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " · ")
-        }
+    public init(
+        label: String? = nil,
+        target: String? = nil,
+        field: String? = nil,
+        kind: String? = nil,
+        name: String? = nil,
+        added: [String] = [],
+        removed: [String] = []
+    ) {
+        self.label = label
+        self.target = target
+        self.field = field
+        self.kind = kind
+        self.name = name
+        self.added = added
+        self.removed = removed
     }
 
+    private enum CodingKeys: String, CodingKey { case label, target, field, kind, name, added, removed }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        label = values.lenient(String.self, forKey: .label)
+        target = values.lenient(String.self, forKey: .target)
+        field = values.lenient(String.self, forKey: .field)
+        kind = values.lenient(String.self, forKey: .kind)
+        name = values.lenient(String.self, forKey: .name)
+        added = values.lenient([String].self, forKey: .added) ?? []
+        removed = values.lenient([String].self, forKey: .removed) ?? []
+    }
+
+    /// The changed entry in the gateway's words, else by the names it carries.
+    public var text: String {
+        if let label, !label.isEmpty { return label }
+        return [target, field].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+}
+
+/// Why a watch stopped when what it reads changed under it.
+public struct WatchDrift: Decodable, Equatable, Sendable {
     public struct Diagnostic: Decodable, Equatable, Sendable {
         public let message: String
 
@@ -214,10 +215,10 @@ public struct WatchDrift: Decodable, Equatable, Sendable {
     /// Whether the watch could run as it is, so that it only needs its owner's
     /// OK. False when something it reads is gone.
     public let validates: Bool
-    public let changedEntries: [Entry]
+    public let changedEntries: [WatchDriftEntry]
     public let diagnostics: [Diagnostic]
 
-    public init(validates: Bool = true, changedEntries: [Entry] = [], diagnostics: [Diagnostic] = []) {
+    public init(validates: Bool = true, changedEntries: [WatchDriftEntry] = [], diagnostics: [Diagnostic] = []) {
         self.validates = validates
         self.changedEntries = changedEntries
         self.diagnostics = diagnostics
@@ -228,7 +229,7 @@ public struct WatchDrift: Decodable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         validates = values.lenient(Bool.self, forKey: .validates) ?? true
-        let entries = values.lenient([LenientElement<Entry>].self, forKey: .changedEntries) ?? []
+        let entries = values.lenient([LenientElement<WatchDriftEntry>].self, forKey: .changedEntries) ?? []
         changedEntries = entries.compactMap(\.value).filter { !$0.text.isEmpty }
         diagnostics = values.lenient([LenientElement<Diagnostic>].self, forKey: .diagnostics)?.compactMap(\.value) ?? []
     }

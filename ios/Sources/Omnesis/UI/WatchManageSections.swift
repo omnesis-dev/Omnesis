@@ -226,7 +226,9 @@ struct WatchDriftCard: View {
 
     @State private var showingChanges = true
 
-    private var needsOK: Bool { drift?.validates ?? true }
+    private var needsOK: Bool {
+        drift?.validates ?? true
+    }
 
     private var changes: [String] {
         needsOK ? watchDriftSentences(drift) : drift?.diagnostics.map(\.message) ?? []

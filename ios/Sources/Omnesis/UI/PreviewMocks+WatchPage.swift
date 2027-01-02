@@ -62,8 +62,8 @@ extension PreviewMocks {
         delivery: nil,
         drift: WatchDrift(
             changedEntries: [
-                WatchDrift.Entry(kind: "source", name: "Example Calendar", added: ["attachment"]),
-                WatchDrift.Entry(kind: "person", name: "Maya Reeves"),
+                WatchDriftEntry(kind: "source", name: "Example Calendar", added: ["attachment"]),
+                WatchDriftEntry(kind: "person", name: "Maya Reeves"),
             ]
         )
     )

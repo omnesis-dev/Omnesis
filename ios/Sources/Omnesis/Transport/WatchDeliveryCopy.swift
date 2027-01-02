@@ -273,7 +273,7 @@ public func watchDriftSentences(_ drift: WatchDrift?) -> [String] {
     return said
 }
 
-private func driftEntrySentences(_ entry: WatchDrift.Entry) -> [String] {
+private func driftEntrySentences(_ entry: WatchDriftEntry) -> [String] {
     // A change to something with no name of its own has only the gateway's words.
     guard let name = entry.name, !name.isEmpty else { return [entry.text] }
     if entry.kind == "person" { return [String(localized: "\(name) has changed in People.")] }

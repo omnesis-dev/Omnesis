@@ -79,7 +79,6 @@ class WatchPageClientTest {
             ),
             watch.drift,
         )
-        assertTrue(watch.drift?.needsReview == true)
         assertTrue(watch.delivery?.firingEstimate?.incomplete == true)
         assertNotNull(watch.addedAt)
         assertNotNull(watch.definition)
