@@ -12,6 +12,7 @@ import type {
   DataSourceObjectResponse,
 } from "@notionhq/client/build/src/api-endpoints.js";
 import type { AnalyticsTableSchema } from "@omnesis/source-sdk";
+import type { UserMap } from "./types.js";
 
 // ── Types ──────────────────────────────────────────────────────────────
 
@@ -23,7 +24,7 @@ type PageProperty = PageObjectResponse["properties"][string];
  * Extract a scalar (or array) value from a single Notion page property.
  * Returns the appropriate JS primitive/array for the property type.
  */
-export function extractPropertyValue(property: PageProperty): unknown {
+export function extractPropertyValue(property: PageProperty, users?: UserMap): unknown {
   switch (property.type) {
     case "title":
       return property.title.map((t) => t.plain_text).join("") || null;
@@ -52,7 +53,7 @@ export function extractPropertyValue(property: PageProperty): unknown {
         : { start: null, end: null };
 
     case "people":
-      return property.people.map((p) => ("name" in p && p.name) || "Unknown");
+      return property.people.map((p) => userName(p, users));
 
     case "relation":
       return property.relation.map((r) => r.id.replace(/-/g, ""));
@@ -72,15 +73,11 @@ export function extractPropertyValue(property: PageProperty): unknown {
     case "last_edited_time":
       return property.last_edited_time;
 
-    case "created_by": {
-      const user = property.created_by;
-      return ("name" in user && user.name) || "Unknown";
-    }
+    case "created_by":
+      return userName(property.created_by, users);
 
-    case "last_edited_by": {
-      const user = property.last_edited_by;
-      return ("name" in user && user.name) || "Unknown";
-    }
+    case "last_edited_by":
+      return userName(property.last_edited_by, users);
 
     case "formula":
       return extractFormulaValue(property.formula);
@@ -101,9 +98,20 @@ export function extractPropertyValue(property: PageProperty): unknown {
       return uid.prefix ? `${uid.prefix}-${uid.number}` : String(uid.number);
     }
 
+    case "place":
+      return property.place
+        ? [property.place.name, property.place.address].filter(Boolean).join(", ") ||
+            `${property.place.lat}, ${property.place.lon}`
+        : null;
+
     default:
       return null;
   }
+}
+
+/** Notion names some users only by id; the workspace's list knows the rest. */
+function userName(user: { id: string; name?: string | null }, users?: UserMap): string {
+  return user.name || users?.get(user.id)?.name || "Unknown";
 }
 
 /**
@@ -162,6 +170,7 @@ export function extractRowRecord(
   page: PageObjectResponse,
   _schema: AnalyticsTableSchema,
   propertyColumnMap: Map<string, string>,
+  users?: UserMap,
 ): Record<string, unknown> {
   const record: Record<string, unknown> = {
     id: page.id.replace(/-/g, ""),
@@ -174,7 +183,7 @@ export function extractRowRecord(
     const colName = propertyColumnMap.get(propName);
     if (!colName) continue;
 
-    const value = extractPropertyValue(property);
+    const value = extractPropertyValue(property, users);
 
     // Date properties split into two columns
     if (property.type === "date") {
@@ -195,11 +204,14 @@ export function extractRowRecord(
  * Produce a human-readable map of property name to string value.
  * Useful for building searchable document content from page properties.
  */
-export function summarizeProperties(page: PageObjectResponse): Record<string, string> {
+export function summarizeProperties(
+  page: PageObjectResponse,
+  names: KnownNames = {},
+): Record<string, string> {
   const summary: Record<string, string> = {};
 
   for (const [propName, property] of Object.entries(page.properties)) {
-    const str = stringifyValue(property);
+    const str = stringifyValue(property, names);
     if (str) summary[propName] = str;
   }
 
@@ -208,7 +220,21 @@ export function summarizeProperties(page: PageObjectResponse): Record<string, st
 
 // ── Stringify Helper ───────────────────────────────────────────────────
 
-function stringifyValue(property: PageProperty): string {
+/** Names for what Notion gives as an id. */
+export interface KnownNames {
+  users?: UserMap;
+  /** Titles of other pages, by id without hyphens. */
+  titles?: ReadonlyMap<string, string>;
+}
+
+function stringifyValue(property: PageProperty, names: KnownNames): string {
+  if (property.type === "relation") {
+    return property.relation
+      .map(({ id }) => names.titles?.get(id.replace(/-/g, "")) || id.replace(/-/g, ""))
+      .join(", ");
+  }
+  if (property.type === "rollup") return stringifyRollup(property.rollup, names);
+
   if (property.type === "files") {
     return property.files
       .map((f) => {
@@ -220,7 +246,7 @@ function stringifyValue(property: PageProperty): string {
       .join(", ");
   }
 
-  const value = extractPropertyValue(property);
+  const value = extractPropertyValue(property, names.users);
   if (value == null) return "";
 
   if (Array.isArray(value)) {
@@ -238,4 +264,25 @@ function stringifyValue(property: PageProperty): string {
   }
 
   return String(value);
+}
+
+function stringifyRollup(
+  rollup: Extract<PageProperty, { type: "rollup" }>["rollup"],
+  names: KnownNames,
+): string {
+  switch (rollup.type) {
+    case "number":
+      return rollup.number == null ? "" : String(rollup.number);
+    case "date": {
+      const { start, end } = rollup.date ?? {};
+      return [start, end].filter(Boolean).join(" - ");
+    }
+    case "array":
+      return rollup.array
+        .map((item) => stringifyValue(item as PageProperty, names))
+        .filter(Boolean)
+        .join(", ");
+    default:
+      return "";
+  }
 }

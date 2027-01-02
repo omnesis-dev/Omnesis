@@ -86,6 +86,19 @@ describe("mapDatabaseToSchema", () => {
     expect(mapDatabaseToSchema(mockDb).dynamicColumns).toBe(true);
   });
 
+  test("describes every column by its property's name, which the column name may not hold", () => {
+    const schema = mapDatabaseToSchema({
+      ...mockDb,
+      properties: {
+        Цена: { id: "price", type: "number", number: { format: "number" } },
+        日本語: { id: "note", type: "rich_text", rich_text: {}, description: "In Japanese" },
+      },
+    } as any);
+    expect(
+      schema.columns.slice(-2).map(({ name, description }) => `${name} = ${description}`),
+    ).toEqual(["col = Цена: Number property", "col_2 = 日本語: In Japanese"]);
+  });
+
   test("primary key is ['id']", () => {
     const schema = mapDatabaseToSchema(mockDb);
     expect(schema.primaryKey).toEqual(["id"]);

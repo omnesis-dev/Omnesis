@@ -3,12 +3,13 @@
 
 import { Client, APIResponseError, APIErrorCode, RequestTimeoutError } from "@notionhq/client";
 import { createLogger, pMap, retry, type RetryOptions } from "@omnesis/core";
-import { blockFile, isFileBlock, renderFileBlock } from "./files.js";
+import { renderBlocks } from "./blocks.js";
 import type {
   BlockObjectResponse,
-  RichTextItemResponse,
-} from "@notionhq/client/build/src/api-endpoints";
-import type { NotionFile } from "./files.js";
+  PageObjectResponse,
+  UserObjectResponse,
+} from "@notionhq/client/build/src/api-endpoints.js";
+import type { BlockWithChildren, RenderedBlocks } from "./blocks.js";
 
 const log = createLogger("source:notion");
 
@@ -102,6 +103,11 @@ export function isNotionObjectNotFound(err: unknown): boolean {
   return APIResponseError.isAPIResponseError(err) && err.code === APIErrorCode.ObjectNotFound;
 }
 
+/** True if Notion refused the request's own values, such as a place in a listing it has forgotten. */
+export function isNotionValidationError(err: unknown): boolean {
+  return APIResponseError.isAPIResponseError(err) && err.code === APIErrorCode.ValidationError;
+}
+
 export interface WithRetryOptions {
   sleepFn?: (ms: number) => Promise<void>;
   maxAttempts?: number;
@@ -144,205 +150,44 @@ export async function withRetry<T>(
   return retry(fn, retryOpts);
 }
 
-// ── Helpers ────────────────────────────────────────────────────────
+// ── Property values ────────────────────────────────────────────────
 
-function richTextToMarkdown(richText: RichTextItemResponse[]): string {
-  return richText
-    .map((item) => {
-      let text = item.plain_text;
-      const { bold, italic, strikethrough, code } = item.annotations;
-      if (code) text = `\`${text}\``;
-      if (bold) text = `**${text}**`;
-      if (italic) text = `*${text}*`;
-      if (strikethrough) text = `~~${text}~~`;
-      if (item.href) text = `[${text}](${item.href})`;
-      return text;
-    })
-    .join("");
-}
+/** References of one property Notion gives with a page at most. */
+const LISTED_REFERENCES = 25;
 
-function indent(text: string, depth: number): string {
-  if (depth === 0) return text;
-  const prefix = "  ".repeat(depth);
-  return text
-    .split("\n")
-    .map((line) => (line ? prefix + line : line))
-    .join("\n");
-}
-
-// ── Block Renderer ─────────────────────────────────────────────────
-
-interface BlockWithChildren {
-  block: BlockObjectResponse;
-  children: BlockWithChildren[];
-}
-
-function renderBlock(node: BlockWithChildren, depth: number, linkedPageIds?: string[]): string {
-  const { block, children } = node;
-
-  switch (block.type) {
-    case "paragraph": {
-      const text = richTextToMarkdown(block.paragraph.rich_text);
-      const childMd = renderChildren(children, depth, linkedPageIds);
-      return indent(text, depth) + "\n" + childMd;
-    }
-
-    case "heading_1":
-      return indent(`# ${richTextToMarkdown(block.heading_1.rich_text)}`, depth) + "\n";
-
-    case "heading_2":
-      return indent(`## ${richTextToMarkdown(block.heading_2.rich_text)}`, depth) + "\n";
-
-    case "heading_3":
-      return indent(`### ${richTextToMarkdown(block.heading_3.rich_text)}`, depth) + "\n";
-
-    case "bulleted_list_item": {
-      const text = richTextToMarkdown(block.bulleted_list_item.rich_text);
-      const childMd = renderChildren(children, depth + 1);
-      return indent(`- ${text}`, depth) + "\n" + childMd;
-    }
-
-    case "numbered_list_item": {
-      const text = richTextToMarkdown(block.numbered_list_item.rich_text);
-      const childMd = renderChildren(children, depth + 1);
-      return indent(`1. ${text}`, depth) + "\n" + childMd;
-    }
-
-    case "to_do": {
-      const checked = block.to_do.checked ? "x" : " ";
-      const text = richTextToMarkdown(block.to_do.rich_text);
-      const childMd = renderChildren(children, depth + 1);
-      return indent(`- [${checked}] ${text}`, depth) + "\n" + childMd;
-    }
-
-    case "toggle": {
-      const text = richTextToMarkdown(block.toggle.rich_text);
-      const childMd = renderChildren(children, depth + 1);
-      return indent(`> ${text}`, depth) + "\n" + childMd;
-    }
-
-    case "code": {
-      const text = richTextToMarkdown(block.code.rich_text);
-      const lang = block.code.language ?? "";
-      return indent(`\`\`\`${lang}\n${text}\n\`\`\``, depth) + "\n";
-    }
-
-    case "quote": {
-      const text = richTextToMarkdown(block.quote.rich_text);
-      const childMd = renderChildren(children, depth, linkedPageIds);
-      const quoted = text
-        .split("\n")
-        .map((line) => `> ${line}`)
-        .join("\n");
-      return indent(quoted, depth) + "\n" + childMd;
-    }
-
-    case "callout": {
-      const text = richTextToMarkdown(block.callout.rich_text);
-      const childMd = renderChildren(children, depth, linkedPageIds);
-      return indent(`> ${text}`, depth) + "\n" + childMd;
-    }
-
-    case "divider":
-      return indent("---", depth) + "\n";
-
-    case "image":
-    case "video":
-    case "audio":
-    case "pdf":
-    case "file":
-      return indent(renderFileBlock(block), depth) + "\n";
-
-    case "bookmark":
-      return indent(`[bookmark](${block.bookmark.url})`, depth) + "\n";
-
-    case "embed":
-      return indent(`[embed](${block.embed.url})`, depth) + "\n";
-
-    case "equation":
-      return indent(`$$${block.equation.expression}$$`, depth) + "\n";
-
-    case "table": {
-      return renderTable(children, block.table.has_column_header, depth);
-    }
-
-    case "table_row":
-      // Handled by table parent
-      return "";
-
-    case "child_page": {
-      const childPageId = block.id.replace(/-/g, "");
-      linkedPageIds?.push(`page-${childPageId}`);
-      // No URL in markdown — intra-source links handle resolution via extra.links
-      return indent(`[child page: ${block.child_page.title}]`, depth) + "\n";
-    }
-
-    case "child_database": {
-      return indent(`[child database: ${block.child_database.title}]`, depth) + "\n";
-    }
-
-    case "link_to_page": {
-      // link_to_page has page_id, database_id, or comment_id
-      const ltp = block.link_to_page;
-      const targetId =
-        ltp.type === "page_id"
-          ? ltp.page_id
-          : ltp.type === "database_id"
-            ? ltp.database_id
-            : undefined;
-      if (targetId) {
-        linkedPageIds?.push(`page-${targetId.replace(/-/g, "")}`);
-      }
-      // No URL in markdown — intra-source links handle resolution via extra.links
-      return indent("[link to page]", depth) + "\n";
-    }
-
-    case "synced_block":
-      return renderChildren(children, depth, linkedPageIds);
-
-    case "column_list":
-    case "column":
-      return renderChildren(children, depth, linkedPageIds);
-
+function listedValues(property: PageObjectResponse["properties"][string]): readonly unknown[] {
+  switch (property.type) {
+    case "relation":
+      return property.relation;
+    case "people":
+      return property.people;
+    case "rich_text":
+      return property.rich_text;
+    case "title":
+      return property.title;
     default:
-      // breadcrumb, table_of_contents, template, link_preview, unsupported
-      return "";
+      return [];
   }
 }
 
-function renderChildren(
-  children: BlockWithChildren[],
-  depth: number,
-  linkedPageIds?: string[],
-): string {
-  return children.map((child) => renderBlock(child, depth, linkedPageIds)).join("");
+/** Whether a property may hold more values than Notion gave with the page. */
+export function mayHoldMoreValues(page: PageObjectResponse): boolean {
+  return Object.values(page.properties).some(
+    (property) => listedValues(property).length >= LISTED_REFERENCES,
+  );
 }
 
-function renderTable(rows: BlockWithChildren[], hasColumnHeader: boolean, depth: number): string {
-  const lines: string[] = [];
+// ── Page content ───────────────────────────────────────────────────
 
-  for (let i = 0; i < rows.length; i++) {
-    const block = rows[i].block;
-    if (block.type !== "table_row") continue;
+/**
+ * Requests one page's content takes at most, about a quarter of an hour at the
+ * rate Notion allows. What is left of an even larger page is not read.
+ */
+const MAX_REQUESTS_PER_PAGE = 3_000;
 
-    const cells = block.table_row.cells.map((cell) => richTextToMarkdown(cell));
-    lines.push(indent(`| ${cells.join(" | ")} |`, depth));
-
-    if (i === 0 && hasColumnHeader) {
-      const separator = cells.map(() => "---").join(" | ");
-      lines.push(indent(`| ${separator} |`, depth));
-    }
-  }
-
-  return lines.join("\n") + "\n";
-}
-
-/** The Notion-hosted files anywhere in a page, in reading order. */
-function collectFiles(nodes: BlockWithChildren[]): NotionFile[] {
-  return nodes.flatMap(({ block, children }) => {
-    const file = isFileBlock(block) ? blockFile(block) : undefined;
-    return [...(file ? [file] : []), ...collectFiles(children)];
-  });
+interface Coverage {
+  complete: boolean;
+  requestsLeft: number;
 }
 
 /** A nested page or database is read on its own, never as part of the page it sits in. */
@@ -350,12 +195,11 @@ function isReadOnItsOwn(block: BlockObjectResponse): boolean {
   return block.type === "child_page" || block.type === "child_database";
 }
 
-/** What a page holds, as one read of its blocks found it. */
-export interface PageContent {
-  markdown: string;
-  linkedPageIds: string[];
-  /** The files Notion hosts for the page; their addresses expire within the hour. */
-  files: NotionFile[];
+/**
+ * What a page holds, as one read of its blocks found it. The addresses of its
+ * files expire within the hour.
+ */
+export interface PageContent extends RenderedBlocks {
   /** False when Notion would not return some of the page's blocks. */
   complete: boolean;
 }
@@ -432,11 +276,9 @@ export class NotionClient {
   }
 
   async getPageContent(pageId: string): Promise<PageContent> {
-    const coverage = { complete: true };
+    const coverage: Coverage = { complete: true, requestsLeft: MAX_REQUESTS_PER_PAGE };
     const tree = await this.fetchBlockTree(pageId, coverage);
-    const linkedPageIds: string[] = [];
-    const markdown = renderChildren(tree, 0, linkedPageIds).trim();
-    return { markdown, linkedPageIds, files: collectFiles(tree), complete: coverage.complete };
+    return { ...renderBlocks(tree), complete: coverage.complete };
   }
 
   async getDatabase(databaseId: string, dataSourceId?: string) {
@@ -452,7 +294,16 @@ export class NotionClient {
     startCursor?: string,
     lastEditedAfter?: string,
     dataSourceId?: string,
+    createdFrom?: string,
   ) {
+    const conditions = [
+      ...(lastEditedAfter
+        ? [{ timestamp: "last_edited_time", last_edited_time: { after: lastEditedAfter } } as const]
+        : []),
+      ...(createdFrom
+        ? [{ timestamp: "created_time", created_time: { on_or_after: createdFrom } } as const]
+        : []),
+    ];
     return this.retry("queryDatabase", async () => {
       const resolvedDataSourceId =
         dataSourceId ?? (await this.resolvePrimaryDataSourceId(databaseId));
@@ -460,18 +311,67 @@ export class NotionClient {
         data_source_id: resolvedDataSourceId,
         page_size: 100,
         start_cursor: startCursor,
-        filter: lastEditedAfter
-          ? {
-              timestamp: "last_edited_time",
-              last_edited_time: { after: lastEditedAfter },
-            }
-          : undefined,
+        // An edit made while the rows are listed does not move a row along.
+        sorts: [{ timestamp: "created_time", direction: "ascending" }],
+        filter: conditions.length > 1 ? { and: conditions } : conditions[0],
       });
     });
   }
 
+  /** The data sources a database holds, in its own order. */
+  async getDataSourceIds(databaseId: string): Promise<string[]> {
+    const database = await this.retry("getDataSourceIds", () =>
+      this.client.databases.retrieve({ database_id: databaseId }),
+    );
+    return "data_sources" in database ? database.data_sources.map(({ id }) => id) : [];
+  }
+
+  /** A page with every value of its properties, asked for where the page lists only the first. */
+  async completeProperties(page: PageObjectResponse): Promise<PageObjectResponse> {
+    const properties = { ...page.properties };
+    for (const [name, property] of Object.entries(page.properties)) {
+      const listed = listedValues(property);
+      if (listed.length < LISTED_REFERENCES) continue;
+      const all = await this.propertyItems(page.id, property.id, property.type);
+      if (all.length > listed.length) {
+        properties[name] = { ...property, [property.type]: all } as typeof property;
+      }
+    }
+    return { ...page, properties };
+  }
+
+  private async propertyItems(pageId: string, propertyId: string, type: string) {
+    const items: unknown[] = [];
+    let cursor: string | undefined;
+    do {
+      const response = await this.retry("getPageProperty", () =>
+        this.client.pages.properties.retrieve({
+          page_id: pageId,
+          property_id: propertyId,
+          page_size: 100,
+          start_cursor: cursor,
+        }),
+      );
+      if (response.object !== "list") break;
+      for (const item of response.results) {
+        items.push((item as unknown as Record<string, unknown>)[type]);
+      }
+      cursor = response.has_more ? (response.next_cursor ?? undefined) : undefined;
+    } while (cursor);
+    return items;
+  }
+
   async listUsers() {
-    return this.retry("listUsers", () => this.client.users.list({}));
+    const users: UserObjectResponse[] = [];
+    let cursor: string | undefined;
+    do {
+      const response = await this.retry("listUsers", () =>
+        this.client.users.list({ page_size: 100, start_cursor: cursor }),
+      );
+      users.push(...response.results);
+      cursor = response.has_more ? (response.next_cursor ?? undefined) : undefined;
+    } while (cursor);
+    return users;
   }
 
   /**
@@ -498,10 +398,7 @@ export class NotionClient {
   }
 
   /** `coverage.complete` turns false when Notion leaves out any of the blocks. */
-  private async fetchBlockTree(
-    blockId: string,
-    coverage: { complete: boolean },
-  ): Promise<BlockWithChildren[]> {
+  private async fetchBlockTree(blockId: string, coverage: Coverage): Promise<BlockWithChildren[]> {
     const blocks = await this.fetchAllBlocks(blockId, coverage);
     // Fetch sibling subtrees in bounded parallel — sequential recursion
     // was N round-trips deep for an N-level page (cracking open every
@@ -528,12 +425,12 @@ export class NotionClient {
    */
   private async fetchChildTree(
     block: BlockObjectResponse,
-    coverage: { complete: boolean },
+    coverage: Coverage,
   ): Promise<BlockWithChildren[]> {
     try {
       return await this.fetchBlockTree(block.id, coverage);
     } catch (err) {
-      if (!isInaccessibleNotionError(err)) throw err;
+      if (!isInaccessibleNotionError(err) && !isNotionValidationError(err)) throw err;
       coverage.complete = false;
       log.warn(
         `Children of ${block.type} block ${block.id} are not readable; rendered without them`,
@@ -544,12 +441,16 @@ export class NotionClient {
 
   private async fetchAllBlocks(
     blockId: string,
-    coverage: { complete: boolean },
+    coverage: Coverage,
   ): Promise<BlockObjectResponse[]> {
     const blocks: BlockObjectResponse[] = [];
     let cursor: string | undefined;
 
     do {
+      if (coverage.requestsLeft-- <= 0) {
+        coverage.complete = false;
+        break;
+      }
       const response = await this.getPageBlocks(blockId, cursor);
       for (const result of response.results) {
         // The API can return PartialBlockObjectResponse (just id+object) — skip those

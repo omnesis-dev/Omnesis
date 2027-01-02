@@ -5,18 +5,61 @@ import { createLogger, toErrorMessage } from "@omnesis/core";
 import { APIResponseError, APIErrorCode } from "@notionhq/client";
 import { SnapshotEnumeration } from "@omnesis/source-sdk";
 import { mapNotionApiError } from "./api-error.js";
-import { mapDatabaseToSchema, extractDatabaseTitle } from "./schema-mapper.js";
+import { mapDatabaseToSchema, extractDatabaseTitle, tableNameOf } from "./schema-mapper.js";
 import {
   extractRowRecord,
   buildPropertyColumnMap,
   summarizeProperties,
 } from "./property-extractor.js";
-import { databaseSummaryToDocument, databaseRowToDocument, rowExternalId } from "./normalizer.js";
-import { INCREMENTAL_MARGIN_MS, shouldEnterSnapshotMode } from "./snapshot-state.js";
-import { isInaccessibleNotionError, type NotionClient } from "./client.js";
+import {
+  databaseExternalId,
+  databaseRowToDocument,
+  databaseSummaryToDocument,
+  extractPageTitle,
+  rowExternalId,
+} from "./normalizer.js";
+import {
+  REREADS_PER_PASS,
+  UNREAD,
+  allDue,
+  dueIds,
+  failedRead,
+  fingerprint,
+  hasDue,
+  isAboutOneObject,
+  isFullPage,
+  isNoAnswer,
+  isTrashed,
+  lookUpPage,
+  plainId,
+  sameEdit,
+  standingOf,
+  unreadableIssues,
+  type Ledger,
+} from "./ledger.js";
+import {
+  INCREMENTAL_MARGIN_MS,
+  MISSING_SNAPSHOT_INTERVAL_MS,
+  SNAPSHOT_INTERVAL_MS,
+  isSnapshotDue,
+} from "./snapshot-state.js";
+import {
+  isInaccessibleNotionError,
+  isNotionValidationError,
+  mayHoldMoreValues,
+  type NotionClient,
+  type PageContent,
+} from "./client.js";
 import { propertyFiles } from "./files.js";
+import { StepLimit } from "./step-limit.js";
 import type { AttachedFiles, FileBudget, NotionFileReader } from "./file-reader.js";
-import type { NotionDatabasesCursor, DatabaseMeta, UserMap, SkippedDatabase } from "./types.js";
+import type {
+  NotionDatabasesCursor,
+  DatabaseMeta,
+  DatabaseWalk,
+  UserMap,
+  SkippedDatabase,
+} from "./types.js";
 import type {
   PageObjectResponse,
   DataSourceObjectResponse,
@@ -33,17 +76,21 @@ import type { ProviderId, SourceId, DocumentInput, SyncIssue } from "@omnesis/ty
 const log = createLogger("source:notion-databases");
 
 // ── Tunables ───────────────────────────────────────────────────────
-//
-// Notion's `search` endpoint is the loudest part of every sync cycle (one
-// request per up-to-100 databases) and its results are essentially static
-// minute-to-minute for any one workspace. We cache the discovered list in
-// the cursor and only re-list when this TTL has elapsed. New / newly-shared
-// databases are picked up on the next re-list.
-const DISCOVERY_TTL_MS = 60 * 60 * 1000; // 1 hour
 
-// `INCREMENTAL_MARGIN_MS` and `SNAPSHOT_INTERVAL_MS` live in
-// `./snapshot-state.ts` so `pages.ts` and this file can't drift on the
-// cadence numbers.
+/**
+ * Up to this many rows a database is listed in full on every pass, a hundred
+ * rows to a request, which shows a row that was deleted, restored or moved and
+ * a formula that changed. A larger one is asked for its edited rows, and
+ * listed in full when a snapshot is due.
+ */
+const FULL_LISTING_ROWS = 10_000;
+
+/**
+ * Rows of one listing page whose own page is read again though nobody edited
+ * them: a formula, a rollup or a related title changed. A formula that holds
+ * the current time changes on every pass, so the rest wait.
+ */
+const RECOMPUTED_READS_PER_PAGE = 25;
 
 // Backoff schedule for databases that returned 404/403 (transiently
 // unshared, archived parent, permission propagation lag). After N
@@ -56,12 +103,18 @@ const SKIP_BACKOFF_MS = [
 ];
 
 /**
+ * How long a database Notion answers "not found" for is followed. By then the
+ * gateway has deleted it, or its snapshots have failed for a week.
+ */
+const FORGET_MISSING_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
  * Why a rewalk that started behind an incomplete discovery cannot vouch for
  * the workspace. The database is missing from the list that says what
  * "everything" is, so no per-database gap can carry it.
  */
 const DISCOVERY_HOLE_REASON =
-  "discovery returned a database Notion would not describe, so it never entered the database list";
+  "Notion did not describe every database, so at least one never entered the database list";
 
 function computeSkipBackoff(failures: number): number {
   const idx = Math.min(failures - 1, SKIP_BACKOFF_MS.length - 1);
@@ -74,15 +127,6 @@ function isFullDatabase(result: unknown): result is DataSourceObjectResponse {
     result !== null &&
     "properties" in result &&
     (result as { object?: string }).object === "data_source"
-  );
-}
-
-function isFullPage(result: unknown): result is PageObjectResponse {
-  return (
-    typeof result === "object" &&
-    result !== null &&
-    "properties" in result &&
-    (result as { object?: string }).object === "page"
   );
 }
 
@@ -112,6 +156,11 @@ function isTransientServerError(err: unknown): boolean {
   return false;
 }
 
+/** Whether a database that failed this way is left for later while the rest goes on. */
+function isSkippable(err: unknown): boolean {
+  return isAboutOneObject(err) || isTransientServerError(err);
+}
+
 export class NotionDatabasesSource {
   private client: NotionClient;
   private sourceId: SourceId;
@@ -121,6 +170,9 @@ export class NotionDatabasesSource {
   private selfUserId?: string;
   private now: () => number;
   private files?: NotionFileReader;
+  private readonly movedIn: Set<string>;
+  /** Titles of the rows seen so far, by id, to name what a relation points at. */
+  private readonly titles = new Map<string, string>();
 
   constructor(
     client: NotionClient,
@@ -133,6 +185,8 @@ export class NotionDatabasesSource {
       selfUserId?: string;
       /** Reads the files in the rows' properties; without it rows only name them. */
       files?: NotionFileReader;
+      /** Data sources the pages source has seen a page move into. */
+      movedIn?: Set<string>;
     } = {},
   ) {
     this.client = client;
@@ -143,6 +197,7 @@ export class NotionDatabasesSource {
     this.selfUserId = opts.selfUserId;
     this.now = opts.nowFn ?? Date.now;
     this.files = opts.files;
+    this.movedIn = opts.movedIn ?? new Set();
   }
 
   /** Read every row's files again from the next sync on. */
@@ -186,18 +241,26 @@ export class NotionDatabasesSource {
   /** A row as its document, with the documents of its files. */
   private async renderRow(
     page: PageObjectResponse,
+    content: PageContent,
     db: DatabaseMeta,
     budget: FileBudget | undefined,
     signal: AbortSignal | undefined,
   ): Promise<AttachedFiles> {
+    await this.learnRelatedTitles(page, signal);
+    const names = { users: this.userMap, titles: this.titles };
     const rowDoc = databaseRowToDocument(
       page,
-      Object.entries(summarizeProperties(page)).map(([name, value]) => ({ name, value })),
+      Object.entries(summarizeProperties(page, names)).map(([name, value]) => ({ name, value })),
       db.title,
       this.sourceId,
       this.providerId,
       this.userMap,
-      { selfUserId: this.selfUserId, databaseId: db.id, dataSourceId: db.dataSourceId },
+      {
+        selfUserId: this.selfUserId,
+        databaseId: db.id,
+        dataSourceId: db.dataSourceId,
+        body: content,
+      },
     );
     const parent = { ...rowDoc, partitionKey: db.id };
     if (!this.files || !budget) return { parent, documents: [], deletedExternalIds: [] };
@@ -206,8 +269,8 @@ export class NotionDatabasesSource {
       {
         notionId: page.id,
         editedAt: page.last_edited_time,
-        files: propertyFiles(page),
-        complete: true,
+        files: [...propertyFiles(page), ...content.files],
+        complete: content.complete,
       },
       budget,
       signal,
@@ -225,8 +288,6 @@ export class NotionDatabasesSource {
     signal: AbortSignal | undefined,
   ): Promise<Pick<AttachedFiles, "documents" | "deletedExternalIds">> {
     const files = this.files!;
-    const byDataSource = new Map(databases.map((db) => [db.dataSourceId, db]));
-    const byId = new Map(databases.map((db) => [db.id, db]));
     const documents: DocumentInput[] = [];
     const deletedExternalIds: string[] = [];
     for (const { parentId, notionId } of files.waiting()) {
@@ -234,18 +295,14 @@ export class NotionDatabasesSource {
       signal?.throwIfAborted();
       try {
         const page = await this.client.getPage(notionId);
-        const db = isFullPage(page)
-          ? page.parent.type === "data_source_id"
-            ? byDataSource.get(page.parent.data_source_id)
-            : page.parent.type === "database_id"
-              ? byId.get(page.parent.database_id)
-              : undefined
-          : undefined;
-        if (!isFullPage(page) || !db || page.archived || page.in_trash || this.isTooOld(page)) {
+        const db = isFullPage(page) ? this.homeOf(page, databases) : undefined;
+        if (!isFullPage(page) || !db || isTrashed(page) || this.isTooOld(page)) {
           await files.postpone(parentId);
           continue;
         }
-        const read = await this.renderRow(page, db, budget, signal);
+        const whole = mayHoldMoreValues(page) ? await this.client.completeProperties(page) : page;
+        const content = await this.client.getPageContent(page.id);
+        const read = await this.renderRow(whole, content, db, budget, signal);
         documents.push(read.parent, ...read.documents);
         deletedExternalIds.push(...read.deletedExternalIds);
       } catch (err) {
@@ -258,6 +315,40 @@ export class NotionDatabasesSource {
       }
     }
     return { documents, deletedExternalIds };
+  }
+
+  /** The database a row is in, among those this pass reads. */
+  private homeOf(
+    page: PageObjectResponse,
+    databases: readonly DatabaseMeta[],
+  ): DatabaseMeta | undefined {
+    const { parent } = page;
+    if (parent.type === "data_source_id") {
+      const { data_source_id: id, database_id: databaseId } = parent;
+      return databases.find((db) =>
+        db.dataSourceId ? db.dataSourceId === id : db.id === databaseId,
+      );
+    }
+    if (parent.type === "database_id") return databases.find((db) => db.id === parent.database_id);
+    return undefined;
+  }
+
+  /** Notion gives a relation as ids. Look up the titles that are not known yet. */
+  private async learnRelatedTitles(
+    page: PageObjectResponse,
+    signal: AbortSignal | undefined,
+  ): Promise<void> {
+    const related = Object.values(page.properties).flatMap((property) =>
+      property.type === "relation" ? property.relation.map(({ id }) => plainId(id)) : [],
+    );
+    for (const id of new Set(related)) {
+      if (this.titles.has(id)) continue;
+      signal?.throwIfAborted();
+      const found = await lookUpPage(this.client, id);
+      // One Notion did not answer for is asked about again next time.
+      if (found.kind === "exists") this.titles.set(id, extractPageTitle(found.page));
+      else if (found.kind !== "unknown") this.titles.set(id, "");
+    }
   }
 
   private isTooOld(page: PageObjectResponse): boolean {
@@ -283,74 +374,22 @@ export class NotionDatabasesSource {
     if (cursor.phase === "sync-db") {
       return this.syncDbPhase(cursor, budget, signal);
     }
-    // phase === "done"
-    if (this.isDiscoveryCacheFresh(cursor)) {
-      const ageMin = Math.floor((this.now() - new Date(cursor.discoveredAt!).getTime()) / 60_000);
-      // Decide on snapshot mode at the entry point so the same flag
-      // rides through every sync-db page until the rewalk completes.
-      const inSnapshotMode = this.shouldStartSnapshot(cursor);
-      log.info(
-        `Discovery cache fresh (${ageMin}m old, ${cursor.databases.length} dbs) — skipping search, jumping to sync-db${inSnapshotMode ? " (SNAPSHOT mode)" : ""}`,
-      );
-      return this.syncDbPhase(
-        {
-          ...cursor,
-          phase: "sync-db",
-          passStartedAt: new Date(this.now()).toISOString(),
-          currentDbIndex: 0,
-          dbPageCursor: undefined,
-          emittedSummary: false,
-          inSnapshotMode,
-          snapshot: inSnapshotMode
-            ? cursor.discoveryIncomplete
-              ? { blindSpot: DISCOVERY_HOLE_REASON }
-              : {}
-            : cursor.snapshot,
-          // Reset the in-progress per-table present set when a fresh rewalk
-          // starts; keep `lastSnapshotRowIdsByTable` as the diff baseline.
-          snapshotRowIdsByTable: inSnapshotMode ? {} : cursor.snapshotRowIdsByTable,
-        },
-        budget,
-        signal,
-      );
-    }
-    // Cache stale → restart discovery, preserving lastSyncTime / skippedDbs /
-    // summaryHashes so incremental state survives the re-list.
+    // phase === "done": a new pass, which lists the databases first.
     return this.discoverPhase({
       ...cursor,
       phase: "discover",
       passStartedAt: new Date(this.now()).toISOString(),
-      previousDatabaseIds: [
-        ...new Set([
-          ...(cursor.previousDatabaseIds ?? []),
-          ...cursor.databases.map((database) => database.id),
-        ]),
+      // Of a database named twice the last one counts, which is the newer.
+      previousDatabases: [
+        ...new Map(
+          [...(cursor.previousDatabases ?? []), ...cursor.databases].map((db) => [db.id, db]),
+        ).values(),
       ],
       databases: [],
       currentDbIndex: 0,
       discoveryCursor: undefined,
       discoveryIncomplete: undefined,
     });
-  }
-
-  private isDiscoveryCacheFresh(cursor: NotionDatabasesCursor): boolean {
-    if (!cursor.discoveredAt || cursor.databases.length === 0) return false;
-    const ageMs = this.now() - new Date(cursor.discoveredAt).getTime();
-    return ageMs < DISCOVERY_TTL_MS;
-  }
-
-  private shouldStartSnapshot(cursor: NotionDatabasesCursor): boolean {
-    // The shared `shouldEnterSnapshotMode` helper expects the
-    // `snapshotMode` cursor field name; databases use `inSnapshotMode`
-    // (kept distinct because the rewalk is rooted at a different cursor
-    // shape). Map it once here so the cadence logic stays single-sourced.
-    return shouldEnterSnapshotMode(
-      {
-        snapshotMode: cursor.inSnapshotMode,
-        lastSnapshotAt: cursor.lastSnapshotAt,
-      },
-      this.now,
-    );
   }
 
   // ── Discovery Phase ─────────────────────────────────────────────────
@@ -364,9 +403,27 @@ export class NotionDatabasesSource {
       currentDbIndex: 0,
     };
 
-    const response = await this.client.searchDatabases(currentCursor.discoveryCursor);
+    let response;
+    try {
+      response = await this.client.searchDatabases(currentCursor.discoveryCursor);
+    } catch (err) {
+      if (!currentCursor.discoveryCursor || !isNotionValidationError(err)) throw err;
+      log.warn("Notion no longer accepts the saved place in the list of databases; starting over");
+      // The second time in a row, the next sync does.
+      const hasMore = !currentCursor.discoveryStartedOver;
+      return {
+        cursor: {
+          ...currentCursor,
+          databases: [],
+          discoveryCursor: undefined,
+          discoveryIncomplete: undefined,
+          discoveryStartedOver: hasMore || undefined,
+        },
+        hasMore,
+      };
+    }
 
-    const newDatabases: DatabaseMeta[] = [...currentCursor.databases];
+    const found: DatabaseMeta[] = [...currentCursor.databases];
 
     let undescribedDatabases = 0;
     for (const result of response.results) {
@@ -379,14 +436,8 @@ export class NotionDatabasesSource {
       }
 
       // Skip archived or trashed databases
-      if (result.archived || ("in_trash" in result && result.in_trash)) continue;
-
-      newDatabases.push({
-        id: result.parent.database_id,
-        dataSourceId: result.id,
-        title: extractDatabaseTitle(result),
-        lastEditedTime: result.last_edited_time,
-      });
+      if (isTrashed(result)) continue;
+      found.push(metaOf(result));
     }
 
     if (response.has_more && response.next_cursor) {
@@ -394,12 +445,12 @@ export class NotionDatabasesSource {
       const newCursor: NotionDatabasesCursor = {
         ...currentCursor,
         phase: "discover",
-        databases: newDatabases,
+        databases: found,
         discoveryCursor: response.next_cursor,
         discoveryIncomplete: this.carryDiscoveryHole(currentCursor, undescribedDatabases),
       };
 
-      log.info(`Discovered ${newDatabases.length} databases so far (has more)`);
+      log.info(`Discovered ${found.length} databases so far (has more)`);
 
       return {
         cursor: newCursor,
@@ -408,26 +459,31 @@ export class NotionDatabasesSource {
     }
 
     // Discovery complete — transition to sync-db
+    const newDatabases = await this.nameDataSources(found, currentCursor.previousDatabases ?? []);
     log.info(`Discovery complete: ${newDatabases.length} databases found`);
 
-    const discoveredAt = new Date(this.now()).toISOString();
     const discoveryHole =
-      response.has_more || this.carryDiscoveryHole(currentCursor, undescribedDatabases) === true;
+      response.has_more ||
+      response.request_status?.type === "incomplete" ||
+      this.carryDiscoveryHole(currentCursor, undescribedDatabases) === true;
+    const gone = await this.settleAbsentDatabases(currentCursor, newDatabases, discoveryHole);
     const known = new Set(newDatabases.map((d) => d.id));
-    const missingDatabaseIds = [
-      ...new Set([
-        ...(currentCursor.missingDatabaseIds ?? []),
-        ...(!discoveryHole ? (currentCursor.previousDatabaseIds ?? []) : []),
-      ]),
-    ].filter((id) => !known.has(id));
-    // Empty baselines retain which tables were actually registered. Missing
-    // databases need repeated empty snapshots to mature gateway deadlines.
-    const retainedRowIds = { ...currentCursor.lastSnapshotRowIdsByTable };
-    if (!discoveryHole)
-      for (const id of missingDatabaseIds) {
-        const table = `notion_${id.replace(/-/g, "")}`;
-        if (Object.hasOwn(retainedRowIds, table)) retainedRowIds[table] = [];
-      }
+    const now = this.now();
+    const { rows } = gone;
+    const missingSince: Record<string, string> = {};
+    for (const id of [...(currentCursor.missingDatabaseIds ?? []), ...gone.missing]) {
+      if (known.has(id)) continue;
+      const since = currentCursor.missingSince?.[id] ?? new Date(now).toISOString();
+      if (now - Date.parse(since) < FORGET_MISSING_MS) missingSince[id] = since;
+      else delete rows[tableNameOf(id)];
+    }
+    const missingDatabaseIds = Object.keys(missingSince);
+    const removal = {
+      ...(gone.deletedExternalIds.length > 0
+        ? { deletedExternalIds: gone.deletedExternalIds }
+        : {}),
+      ...(gone.analytics.length > 0 ? { analytics: gone.analytics } : {}),
+    };
 
     if (newDatabases.length === 0) {
       // Through `finishRewalk` like every other exit to `done`. A rewalk that
@@ -439,13 +495,17 @@ export class NotionDatabasesSource {
         phase: "done",
         databases: [],
         currentDbIndex: 0,
-        discoveredAt,
         inSnapshotMode: true,
         missingDatabaseIds,
-        lastSnapshotRowIdsByTable: retainedRowIds,
-        previousDatabaseIds: discoveryHole ? currentCursor.previousDatabaseIds : undefined,
+        missingSince,
+        rows,
+        summaryHashes: undefined,
+        skippedDbs: undefined,
+        previousDatabases: gone.unsettled,
+        unsettledSince: gone.unsettledSince,
         snapshot: discoveryHole ? { blindSpot: DISCOVERY_HOLE_REASON } : {},
         discoveryCursor: undefined,
+        discoveryStartedOver: undefined,
         discoveryIncomplete: discoveryHole || undefined,
       });
       return {
@@ -456,8 +516,10 @@ export class NotionDatabasesSource {
           ? { membershipCoverage: "all-history" as const }
           : {}),
         presentClaims: finished.presentClaims,
-        analytics: finished.analytics,
-        issues: finished.issues,
+        ...removal,
+        analytics: [...(removal.analytics ?? []), ...(finished.analytics ?? [])],
+        // A workspace without databases has nothing to withhold.
+        issues: discoveryHole || missingDatabaseIds.length > 0 ? finished.issues : [],
       };
     }
 
@@ -466,9 +528,21 @@ export class NotionDatabasesSource {
     const trimmedSummaryHashes = trimMap(currentCursor.summaryHashes, known);
     const trimmedSkippedDbs = trimMap(currentCursor.skippedDbs, known);
 
-    // Decide whether this freshly-discovered cycle should run as a
-    // snapshot rewalk. Same gating as the cache-fresh fast-path.
-    const inSnapshotMode = missingDatabaseIds.length > 0 || this.shouldStartSnapshot(currentCursor);
+    // Once a day the turn of every row comes to be read again, and every row
+    // is written again. Everything is named to the gateway once a day too, and
+    // more often while a database is missing or cannot be read.
+    const everythingIsDue = isSnapshotDue(currentCursor.lastReadAt, SNAPSHOT_INTERVAL_MS, now);
+    const inSnapshotMode =
+      everythingIsDue ||
+      Boolean(currentCursor.inSnapshotMode) ||
+      gone.missing.length > 0 ||
+      isSnapshotDue(
+        currentCursor.lastSnapshotAt,
+        missingDatabaseIds.length > 0 || trimmedSkippedDbs || discoveryHole
+          ? MISSING_SNAPSHOT_INTERVAL_MS
+          : SNAPSHOT_INTERVAL_MS,
+        now,
+      );
     if (discoveryHole && inSnapshotMode) {
       log.warn(
         "Discovery could not describe at least one database — the rewalk starting now cannot " +
@@ -476,19 +550,36 @@ export class NotionDatabasesSource {
       );
     }
 
+    // The smallest first, so that a large one does not use up the rereads of
+    // every pass while the others wait.
+    const sizeOf = ({ id }: DatabaseMeta) => Object.keys(rows[tableNameOf(id)] ?? {}).length;
+    const sizes = new Map(newDatabases.map((db) => [db, sizeOf(db)]));
+    newDatabases.sort((a, b) => sizes.get(a)! - sizes.get(b)!);
+
     const syncCursor: NotionDatabasesCursor = {
       phase: "sync-db",
       databases: newDatabases,
       missingDatabaseIds,
-      previousDatabaseIds: discoveryHole ? currentCursor.previousDatabaseIds : undefined,
+      missingSince,
+      previousDatabases: gone.unsettled,
+      unsettledSince: gone.unsettledSince,
       currentDbIndex: 0,
       lastSyncTime: currentCursor.lastSyncTime,
       passStartedAt: currentCursor.passStartedAt,
-      discoveredAt,
       discoveryCursor: undefined,
       skippedDbs: trimmedSkippedDbs,
-      summaryHashes: trimmedSummaryHashes,
+      summaryHashes: everythingIsDue ? undefined : trimmedSummaryHashes,
       lastSnapshotAt: currentCursor.lastSnapshotAt,
+      lastReadAt: everythingIsDue ? new Date(now).toISOString() : currentCursor.lastReadAt,
+      rereadsLeft: REREADS_PER_PASS,
+      relist: [
+        ...new Set([
+          ...(currentCursor.relist ?? []).filter((id) => known.has(id)),
+          ...newDatabases
+            .filter(({ dataSourceId }) => dataSourceId && this.movedIn.has(dataSourceId))
+            .map(({ id }) => id),
+        ]),
+      ],
       inSnapshotMode,
       // A rewalk starting behind a discovery that could not describe every
       // database it was handed is already incomplete on its first step: the
@@ -499,19 +590,143 @@ export class NotionDatabasesSource {
           ? { blindSpot: DISCOVERY_HOLE_REASON }
           : {}
         : undefined,
-      // Cached discoveries retain their uncertainty until a complete search
-      // replaces them; a retrying rewalk cannot repair a missing partition.
       discoveryIncomplete: discoveryHole || undefined,
-      // Carry the diff baseline across re-discovery;
-      // start a clean in-progress accumulator when a rewalk begins.
-      lastSnapshotRowIdsByTable: retainedRowIds,
-      snapshotRowIdsByTable: inSnapshotMode ? {} : currentCursor.snapshotRowIdsByTable,
+      rows: everythingIsDue
+        ? Object.fromEntries(
+            // A large database, or one out of reach, first ends the turns it is at.
+            Object.entries(rows).map(([table, ledger]) => [
+              table,
+              hasDue(ledger) ? ledger : allDue(ledger),
+            ]),
+          )
+        : rows,
     };
 
     return {
       cursor: syncCursor,
       hasMore: true,
+      ...removal,
     };
+  }
+
+  /**
+   * Give each data source the id its table and documents are named after. A
+   * database nearly always holds one, which goes by the database's own id. Of
+   * several the first does, and the others go by their own. A data source keeps
+   * the id it has had, whatever the listing leaves out today.
+   */
+  private async nameDataSources(
+    found: readonly DatabaseMeta[],
+    previous: readonly DatabaseMeta[],
+  ): Promise<DatabaseMeta[]> {
+    const names = new Map<string, string>();
+    const taken = new Set<string>();
+    for (const { id, dataSourceId } of previous) {
+      if (!dataSourceId || taken.has(id)) continue;
+      names.set(dataSourceId, id);
+      taken.add(id);
+    }
+    const unnamed = new Map<string, DatabaseMeta[]>();
+    for (const db of found) {
+      if (!db.dataSourceId || names.has(db.dataSourceId)) continue;
+      unnamed.set(db.id, [...(unnamed.get(db.id) ?? []), db]);
+    }
+    for (const [databaseId, members] of unnamed) {
+      let first = members[0]!.dataSourceId;
+      if (members.length > 1) {
+        try {
+          const order = await this.client.getDataSourceIds(databaseId);
+          first = order.find((id) => members.some((db) => db.dataSourceId === id)) ?? first;
+        } catch (err) {
+          if (!isAboutOneObject(err)) throw err;
+        }
+      }
+      for (const { dataSourceId } of members) {
+        if (!dataSourceId) continue;
+        const own = dataSourceId !== first || taken.has(databaseId);
+        names.set(dataSourceId, own ? dataSourceId : databaseId);
+      }
+    }
+    return found.map((db) => ({ ...db, id: names.get(db.dataSourceId ?? "") ?? db.id }));
+  }
+
+  /**
+   * Find out what became of the databases the discovery no longer lists, and
+   * put those that are there all the same back on the list, as right after a
+   * move. One in the trash is deleted now with its rows. One Notion does not
+   * find is left to the snapshots. While no discovery is complete there are none
+   * that could delete it, so it is deleted once it has stayed away for a week.
+   */
+  private async settleAbsentDatabases(
+    cursor: NotionDatabasesCursor,
+    databases: DatabaseMeta[],
+    incomplete: boolean,
+  ) {
+    const rows = { ...cursor.rows };
+    const missing: string[] = [];
+    const unsettled: DatabaseMeta[] = [];
+    const unsettledSince: Record<string, string> = {};
+    const deletedExternalIds: string[] = [];
+    const analytics: TableWrite[] = [];
+    const listed = new Set(databases.map((db) => db.id));
+    const before = new Map(cursor.previousDatabases?.map((db) => [db.id, db]));
+    for (const db of before.values()) {
+      if (listed.has(db.id) || cursor.missingDatabaseIds?.includes(db.id)) continue;
+      const table = tableNameOf(db.id);
+      let found;
+      let gone = false;
+      try {
+        found = await this.client.getDatabase(db.id, db.dataSourceId);
+      } catch (err) {
+        if (isInaccessibleNotionError(err)) {
+          if (!incomplete) {
+            missing.push(db.id);
+            // The empty record keeps the table in the snapshots.
+            if (rows[table]) rows[table] = {};
+            continue;
+          }
+          const since = cursor.unsettledSince?.[db.id] ?? new Date(this.now()).toISOString();
+          if (this.now() - Date.parse(since) < FORGET_MISSING_MS) {
+            unsettled.push(db);
+            unsettledSince[db.id] = since;
+            continue;
+          }
+          gone = true;
+        } else if (!isSkippable(err)) throw err;
+      }
+      if (!gone && (!found || !isFullDatabase(found) || !isTrashed(found))) {
+        databases.push(db);
+        continue;
+      }
+      const ids = Object.keys(rows[table] ?? {});
+      delete rows[table];
+      // A row that was moved to another database before keeps its document.
+      const elsewhere = new Set(Object.values(rows).flatMap((ledger) => Object.keys(ledger)));
+      log.info(
+        `Db "${db.title}" is ${gone ? "gone" : "in the trash"}: deleting it and its ${ids.length} rows`,
+      );
+      deletedExternalIds.push(
+        databaseExternalId(db.id),
+        ...ids.filter((id) => !elsewhere.has(id)).flatMap((id) => this.documentsOfRow(id)),
+      );
+      if (ids.length > 0) {
+        analytics.push({ tableName: table, records: [], deletedKeys: ids.map((id) => ({ id })) });
+      }
+    }
+    return {
+      rows,
+      missing,
+      unsettled: unsettled.length > 0 ? unsettled : undefined,
+      unsettledSince: unsettled.length > 0 ? unsettledSince : undefined,
+      deletedExternalIds,
+      analytics,
+    };
+  }
+
+  /** The documents a row has: its own and those of its files. */
+  private documentsOfRow(id: string): string[] {
+    const externalId = rowExternalId(id);
+    return [externalId, ...(this.files?.presentIds(externalId) ?? [])];
   }
 
   // ── Sync Db Phase ─────────────────────────────────────────────
@@ -547,7 +762,7 @@ export class NotionDatabasesSource {
     try {
       dbResponse = await this.client.getDatabase(db.id, db.dataSourceId);
     } catch (err) {
-      if (isInaccessibleNotionError(err) || isTransientServerError(err)) {
+      if (isSkippable(err)) {
         // Transient 5xx / network errors get the same skip-with-backoff
         // treatment as 404s — the next sync retries this DB after the
         // cooldown rather than failing the entire multi-DB sync and
@@ -564,31 +779,64 @@ export class NotionDatabasesSource {
     }
 
     const fullDb = dbResponse;
-    const schema = mapDatabaseToSchema(fullDb);
+    const schema = mapDatabaseToSchema(fullDb, db.id);
+    const title = extractDatabaseTitle(fullDb);
     const propertyColumnMap = buildPropertyColumnMap(fullDb);
 
-    // Apply 2-minute safety margin to lastSyncTime so we don't miss minute-
-    // granular `last_edited_time` updates that landed during the previous
-    // sync window. In snapshot mode we suppress the filter so every row
-    // is enumerated — the snapshot's job is to surface the full present
-    // set, not just changed rows.
-    const effectiveLastSync = cursor.inSnapshotMode
-      ? undefined
-      : applyIncrementalMargin(cursor.lastSyncTime);
+    const summaryDoc = databaseSummaryToDocument(
+      fullDb,
+      schema,
+      this.sourceId,
+      this.providerId,
+      this.userMap,
+      this.selfUserId,
+      db.id,
+    );
+    const ledger: Ledger = { ...cursor.rows?.[schema.tableName] };
+    const walk: DatabaseWalk = { ...(cursor.walk ?? { full: false }) };
+    if (!cursor.walk) {
+      walk.changed = cursor.summaryHashes?.[db.id] !== summaryDoc.contentHash;
+      walk.full =
+        walk.changed ||
+        Boolean(cursor.inSnapshotMode) ||
+        cursor.lastSyncTime === undefined ||
+        skipEntry !== undefined ||
+        cursor.rows?.[schema.tableName] === undefined ||
+        cursor.relist?.includes(db.id) === true ||
+        Object.keys(ledger).length <= FULL_LISTING_ROWS;
+    }
 
-    // Query rows from the database
-    let queryResponse;
+    // The rows of one page of the listing; none are left to list once what the
+    // listing left out is being looked up.
+    let response: Awaited<ReturnType<NotionClient["queryDatabase"]>> | undefined;
     try {
-      queryResponse = await this.client.queryDatabase(
-        db.id,
-        cursor.dbPageCursor,
-        effectiveLastSync,
-        db.dataSourceId,
-      );
-    } catch (err) {
-      if (isInaccessibleNotionError(err) || isTransientServerError(err)) {
-        return this.recordSkipAndAdvance(cursor, db, err, "query");
+      if (!walk.settling) {
+        response = await this.client.queryDatabase(
+          db.id,
+          cursor.dbPageCursor,
+          walk.full ? undefined : applyIncrementalMargin(cursor.lastSyncTime),
+          db.dataSourceId,
+          walk.createdFrom,
+        );
       }
+    } catch (err) {
+      if (cursor.dbPageCursor && !walk.startedOver && isNotionValidationError(err)) {
+        // Notion forgets where a listing was after a while. The database is
+        // listed from the start, and what was read stays read. If that happens
+        // again the database waits like one that cannot be listed.
+        log.warn(`Db "${db.title}": the saved place in its rows has expired; listing it again`);
+        return {
+          cursor: {
+            ...cursor,
+            dbPageCursor: undefined,
+            listedRows: undefined,
+            handledRows: undefined,
+            walk: { ...walk, createdFrom: undefined, startedOver: true },
+          },
+          hasMore: true,
+        };
+      }
+      if (isSkippable(err)) return this.recordSkipAndAdvance(cursor, db, err, "query");
       throw err;
     }
 
@@ -601,93 +849,234 @@ export class NotionDatabasesSource {
     // external_id we see so the gateway can diff against its known set on
     // rewalk completion.
     const snapshotIdsThisPage: string[] = [];
-    // Present analytics-row primary keys (`id` = page UUID, dashes stripped)
-    // seen on THIS page — flushed into cursor.snapshotRowIdsByTable below.
-    // Excludes the summary doc, which has no analytics row.
-    const snapshotRowIdsThisPage: string[] = [];
+    /** Rows that exist, by their id in the analytics table. */
+    const listedRows: string[] = [];
+    const limit = new StepLimit();
+    let rereadsLeft = cursor.rereadsLeft ?? 0;
 
     // Emit summary document on the first page of each database — but only
     // when the schema/title has actually changed since we last emitted it.
     if (!cursor.dbPageCursor && !cursor.emittedSummary) {
-      const summaryDoc = databaseSummaryToDocument(
-        fullDb,
-        schema,
-        this.sourceId,
-        this.providerId,
-        this.userMap,
-        this.selfUserId,
-      );
       // Track the summary's externalId for the snapshot regardless of
       // whether we re-emit the doc this cycle — it's a "currently
       // present" anchor for this DB.
       if (cursor.inSnapshotMode) {
         snapshotIdsThisPage.push(summaryDoc.externalId);
       }
-      const prevHash = cursor.summaryHashes?.[db.id];
-      if (cursor.inSnapshotMode || prevHash !== summaryDoc.contentHash) {
-        // A full read also stamps legacy documents with their partition, even
-        // when the rendered summary is unchanged.
+      if (cursor.summaryHashes?.[db.id] !== summaryDoc.contentHash) {
         documents.push({ ...summaryDoc, partitionKey: db.id });
         nextSummaryHash = summaryDoc.contentHash;
       }
     }
 
-    // A row in the snapshot, with the documents of its files: those it is known
-    // to have, and those `listed` on it now.
-    const nameRow = (pageId: string, listed?: ReturnType<typeof propertyFiles>) => {
-      const externalId = rowExternalId(pageId);
-      snapshotIdsThisPage.push(externalId, ...(this.files?.presentIds(externalId, listed) ?? []));
+    /** Note that a row exists; `files` are those a read found on it now. */
+    const present = (id: string, files?: ReturnType<typeof propertyFiles>) => {
+      listedRows.push(id);
+      if (!cursor.inSnapshotMode) return;
+      const externalId = rowExternalId(id);
+      snapshotIdsThisPage.push(externalId, ...(this.files?.presentIds(externalId, files) ?? []));
     };
-
-    for (const result of queryResponse.results) {
+    let recomputed = 0;
+    const readIfChanged = async (listed: PageObjectResponse) => {
       signal?.throwIfAborted();
-      if (!isFullPage(result)) {
-        // A partial/reference object (no `properties`) — the row still exists
-        // upstream, just without a full payload this page. Both planes record
-        // it as present: the analytics diff would otherwise mistake a transient
-        // object shape for an upstream delete, and the document snapshot
-        // would order the deletion of a row document whose row is still there.
-        // Nothing to upsert without `properties`.
-        if (cursor.inSnapshotMode) {
-          snapshotRowIdsThisPage.push(result.id.replace(/-/g, ""));
-          nameRow(result.id);
+      const id = plainId(listed.id);
+      this.titles.set(id, extractPageTitle(listed));
+      // The retention window is a choice made here, not a deletion in Notion.
+      if (this.isTooOld(listed)) {
+        ledger[id] = UNREAD;
+        present(id);
+        return;
+      }
+      const entry = fingerprint(
+        listed.last_edited_time,
+        [title, listed.url, listed.last_edited_by.id, summarizeProperties(listed)],
+        this.now(),
+      );
+      const before = ledger[id];
+      const standing = standingOf(before, entry, this.now());
+      const read = standing === "changed" || (standing === "due" && rereadsLeft > 0);
+      if (!read && !walk.changed && standing !== "waiting") {
+        present(id);
+        return;
+      }
+      /** Leave the row's document as it is, and read the row again later. */
+      const putOff = (err: unknown) => {
+        const { kind } = mapNotionApiError(err);
+        if (isNoAnswer(err)) limit.failed();
+        log.warn(`Row ${listed.id} is not readable and is tried again later: ${kind}`);
+        ledger[id] = failedRead(before, this.now());
+      };
+      let page = listed;
+      let whole = true;
+      try {
+        if (mayHoldMoreValues(listed)) {
+          if (standing === "waiting") whole = false;
+          else {
+            page = await this.client.completeProperties(listed);
+            limit.succeeded();
+          }
         }
-        continue;
+      } catch (err) {
+        if (!isAboutOneObject(err)) throw err;
+        putOff(err);
+        whole = false;
       }
-
-      const page = result;
-
-      // Data retention cutoff: skip *ingesting* rows older than the window, but
-      // still record the PK in the snapshot present set. The cutoff is a local
-      // `created_time` filter (Notion still returns the row) and a ROLLING
-      // window recomputed at every source instantiation — so an aged-out row is
-      // present upstream, NOT deleted. Recording it keeps the deletion diff from
-      // conflating retention with an upstream delete and tombstoning a live row.
-      //Retention pruning, if ever wanted, is a separate concern.
-      if (this.isTooOld(page)) {
-        if (cursor.inSnapshotMode) {
-          snapshotRowIdsThisPage.push(page.id.replace(/-/g, ""));
-          // The document plane for the same reason: a row that aged out of the
-          // window is present upstream, so a snapshot that omitted it would
-          // delete a document for something that still exists. Retention
-          // pruning, if ever wanted, is a separate concern.
-          nameRow(page.id);
-        }
-        continue;
+      // A table that has the row's whole values keeps them over cut ones.
+      if (whole || before === undefined) {
+        records.push(extractRowRecord(page, schema, propertyColumnMap, this.userMap));
       }
-
-      const record = extractRowRecord(page, schema, propertyColumnMap);
-      records.push(record);
-      if (cursor.inSnapshotMode) {
-        // The analytics PK is `id` (page UUID, dashes stripped) — see
-        // schema-mapper (primaryKey: ["id"]) and extractRowRecord.
-        snapshotRowIdsThisPage.push(String(record.id));
+      const onlyRecomputed = standing === "changed" && !walk.changed && sameEdit(before, entry);
+      if (!whole || !read || (onlyRecomputed && ++recomputed > RECOMPUTED_READS_PER_PAGE)) {
+        present(id);
+        return;
       }
+      if (standing === "due") rereadsLeft--;
 
-      const row = await this.renderRow(page, db, budget, signal);
+      // A row the query just listed can be gone by the time its page is read,
+      // and Notion fails to serve some pages at all. Its properties are kept in
+      // the table, and its document stays as it was rather than losing what the
+      // page said.
+      let content: PageContent;
+      try {
+        content = await this.client.getPageContent(page.id);
+      } catch (err) {
+        if (!isAboutOneObject(err)) throw err;
+        putOff(err);
+        present(id, propertyFiles(page));
+        return;
+      }
+      limit.succeeded();
+      const row = await this.renderRow(page, content, { ...db, title }, budget, signal);
       documents.push(row.parent, ...row.documents);
       deletedExternalIds.push(...row.deletedExternalIds);
-      if (cursor.inSnapshotMode) nameRow(page.id, propertyFiles(page));
+      ledger[id] = entry;
+      present(id, [...propertyFiles(page), ...content.files]);
+    };
+
+    /** Hand over what was read so far. `place` says where the next step goes on. */
+    const pause = (
+      reached: "pause" | "stop",
+      place: Partial<NotionDatabasesCursor>,
+    ): StructuredSyncResult<NotionDatabasesCursor> => ({
+      analytics: [
+        {
+          tableName: schema.tableName,
+          records,
+          schema,
+          ...(deletedKeys.length > 0 ? { deletedKeys } : {}),
+        },
+      ],
+      documents,
+      ...(deletedExternalIds.length > 0 ? { deletedExternalIds } : {}),
+      cursor: {
+        ...cursor,
+        ...(nextSummaryHash === undefined
+          ? {}
+          : { summaryHashes: { ...cursor.summaryHashes, [db.id]: nextSummaryHash } }),
+        rows: { ...cursor.rows, [schema.tableName]: ledger },
+        rereadsLeft,
+        walk,
+        ...place,
+      },
+      hasMore: reached === "pause",
+    });
+    const deletedKeys: { id: string }[] = [];
+
+    const handled = new Set(cursor.handledRows);
+    for (const result of response?.results ?? []) {
+      if (handled.has(result.id)) continue;
+      if (limit.reached) {
+        // The same part of the listing is asked for again, and what was dealt
+        // with is passed over.
+        return pause(limit.reached, {
+          emittedSummary: true,
+          handledRows: [...handled],
+          listedRows: walk.full ? [...(cursor.listedRows ?? []), ...listedRows] : undefined,
+          snapshot: cursor.inSnapshotMode
+            ? this.resumeSnapshot(cursor).add(db.id, snapshotIdsThisPage).toLedger()
+            : cursor.snapshot,
+        });
+      }
+      handled.add(result.id);
+      if (isFullPage(result)) {
+        await readIfChanged(result);
+        continue;
+      }
+      // Notion says the row exists and nothing else, so nothing is read or
+      // deleted on its account.
+      const id = plainId(result.id);
+      ledger[id] = UNREAD;
+      present(id);
+    }
+
+    // Notion ends a long listing early and says so. The rows are listed by when
+    // they were created, so it goes on from the last one.
+    const cut = response?.request_status?.type === "incomplete" && !response.has_more;
+    const last = response?.results.findLast(isFullPage)?.created_time;
+    const goesOnFrom = cut && last && last !== walk.createdFrom ? last : undefined;
+
+    // A listing that stops without an end names fewer rows than there are, so
+    // nothing may be concluded from what it leaves out.
+    const truncated =
+      (response?.has_more === true && !response.next_cursor) || (cut && goesOnFrom === undefined);
+    const ended = !goesOnFrom && !(response?.has_more && response.next_cursor);
+
+    const moved = new Set(cursor.relist);
+    if (ended && !truncated) {
+      if (walk.full) {
+        if (moved.delete(db.id) && db.dataSourceId) this.movedIn.delete(db.dataSourceId);
+      }
+      const all = new Set([...(cursor.listedRows ?? []), ...listedRows]);
+      // What a full listing left out. A listing of the edited rows shows
+      // nothing of the others, so those whose turn has come are asked for.
+      const absent =
+        walk.settling ??
+        (walk.full
+          ? Object.keys(ledger).filter((id) => !all.has(id))
+          : dueIds(ledger).slice(0, Math.max(0, rereadsLeft)));
+      for (const [index, id] of absent.entries()) {
+        if (limit.reached) {
+          return pause(limit.reached, {
+            dbPageCursor: undefined,
+            emittedSummary: true,
+            walk: { ...walk, settling: absent.slice(index) },
+            listedRows: undefined,
+            handledRows: undefined,
+            relist: [...moved],
+            snapshot: cursor.inSnapshotMode
+              ? this.resumeSnapshot(cursor).add(db.id, snapshotIdsThisPage).toLedger()
+              : cursor.snapshot,
+          });
+        }
+        signal?.throwIfAborted();
+        const found = await lookUpPage(this.client, id);
+        limit.lookedUp(found.kind !== "unknown");
+        if (found.kind === "unknown") {
+          ledger[id] = failedRead(ledger[id], this.now());
+          present(id);
+          continue;
+        }
+        const home =
+          found.kind === "exists" ? this.homeOf(found.page, cursor.databases) : undefined;
+        if (found.kind === "exists" && home === db) {
+          await readIfChanged(found.page);
+          continue;
+        }
+        if (found.kind === "not-found" && !walk.full) {
+          // One answer is not enough to delete a row no listing left out.
+          moved.add(db.id);
+          continue;
+        }
+        // In the trash, deleted for good, or somewhere else. In another
+        // database it keeps its document, which that database writes again.
+        deletedKeys.push({ id });
+        if (home) moved.add(home.id);
+        else deletedExternalIds.push(...this.documentsOfRow(id));
+        delete ledger[id];
+      }
+      if (deletedKeys.length > 0) {
+        log.info(`Db "${title}": ${deletedKeys.length} rows are no longer in it`);
+      }
     }
 
     // ── Cursor update ────────────────────────────────────────────────
@@ -714,114 +1103,47 @@ export class NotionDatabasesSource {
       ? this.resumeSnapshot(cursor).add(db.id, snapshotIdsThisPage)
       : undefined;
 
-    // Accumulate present analytics-row PKs for this DB's table.
-    // Keyed on `schema.tableName` so multi-page pagination across this
-    // database lands in the same bucket. Only meaningful in snapshot mode.
-    const accumulatedRowIdsByTable = cursor.inSnapshotMode
-      ? appendRowIds(cursor.snapshotRowIdsByTable, schema.tableName, snapshotRowIdsThisPage)
-      : cursor.snapshotRowIdsByTable;
-
-    // Analytics-row tombstones for THIS database, emitted on its
-    // completion page (the page whose `tableName` IS this DB's table).
-    let deletedKeys: { id: string }[] | undefined;
-
-    // A page that says there is more and hands back no cursor cannot be
-    // resumed. The walk neither continues nor finished, so the database is
-    // neither covered nor diffed: covering it would claim a set this read
-    // admits is short, and rolling the analytics baseline forward would emit a
-    // delete for every row the walk never reached.
-    const truncated = queryResponse.has_more === true && !queryResponse.next_cursor;
-    if (truncated && cursor.inSnapshotMode) {
-      snapshotAfterPage?.gap(
-        db.id,
-        "the row listing reported more rows and returned no cursor to continue from",
-      );
-    }
-    if (queryResponse.has_more && queryResponse.next_cursor) {
+    const shared = {
+      ...cursor,
+      skippedDbs: nextSkippedDbs,
+      summaryHashes: nextSummaryHashes,
+      rows: { ...cursor.rows, [schema.tableName]: ledger },
+      rereadsLeft,
+      handledRows: undefined,
+      relist: moved.size > 0 ? [...moved] : undefined,
+    };
+    if (!ended) {
       // More rows in this database
       updatedCursor = {
-        ...cursor,
-        dbPageCursor: queryResponse.next_cursor,
-        emittedSummary: nextSummaryHash !== undefined ? true : cursor.emittedSummary,
-        skippedDbs: nextSkippedDbs,
-        summaryHashes: nextSummaryHashes,
+        ...shared,
+        dbPageCursor: goesOnFrom ? undefined : response!.next_cursor!,
+        emittedSummary: true,
+        walk: goesOnFrom ? { ...walk, createdFrom: goesOnFrom } : walk,
+        listedRows: walk.full ? [...(cursor.listedRows ?? []), ...listedRows] : undefined,
         snapshot: snapshotAfterPage?.toLedger() ?? cursor.snapshot,
-        snapshotRowIdsByTable: accumulatedRowIdsByTable,
       };
     } else {
-      // This database is fully enumerated this cycle. In snapshot mode,
-      // diff its now-complete present set against the last clean rewalk
-      // to derive deleted analytics rows, then roll the baseline forward
-      // and drop the in-progress bucket for this table.
-      //
-      // Per-table delete emission is deliberately INDEPENDENT of whether the
-      // rewalk can vouch for the workspace as a whole: a database whose OWN
-      // enumeration completed cleanly yields a valid diff even if a sibling DB
-      // was skipped 404/403. A skipped DB never reaches this completion branch
-      // (it routes through recordSkipAndAdvance), so its baseline is preserved
-      // and it emits no deletes — don't "fix" this by gating on the
-      // enumeration's completeness.
-      let nextLastRowIdsByTable = cursor.lastSnapshotRowIdsByTable;
-      let nextRowIdsByTable = accumulatedRowIdsByTable;
-      // This database reached the end of its own row pages, so the ids
-      // accumulated under it are its complete set — the one thing that lets it
-      // be claimed. Every other way out of this database (a skip, a backoff, a
-      // partial object) leaves before here and so leaves it uncovered.
-      // Covering a database the walk already gapped changes nothing — a
-      // declared gap withholds it whatever else happens — so the cover is left
-      // unconditional and the gap above is the single place that decides.
-      // The analytics diff below is not: it would name every row the truncated
-      // walk did not reach, so it is skipped outright.
-      snapshotAfterPage?.cover(db.id);
-      if (cursor.inSnapshotMode && !truncated) {
-        const presentRowIds = accumulatedRowIdsByTable?.[schema.tableName] ?? [];
-        const deletes = diffDeletedRowIds(
-          cursor.lastSnapshotRowIdsByTable?.[schema.tableName],
-          presentRowIds,
-        );
-        if (deletes.length > 0) {
-          // `id` is this table's primary key, and so its delete key.
-          deletedKeys = deletes.map((id) => ({ id }));
-          log.info(
-            `Db "${db.title}": ${deletes.length} analytics row(s) deleted (snapshot diff on ${schema.tableName})`,
-          );
-        }
-        nextLastRowIdsByTable = {
-          ...(cursor.lastSnapshotRowIdsByTable ?? {}),
-          [schema.tableName]: presentRowIds,
-        };
-        nextRowIdsByTable = dropTable(accumulatedRowIdsByTable, schema.tableName);
+      // The ids gathered under this database are its complete set, which is
+      // what lets it be claimed. Every other way out of it (a skip, a backoff,
+      // a partial object) leaves before here and so leaves it uncovered. The
+      // gap of a truncated listing withholds it whatever else happens.
+      if (truncated) {
+        snapshotAfterPage?.gap(db.id, "the row listing stopped before its end");
       }
+      snapshotAfterPage?.cover(db.id);
 
       const nextIndex = cursor.currentDbIndex + 1;
-      if (nextIndex >= cursor.databases.length) {
-        updatedCursor = {
-          ...cursor,
-          phase: "done",
-          currentDbIndex: nextIndex,
-          dbPageCursor: undefined,
-          emittedSummary: false,
-          lastSyncTime: cursor.passStartedAt ?? cursor.lastSyncTime,
-          passStartedAt: undefined,
-          skippedDbs: nextSkippedDbs,
-          summaryHashes: nextSummaryHashes,
-          snapshot: snapshotAfterPage?.toLedger() ?? cursor.snapshot,
-          snapshotRowIdsByTable: nextRowIdsByTable,
-          lastSnapshotRowIdsByTable: nextLastRowIdsByTable,
-        };
-      } else {
-        updatedCursor = {
-          ...cursor,
-          currentDbIndex: nextIndex,
-          dbPageCursor: undefined,
-          emittedSummary: false,
-          skippedDbs: nextSkippedDbs,
-          summaryHashes: nextSummaryHashes,
-          snapshot: snapshotAfterPage?.toLedger() ?? cursor.snapshot,
-          snapshotRowIdsByTable: nextRowIdsByTable,
-          lastSnapshotRowIdsByTable: nextLastRowIdsByTable,
-        };
-      }
+      const done = nextIndex >= cursor.databases.length;
+      updatedCursor = {
+        ...shared,
+        ...(done ? endOfPass(cursor) : {}),
+        currentDbIndex: nextIndex,
+        dbPageCursor: undefined,
+        emittedSummary: false,
+        walk: undefined,
+        listedRows: undefined,
+        snapshot: snapshotAfterPage?.toLedger() ?? cursor.snapshot,
+      };
     }
 
     const hasMore = updatedCursor.phase !== "done";
@@ -841,7 +1163,7 @@ export class NotionDatabasesSource {
           schema,
           presentKeys: finished.analytics?.find((write) => write.tableName === schema.tableName)
             ?.presentKeys,
-          ...(deletedKeys ? { deletedKeys } : {}),
+          ...(deletedKeys.length > 0 ? { deletedKeys } : {}),
         },
         ...(finished.analytics ?? []).filter((write) => write.tableName !== schema.tableName),
       ],
@@ -855,7 +1177,7 @@ export class NotionDatabasesSource {
         ? { membershipCoverage: "all-history" as const }
         : {}),
       presentClaims: finished.presentClaims,
-      issues: finished.issues,
+      issues: hasMore ? finished.issues : issuesOf(finished),
     };
   }
 
@@ -890,22 +1212,17 @@ export class NotionDatabasesSource {
 
     const snapshot = this.resumeSnapshot(cursor);
     const analytics = snapshot.claims().flatMap(({ partition }) => {
-      const tableName = `notion_${partition.replace(/-/g, "")}`;
-      const ids = cursor.lastSnapshotRowIdsByTable?.[tableName];
-      return ids === undefined
+      const tableName = tableNameOf(partition);
+      const rows = cursor.rows?.[tableName];
+      return rows === undefined
         ? []
-        : [{ tableName, records: [], presentKeys: ids.map((id) => ({ id })) }];
+        : [{ tableName, records: [], presentKeys: Object.keys(rows).map((id) => ({ id })) }];
     });
 
     const cleared: NotionDatabasesCursor = {
       ...cursor,
       inSnapshotMode: false,
       snapshot: undefined,
-      // Per-table baselines were rolled at each database's completion. What is
-      // left here belongs to databases that never completed one, and is
-      // discarded rather than rolled: a partial set diffed against the last
-      // clean one would name every row the walk did not reach.
-      snapshotRowIdsByTable: undefined,
     };
 
     if (snapshot.complete) {
@@ -938,7 +1255,14 @@ export class NotionDatabasesSource {
     log.info(
       `Claiming ${claims.length} of ${cursor.databases.length} dbs read in full — deletion detection proceeds inside them and is deferred for the rest.`,
     );
-    return { cursor: cleared, presentClaims: claims, analytics, issues };
+    // Each database that was read has been asserted. The next snapshot comes
+    // sooner than usual, for the others.
+    return {
+      cursor: { ...cleared, lastSnapshotAt: new Date(this.now()).toISOString() },
+      presentClaims: claims,
+      analytics,
+      issues,
+    };
   }
 
   // ── Helpers ─────────────────────────────────────────────────────────
@@ -958,9 +1282,7 @@ export class NotionDatabasesSource {
   ): StructuredSyncResult<NotionDatabasesCursor> {
     const finished = this.finishRewalk({
       ...cursor,
-      phase: "done",
-      lastSyncTime: cursor.passStartedAt ?? cursor.lastSyncTime,
-      passStartedAt: undefined,
+      ...endOfPass(cursor),
     });
     return {
       cursor: finished.cursor,
@@ -972,7 +1294,7 @@ export class NotionDatabasesSource {
         : {}),
       presentClaims: finished.presentClaims,
       analytics: finished.analytics,
-      issues: finished.issues,
+      issues: issuesOf(finished),
     };
   }
 
@@ -1066,6 +1388,9 @@ export class NotionDatabasesSource {
       currentDbIndex: nextIndex,
       dbPageCursor: undefined,
       emittedSummary: false,
+      walk: undefined,
+      listedRows: undefined,
+      handledRows: undefined,
     };
 
     return {
@@ -1116,6 +1441,36 @@ function skippedDatabases(cursor: NotionDatabasesCursor): SyncFrontier | undefin
   return gaps.length > 0 ? { gaps } : undefined;
 }
 
+/** What a finished pass reports: what its snapshot left out, and the rows it could not read. */
+function issuesOf(finished: {
+  cursor: NotionDatabasesCursor;
+  issues?: SyncIssue[];
+}): SyncIssue[] | undefined {
+  const unreadable = unreadableIssues("rows", Object.values(finished.cursor.rows ?? {}));
+  return finished.issues || unreadable.length > 0
+    ? [...(finished.issues ?? []), ...unreadable]
+    : undefined;
+}
+
+/** What the end of a pass records, whichever database it ended on. */
+function endOfPass(cursor: NotionDatabasesCursor): Partial<NotionDatabasesCursor> {
+  return {
+    phase: "done",
+    lastSyncTime: cursor.passStartedAt ?? cursor.lastSyncTime,
+    passStartedAt: undefined,
+    rereadsLeft: undefined,
+  };
+}
+
+function metaOf(source: DataSourceObjectResponse): DatabaseMeta {
+  return {
+    id: source.parent.database_id ?? source.id,
+    dataSourceId: source.id,
+    title: extractDatabaseTitle(source),
+    lastEditedTime: source.last_edited_time,
+  };
+}
+
 /** Subtract `INCREMENTAL_MARGIN_MS` from a timestamp; returns undefined if input is undefined. */
 function applyIncrementalMargin(lastSyncTime?: string): string | undefined {
   if (!lastSyncTime) return undefined;
@@ -1139,39 +1494,4 @@ function trimMap<V>(
     }
   }
   return hadAny ? out : undefined;
-}
-
-// ── Snapshot accumulation helpers ─────────────────────────────────────
-
-/** Append `ids` to `map[key]`, returning a new map. Accumulates a rewalk's
- *  present set across the pages of one database — analytics-row primary keys
- *  keyed by table, document external ids keyed by database. */
-function appendRowIds(
-  map: Record<string, string[]> | undefined,
-  key: string,
-  ids: string[],
-): Record<string, string[]> {
-  const out = { ...(map ?? {}) };
-  out[key] = [...(out[key] ?? []), ...ids];
-  return out;
-}
-
-/** Return a copy of `map` without `table`, or undefined when that empties it. */
-function dropTable(
-  map: Record<string, string[]> | undefined,
-  table: string,
-): Record<string, string[]> | undefined {
-  if (!map || !(table in map)) return map;
-  const out = { ...map };
-  delete out[table];
-  return Object.keys(out).length > 0 ? out : undefined;
-}
-
-/** Rows present at the last clean rewalk but absent now → deleted. Returns
- *  empty when there is no prior baseline (first rewalk of a table never
- *  deletes — a missing prior set means "unknown", not "all gone"). */
-function diffDeletedRowIds(previous: string[] | undefined, current: string[]): string[] {
-  if (!previous || previous.length === 0) return [];
-  const present = new Set(current);
-  return previous.filter((id) => !present.has(id));
 }

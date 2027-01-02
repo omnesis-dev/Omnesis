@@ -87,7 +87,13 @@ function buildClient(responses: SearchResponse[]): { client: NotionClient; calls
     },
     async getPageContent(id: string) {
       calls.contentFetches.push(id);
-      return { markdown: `# ${id}\n\nbody`, linkedPageIds: [], files: [], complete: true };
+      return {
+        markdown: `# ${id}\n\nbody`,
+        links: [],
+        mentionedUserIds: [],
+        files: [],
+        complete: true,
+      };
     },
   } as unknown as NotionClient;
   return { client, calls };
@@ -111,8 +117,8 @@ describe("NotionPagesSource — snapshot reconciliation", () => {
     const result = await source.sync({
       startCursor: "last-page",
       pageCursors: ["last-page"],
+      lastReadAt: new Date().toISOString(),
       lastSnapshotAt: new Date().toISOString(),
-      lastEditedTime: "2026-04-01T00:00:00.000Z",
     });
     expect(result.cursor.startCursor).toBeUndefined();
     expect(result.cursor.pageCursors).toBeUndefined();
@@ -176,7 +182,7 @@ describe("NotionPagesSource — snapshot reconciliation", () => {
     expect(result.presentExternalIds?.sort()).toEqual(["page-a", "page-b", "page-c"]);
     const cursor = result.cursor as NotionPagesCursor;
     expect(cursor.lastSnapshotAt).toBeTruthy();
-    expect(cursor.snapshotMode).toBe(false);
+    expect(cursor.snapshotMode).toBeFalsy();
     expect(cursor.snapshotIds).toBeUndefined();
   });
 
@@ -200,7 +206,7 @@ describe("NotionPagesSource — snapshot reconciliation", () => {
     expect(r2.hasMore).toBe(false);
     expect(r2.presentExternalIds?.sort()).toEqual(["page-a", "page-b", "page-c", "page-d"]);
     expect(r2.membershipCoverage).toBe("all-history");
-    expect((r2.cursor as NotionPagesCursor).snapshotMode).toBe(false);
+    expect((r2.cursor as NotionPagesCursor).snapshotMode).toBeFalsy();
     expect((r2.cursor as NotionPagesCursor).snapshotIds).toBeUndefined();
 
     // Both pages were fetched once each
@@ -214,7 +220,7 @@ describe("NotionPagesSource — snapshot reconciliation", () => {
     // Cursor is "fresh" — snapshot just ran an hour ago.
     const recentSnapshot = new Date(Date.now() - 60 * 60 * 1000).toISOString();
     const cursor: NotionPagesCursor = {
-      lastEditedTime: "2026-04-01T00:00:00.000Z",
+      lastReadAt: recentSnapshot,
       lastSnapshotAt: recentSnapshot,
     };
 
@@ -222,7 +228,7 @@ describe("NotionPagesSource — snapshot reconciliation", () => {
 
     expect(result.presentExternalIds).toBeUndefined();
     expect(result.membershipCoverage).toBeUndefined();
-    expect((result.cursor as NotionPagesCursor).snapshotMode).toBe(false);
+    expect((result.cursor as NotionPagesCursor).snapshotMode).toBeFalsy();
     expect((result.cursor as NotionPagesCursor).lastSnapshotAt).toBe(recentSnapshot);
   });
 
@@ -233,7 +239,7 @@ describe("NotionPagesSource — snapshot reconciliation", () => {
     // 25h ago — past the snapshot interval.
     const staleSnapshot = new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString();
     const cursor: NotionPagesCursor = {
-      lastEditedTime: "2026-04-01T00:00:00.000Z",
+      lastReadAt: staleSnapshot,
       lastSnapshotAt: staleSnapshot,
     };
 
@@ -242,7 +248,7 @@ describe("NotionPagesSource — snapshot reconciliation", () => {
     expect(result.presentExternalIds?.sort()).toEqual(["page-x", "page-y"]);
     const newCursor = result.cursor as NotionPagesCursor;
     expect(newCursor.lastSnapshotAt).not.toBe(staleSnapshot);
-    expect(newCursor.snapshotMode).toBe(false);
+    expect(newCursor.snapshotMode).toBeFalsy();
   });
 
   test("archived/in_trash pages are NOT included in the snapshot", async () => {
@@ -376,11 +382,12 @@ describe("NotionPagesSource — data-retention cutoff", () => {
     const { client, calls } = buildClient([page1, page2]);
     const source = new NotionPagesSource(client, sourceId, providerId, dataCutoff);
 
-    // Non-snapshot incremental cycle: a recent snapshot, no incremental
-    // watermark so the `last_edited_time` cutoff does not fire and we isolate
-    // the retention path.
+    // An ordinary pass, a while after the last snapshot.
     const recentSnapshot = new Date(Date.now() - 60 * 60 * 1000).toISOString();
-    const cursor: NotionPagesCursor = { lastSnapshotAt: recentSnapshot };
+    const cursor: NotionPagesCursor = {
+      lastReadAt: recentSnapshot,
+      lastSnapshotAt: recentSnapshot,
+    };
 
     // Page 1: the old-created page is dropped from retention, but pagination
     // must continue because Notion has more results.
@@ -466,7 +473,7 @@ describe("NotionPagesSource — a page Notion will not return", () => {
       async getPageContent(id: string) {
         if (id === unreadable) throw err();
         fetched.push(id);
-        return { markdown: `# ${id}`, linkedPageIds: [], files: [], complete: true };
+        return { markdown: `# ${id}`, links: [], mentionedUserIds: [], files: [], complete: true };
       },
     } as unknown as NotionClient;
     return { client, fetched };
@@ -488,17 +495,17 @@ describe("NotionPagesSource — a page Notion will not return", () => {
     expect(result.presentExternalIds?.sort()).toEqual(["page-a", "page-b", "page-c"]);
   });
 
-  test("leaves the watermark short of itself, so the next run reads it again", async () => {
-    const pages = [
-      makeFullPage("newest", "2026-04-03T00:00:00.000Z"),
-      makeFullPage("older", "2026-04-01T00:00:00.000Z"),
-    ];
-    const { client } = clientFailing(pages, "newest", notFound);
-    const source = new NotionPagesSource(client, sourceId, providerId);
-
-    const result = await source.sync(null);
-
-    expect((result.cursor as NotionPagesCursor).lastEditedTime).toBe("2026-04-01T00:00:00.000Z");
+  test("is read by the next run, though it did not change", async () => {
+    const pages = [makeFullPage("a"), makeFullPage("b")];
+    const first = await new NotionPagesSource(
+      clientFailing(pages, "b", notFound).client,
+      sourceId,
+      providerId,
+    ).sync(null);
+    const { client, fetched } = clientFailing(pages, "none", notFound);
+    const second = await new NotionPagesSource(client, sourceId, providerId).sync(first.cursor);
+    expect(fetched).toEqual(["b"]);
+    expect(second.documents.map((d) => d.externalId)).toEqual(["page-b"]);
   });
 
   test("a restricted page still fails the run as a permission error", async () => {
@@ -567,7 +574,7 @@ describe("NotionPagesSource — a rewalk that could not read everything", () => 
     expect(result.presentExternalIds).toBeUndefined();
     expect(result.membershipCoverage).toBeUndefined();
     const cursor = result.cursor as NotionPagesCursor;
-    expect(cursor.snapshotMode).toBe(false);
+    expect(cursor.snapshotMode).toBeFalsy();
     expect(cursor.snapshotDirty).toBeUndefined();
   });
 
@@ -600,7 +607,6 @@ describe("NotionPagesSource — a rewalk that could not read everything", () => 
     const source = new NotionPagesSource(client, sourceId, providerId);
 
     const result = await source.sync({
-      lastEditedTime: "2026-01-01T00:00:00.000Z",
       lastSnapshotAt: priorSnapshotAt,
       snapshotMode: true,
     } as NotionPagesCursor);

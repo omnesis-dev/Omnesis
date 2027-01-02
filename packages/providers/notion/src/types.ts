@@ -4,6 +4,7 @@
 import { isSnapshotLedger, makeCursorValidator } from "@omnesis/source-sdk";
 import type { SnapshotLedger, SyncCursor } from "@omnesis/source-sdk";
 import type { NotionClient } from "./client.js";
+import type { Ledger } from "./ledger.js";
 
 // ── Provider Context ────────────────────────────────────────────────
 
@@ -39,58 +40,73 @@ export interface NotionCredentials {
 // ── Pages Source Cursor ─────────────────────────────────────────────
 
 export interface NotionPagesCursor extends SyncCursor {
-  /** Committed edit watermark, bounded by the completed search pass start */
-  lastEditedTime?: string;
-  /** Start of the current search pass; bounds its completed watermark. */
-  passStartedAt?: string;
-  /** Newest edit observed in the current pass, committed only when it ends. */
-  pendingEditedTime?: string;
-  /** Notion pagination cursor for search */
+  /** What was read of each page, by its id; see `ledger.ts`. */
+  known?: Ledger;
+  /** Notion's place in the listing of the pass under way. */
   startCursor?: string;
-  /** Continuation tokens in the current search, to reject loops across restarts. */
+  /** Places the pass has been at, to reject a listing that goes in circles. */
   pageCursors?: string[];
-  /**
-   * ISO 8601 timestamp of the last completed snapshot (full re-walk of the
-   * search list). Drives the snapshot-reconciliation cadence: when the
-   * elapsed time since `lastSnapshotAt` crosses `SNAPSHOT_INTERVAL_MS`,
-   * the next sync enters snapshot mode (ignores incremental cutoff,
-   * accumulates page IDs, emits `presentExternalIds` on completion).
-   */
-  lastSnapshotAt?: string;
-  /**
-   * When set, the current sync run is in snapshot mode — accumulate every
-   * page ID we visit into `snapshotIds` and ignore the incremental edit
-   * cutoff. Cleared when the snapshot completes.
-   */
+  /** External ids of everything the pass has listed so far. */
+  snapshotIds?: string[];
+  /** What was dealt with already of the part of the listing at `startCursor`. */
+  handled?: string[];
+  /** The listing was started over once, after Notion forgot its place. */
+  startedOver?: boolean;
+  /** The listing is complete, and what it left out is being looked up. */
+  settling?: boolean;
+  /** Lookups left to the pass that may find nothing to do. */
+  lookupsLeft?: number;
+  /** The last page looked up that way, where the next pass goes on. */
+  lookedUpTo?: string;
+  /** Pages the pass may still read only because their turn has come. */
+  rereadsLeft?: number;
+  /** Notion refused to show the content of a page the pass listed. */
+  refused?: boolean;
+  /** The pass ends by naming everything that exists to the gateway. */
   snapshotMode?: boolean;
   /**
-   * Page IDs accumulated across the pages of an in-progress snapshot run.
-   * Persisted in the cursor so a multi-page snapshot can resume across
-   * sync() calls. Cleared on completion.
-   */
-  snapshotIds?: string[];
-  /**
-   * Set when some page of the in-progress rewalk could not be enumerated —
-   * Notion returned a partial object where a full page was expected, so the
-   * walk knows a page exists but not its identity. The snapshot is withheld
-   * on completion rather than naming the pages that did come back: the
-   * gateway deletes whatever a snapshot omits, and a page whose object arrived
-   * partial has not gone anywhere. Cleared when the next rewalk starts.
+   * Notion would not describe something the pass listed. The gateway deletes
+   * what a snapshot leaves out, so this pass must not send one.
    */
   snapshotDirty?: boolean;
+  /** When the turn of every page to be read again last came (ISO 8601). */
+  lastReadAt?: string;
+  /** When a pass last named everything that exists (ISO 8601). */
+  lastSnapshotAt?: string;
+  /** Pages Notion no longer finds, and since when. */
+  missing?: Record<string, string>;
+  /** Those of them the pass still has to ask for once more. */
+  recheck?: string[];
+  /** Database rows were stored as pages too, and those copies are to be deleted. */
+  retireRowCopies?: boolean;
 }
 
 function isStringArray(v: unknown): v is string[] {
   return Array.isArray(v) && v.every((entry) => typeof entry === "string");
 }
 
+function isStringRecord(v: unknown): v is Record<string, string> {
+  return (
+    typeof v === "object" &&
+    v !== null &&
+    !Array.isArray(v) &&
+    Object.values(v).every((entry) => typeof entry === "string")
+  );
+}
+
 export function isNotionPagesCursor(v: unknown): v is NotionPagesCursor {
   if (!v || typeof v !== "object") return false;
   const c = v as Record<string, unknown>;
-  if (c.lastEditedTime !== undefined && typeof c.lastEditedTime !== "string") return false;
-  if (c.passStartedAt !== undefined && typeof c.passStartedAt !== "string") return false;
-  if (c.pendingEditedTime !== undefined && typeof c.pendingEditedTime !== "string") return false;
+  if (c.known !== undefined && !isStringRecord(c.known)) return false;
+  if (c.missing !== undefined && !isStringRecord(c.missing)) return false;
+  if (c.lastReadAt !== undefined && typeof c.lastReadAt !== "string") return false;
+  if (c.rereadsLeft !== undefined && typeof c.rereadsLeft !== "number") return false;
+  if (c.lookupsLeft !== undefined && typeof c.lookupsLeft !== "number") return false;
+  if (c.lookedUpTo !== undefined && typeof c.lookedUpTo !== "string") return false;
+  if (c.retireRowCopies !== undefined && typeof c.retireRowCopies !== "boolean") return false;
   if (c.startCursor !== undefined && typeof c.startCursor !== "string") return false;
+  if (c.handled !== undefined && !isStringArray(c.handled)) return false;
+  if (c.recheck !== undefined && !isStringArray(c.recheck)) return false;
   if (
     c.pageCursors !== undefined &&
     (!isStringArray(c.pageCursors) ||
@@ -142,10 +158,6 @@ export interface NotionDatabasesCursor extends SyncCursor {
   lastSyncTime?: string;
   /** Notion pagination cursor for database discovery search */
   discoveryCursor?: string;
-  /** ISO 8601 — when the last full discovery completed. Drives the
-   *  re-discovery TTL: while younger than `DISCOVERY_TTL_MS`, sync skips the
-   *  search API and reuses the cached `databases` list. */
-  discoveredAt?: string;
   /** Map of databaseId → backoff state. Populated when a DB returns 404/403
    *  on retrieve/query; the entry causes the source to skip that DB until
    *  `retryAfter` passes. */
@@ -199,39 +211,53 @@ export interface NotionDatabasesCursor extends SyncCursor {
    * tested against a snapshot mode that is not decided yet.
    */
   discoveryIncomplete?: boolean;
-  /** Inventory retained while a paginated discovery replaces `databases`. */
-  previousDatabaseIds?: string[];
+  /** The databases of the last pass, while a discovery replaces `databases`. */
+  previousDatabases?: DatabaseMeta[];
+  /** Since when those an incomplete discovery left out are not found (ISO 8601). */
+  unsettledSince?: Record<string, string>;
   /**
    * Databases absent from a complete discovery. Keep naming their empty
    * partitions until they reappear, so gateway absence deadlines can mature
    * even when an unrelated database remains unreadable.
    */
   missingDatabaseIds?: string[];
+  /** Since when each of them is missing (ISO 8601). */
+  missingSince?: Record<string, string>;
 
-  // ── Analytics-row deletion detection ───────────────────────
+  /** The discovery was started over once, after Notion forgot its place. */
+  discoveryStartedOver?: boolean;
+  /** Rows the pass may still read only because their turn has come. */
+  rereadsLeft?: number;
+  /** When the turn of every row to be read again last came (ISO 8601). */
+  lastReadAt?: string;
+  /** Databases a row was moved to, which are listed in full the next time. */
+  relist?: string[];
   /**
-   * Map of analytics `tableName` → the row primary-key values (`id` =
-   * page UUID with dashes stripped) enumerated so far during the
-   * IN-PROGRESS snapshot rewalk. Accumulated across the pages of one
-   * database (and one entry per `notion_<dbId>` table). When a
-   * database's rewalk completes cleanly, its set is diffed against
-   * `lastSnapshotRowIdsByTable` to derive the DuckDB rows whose Notion
-   * source vanished, then rolled into `lastSnapshotRowIdsByTable` and
-   * dropped from here. Only the present set is kept (the issue's
-   * documented cursor-size trade-off — acceptable for personal
-   * workspaces).
+   * What was read of each database's rows, by the name of its table; see
+   * `ledger.ts`. An entry is also a row of the analytics table. A database that
+   * is missing keeps an empty record, which says its table was there.
    */
-  snapshotRowIdsByTable?: Record<string, string[]>;
-  /**
-   * Map of analytics `tableName` → the row primary-key set present at
-   * the END of the LAST cleanly-completed rewalk for that table. The
-   * NEXT rewalk diffs its freshly-enumerated set against this to find
-   * deleted rows (`deletedIds = last − current`). Updated per table
-   * only when that table's enumeration completed without a skip — a
-   * partial enumeration leaves the prior set untouched so deletions
-   * are deferred, never falsely emitted.
-   */
-  lastSnapshotRowIdsByTable?: Record<string, string[]>;
+  rows?: Record<string, Ledger>;
+  /** How the current database is being listed. */
+  walk?: DatabaseWalk;
+  /** Ids of the rows listed so far of the current database. */
+  listedRows?: string[];
+  /** Rows dealt with already of the part of the listing at `dbPageCursor`. */
+  handledRows?: string[];
+}
+
+/** One database's listing, over as many steps as it takes. */
+export interface DatabaseWalk {
+  /** Every row is listed, rather than those edited since the last pass. */
+  full: boolean;
+  /** The database's title or properties changed, so every row is written again. */
+  changed?: boolean;
+  /** Only rows created since then are left to list, where Notion cut the listing short. */
+  createdFrom?: string;
+  /** The listing was started over once, after Notion forgot its place. */
+  startedOver?: boolean;
+  /** Rows still to be looked up now that the listing is finished. */
+  settling?: string[];
 }
 
 export function isNotionDatabasesCursor(v: unknown): v is NotionDatabasesCursor {
@@ -251,8 +277,18 @@ export function isNotionDatabasesCursor(v: unknown): v is NotionDatabasesCursor 
   // and a value that decodes and then throws leaves the source retrying the
   // same cursor forever, where `onUnreadable` cannot reach it.
   if (c.snapshot !== undefined && !isSnapshotLedger(c.snapshot)) return false;
-  if (c.previousDatabaseIds !== undefined && !isStringArray(c.previousDatabaseIds)) return false;
+  if (c.previousDatabases !== undefined && !Array.isArray(c.previousDatabases)) return false;
+  if (
+    c.rows !== undefined &&
+    (typeof c.rows !== "object" || c.rows === null || !Object.values(c.rows).every(isStringRecord))
+  )
+    return false;
+  if (c.listedRows !== undefined && !isStringArray(c.listedRows)) return false;
+  if (c.handledRows !== undefined && !isStringArray(c.handledRows)) return false;
   if (c.missingDatabaseIds !== undefined && !isStringArray(c.missingDatabaseIds)) return false;
+  if (c.missingSince !== undefined && !isStringRecord(c.missingSince)) return false;
+  if (c.unsettledSince !== undefined && !isStringRecord(c.unsettledSince)) return false;
+  if (c.relist !== undefined && !isStringArray(c.relist)) return false;
   return true;
 }
 

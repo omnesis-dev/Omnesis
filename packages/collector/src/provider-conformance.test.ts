@@ -184,11 +184,17 @@ const current: Record<string, unknown> = {
     currencies: { account: "USD" },
   },
   "notion-pages": {
-    ...notionPagesLegacy,
-    passStartedAt: timestamp,
-    pendingEditedTime: timestamp,
+    known: { "page-1": "t4xs2o.0a1b2c3d4e5f" },
+    startCursor: "page-2",
+    pageCursors: ["page-2"],
+    snapshotIds: ["page-1"],
+    snapshotMode: true,
+    lastReadAt: timestamp,
   },
-  "notion-databases": notionCursor,
+  "notion-databases": {
+    ...notionCursor,
+    rows: { notion_tasks: { "row-1": "t4xs2o.0a1b2c3d4e5f" } },
+  },
   "obsidian-notes": {
     version: 2,
     fileMap: {
@@ -442,6 +448,11 @@ const installed: Record<string, Record<string, Record<string, unknown>>> = {
     "no-storeId": { phase: "incremental", committedSeq: 42 },
   },
 };
+/** Cursors of the versions between the first and the current one. */
+const intermediate: Record<string, Record<number, unknown>> = {
+  "notion-databases": { 2: { ...notionCursor, missingDatabaseIds: ["db-2"] } },
+  "notion-pages": { 2: { snapshotMode: true, snapshotIds: ["page-1"], startCursor: "page-2" } },
+};
 const expectations: Record<string, (state: Record<string, unknown>) => void> = {
   "quo-messages": (state) => expect(state).toEqual({ v: 2 }),
   "granola-meetings": (state) =>
@@ -451,17 +462,16 @@ const expectations: Record<string, (state: Record<string, unknown>) => void> = {
     }),
   "google-calendar": (state) =>
     expect(state).toEqual({ ...calendarLegacy, occurrenceExpansion: false }),
-  "notion-databases": (state) => expect(state).toEqual(notionCursor),
-  "notion-pages": (state) =>
+  // Every row is read once more, now with what is written on its page.
+  "notion-databases": (state) =>
     expect(state).toEqual({
-      ...notionPagesLegacy,
-      startCursor: undefined,
-      pageCursors: undefined,
-      lastEditedTime: undefined,
-      snapshotMode: true,
-      snapshotIds: undefined,
-      snapshotDirty: undefined,
+      phase: "discover",
+      databases: [],
+      currentDbIndex: 0,
+      previousDatabases: notionCursor.databases,
     }),
+  // Every page is read once more, and the rows once stored as pages go.
+  "notion-pages": (state) => expect(state).toEqual({ retireRowCopies: true }),
   "screen-time": (state) => expect(state).toEqual({ ...screenLegacy, lastPk: 0 }),
   github: (state) => expect(state).toMatchObject(githubCursor),
   "github-commits": (state) => expect(state).toMatchObject(githubCursor),
@@ -506,7 +516,11 @@ function options(id: string, version?: number): SourceConformanceOptions {
   const old = historical[id];
   if (version > 1) expect(old, `${id} needs a historical cursor fixture`).toBeDefined();
   return {
-    stateFixtures: { ...(old === undefined ? {} : { 1: old }), [version]: current[id] },
+    stateFixtures: {
+      ...(old === undefined ? {} : { 1: old }),
+      ...intermediate[id],
+      [version]: current[id],
+    },
     legacyStateFixtures: old === undefined ? [current[id]] : [old, current[id]],
     refusedStateFixtures: [
       "unreadable-state",

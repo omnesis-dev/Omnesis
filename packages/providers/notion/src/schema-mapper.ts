@@ -15,11 +15,9 @@ import type { AnalyticsTableSchema, ColumnDefinition } from "@omnesis/source-sdk
 
 type DatabaseProperty = DataSourceObjectResponse["properties"][string];
 
-function stableDatabaseId(database: DataSourceObjectResponse): string {
-  return (
-    (database as unknown as { parent?: { database_id?: string } }).parent?.database_id ??
-    database.id
-  );
+/** The analytics table of a database, or of a data source that goes by its own id. */
+export function tableNameOf(databaseId: string): string {
+  return `notion_${databaseId.replace(/-/g, "")}`;
 }
 
 // Property types that produce no useful column data
@@ -107,7 +105,8 @@ function mapPropertyToColumns(prop: DatabaseProperty, sanitizedName: string): Ma
   const desc = ("description" in prop && prop.description) || "";
   const description = typeof desc === "string" ? desc : "";
 
-  switch (prop.type) {
+  // Notion's client does not type a database's place property yet.
+  switch (prop.type as DatabaseProperty["type"] | "place") {
     case "title":
     case "rich_text":
       return {
@@ -312,6 +311,19 @@ function mapPropertyToColumns(prop: DatabaseProperty, sanitizedName: string): Ma
         ],
       };
 
+    case "place":
+      return {
+        columnName: sanitizedName,
+        columns: [
+          {
+            name: sanitizedName,
+            type: "VARCHAR",
+            description: description || "Place name and address",
+            nullable: true,
+          },
+        ],
+      };
+
     case "unique_id":
       return {
         columnName: sanitizedName,
@@ -382,7 +394,13 @@ export function mapPropertyColumns(database: DataSourceObjectResponse): Property
     if (!mapped) continue;
 
     for (const col of mapped.columns) usedNames.add(col.name);
-    assigned.push({ propName, prop, mapped });
+    // A column's name keeps only Latin letters and digits, so the property's
+    // own name has to be read somewhere else.
+    const columns = mapped.columns.map((col) => ({
+      ...col,
+      description: `${propName}: ${col.description}`,
+    }));
+    assigned.push({ propName, prop, mapped: { ...mapped, columns } });
   }
 
   return assigned;
@@ -414,9 +432,12 @@ export function mapPropertyColumns(database: DataSourceObjectResponse): Property
  * status TO state` rather than archiving the old name and adding a
  * fresh column. Historical data stays under the new name.
  */
-export function mapDatabaseToSchema(database: DataSourceObjectResponse): AnalyticsTableSchema {
-  const dbId = stableDatabaseId(database).replace(/-/g, "");
-  const tableName = `notion_${dbId}`;
+export function mapDatabaseToSchema(
+  database: DataSourceObjectResponse,
+  /** The id the table is named after, when it is not the database's own. */
+  databaseId: string = database.parent?.database_id ?? database.id,
+): AnalyticsTableSchema {
+  const tableName = tableNameOf(databaseId);
   const displayName = extractDatabaseTitle(database);
 
   const columns: ColumnDefinition[] = [...SYSTEM_COLUMNS];

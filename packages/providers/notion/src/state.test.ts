@@ -14,12 +14,14 @@ import {
 import { NotionPagesSource } from "./pages.js";
 import { NotionDatabasesSource } from "./databases.js";
 import { notionPagesStateSpec, notionDatabasesStateSpec } from "./state.js";
+import { UNREAD } from "./ledger.js";
 import type {
   DataSourceObjectResponse,
   QueryDataSourceResponse,
   SearchResponse,
 } from "@notionhq/client/build/src/api-endpoints.js";
 import type { NotionClient } from "./client.js";
+import type { NotionDatabasesCursor } from "./types.js";
 
 const providerId = ProviderId("notion:tester");
 const pagesSourceId = SourceId("notion-pages:tester");
@@ -60,7 +62,7 @@ function pagesInstance(pages: SearchResponse[]): SourceInstance {
       return r;
     },
     async getPageContent(id: string) {
-      return { markdown: `# ${id}`, linkedPageIds: [] };
+      return { markdown: `# ${id}`, links: [], mentionedUserIds: [], files: [], complete: true };
     },
   } as unknown as NotionClient;
   const source = new NotionPagesSource(client, pagesSourceId, providerId);
@@ -164,24 +166,40 @@ describe("notionPagesStateSpec via the host decorator", () => {
 });
 
 describe("notionDatabasesStateSpec via the host decorator", () => {
-  it.each([true, false])(
-    "preserves incremental pagination across an upgrade (envelope: %s)",
-    (enveloped) => {
-      const state = {
-        phase: "sync-db",
-        databases: [{ id: "db-1", title: "Tasks", lastEditedTime: "2026-01-01T00:00:00.000Z" }],
-        currentDbIndex: 0,
-        inSnapshotMode: false,
-        dbPageCursor: "incremental-page-2",
-        emittedSummary: true,
-        lastSyncTime: "2026-01-02T00:00:00.000Z",
+  it.each([1, 2])(
+    "reads every row again after version %s, keeping what earlier rewalks learned",
+    (v) => {
+      const skippedDbs = {
+        "db-2": { failures: 1, retryAfter: "2026-01-03T00:00:00.000Z", lastError: "query:x" },
       };
-      const outcome = resolveSourceState(
-        notionDatabasesStateSpec,
-        enveloped ? { e: 1, v: 1, state } : state,
-      );
+      const outcome = resolveSourceState(notionDatabasesStateSpec, {
+        e: 1,
+        v,
+        state: {
+          phase: "sync-db",
+          databases: [{ id: "db-1", title: "Tasks", lastEditedTime: "2026-01-01T00:00:00.000Z" }],
+          currentDbIndex: 0,
+          dbPageCursor: "page-2",
+          lastSyncTime: "2026-01-02T00:00:00.000Z",
+          lastSnapshotAt: "2026-01-02T00:00:00.000Z",
+          missingDatabaseIds: ["db-3"],
+          lastSnapshotRowIdsByTable: { notion_db1: ["a"] },
+          skippedDbs,
+        },
+      });
       expect(outcome.kind).toBe("migrated");
-      if (outcome.kind === "migrated") expect(outcome.state).toEqual(state);
+      if (outcome.kind !== "migrated") return;
+      expect(outcome.state).toEqual({
+        phase: "discover",
+        databases: [],
+        currentDbIndex: 0,
+        previousDatabases: [
+          { id: "db-1", title: "Tasks", lastEditedTime: "2026-01-01T00:00:00.000Z" },
+        ],
+        missingDatabaseIds: ["db-3"],
+        rows: { notion_db1: { a: UNREAD } },
+        skippedDbs,
+      });
     },
   );
 
@@ -214,7 +232,7 @@ describe("notionDatabasesStateSpec via the host decorator", () => {
       notionDatabasesStateSpec,
       {
         e: 1,
-        v: 2,
+        v: 3,
         s: "notion-databases:tester",
         state: {
           phase: "sync-db",
@@ -230,7 +248,7 @@ describe("notionDatabasesStateSpec via the host decorator", () => {
     expect(outcome.kind).toBe("rebootstrap");
   });
 
-  it("a version-1 cursor caught mid-rewalk is resumed with the rewalk ended, not continued", () => {
+  it("the version-1 step ends a rewalk caught in flight, and leaves the rest", () => {
     // Version 1 kept a rewalk's external ids in one workspace-wide list with no
     // record of which database each came from. Nothing can split that back up,
     // and a rewalk resumed without it would reach the end believing it had read
@@ -262,13 +280,7 @@ describe("notionDatabasesStateSpec via the host decorator", () => {
       lastSnapshotRowIdsByTable: { notion_db_1: ["a"] },
     };
 
-    const outcome = resolveSourceState(notionDatabasesStateSpec, stored, {
-      sourceId: "notion-databases:tester",
-    });
-
-    expect(outcome.kind).toBe("migrated");
-    if (outcome.kind !== "migrated") return;
-    const state = outcome.state;
+    const state = notionDatabasesStateSpec.migrate![1]!(stored) as NotionDatabasesCursor;
     // The rewalk is over. A cursor left mid-rewalk would close on an
     // accumulator holding only what this build wrote.
     expect(state.inSnapshotMode).toBe(false);
@@ -293,5 +305,19 @@ describe("notionDatabasesStateSpec via the host decorator", () => {
     // No lastSnapshotAt was stamped, so the next cycle starts a fresh rewalk
     // rather than waiting out the interval.
     expect(state.lastSnapshotAt).toBeUndefined();
+  });
+});
+
+describe("a page's copy of a database row, stored before version 3", () => {
+  it("has every page read again without a watermark", () => {
+    const outcome = resolveSourceState(notionPagesStateSpec, {
+      e: 1,
+      v: 2,
+      state: {
+        lastEditedTime: "2026-01-02T00:00:00.000Z",
+        lastSnapshotAt: "2026-01-02T00:00:00.000Z",
+      },
+    });
+    expect(outcome).toMatchObject({ kind: "migrated", state: { retireRowCopies: true } });
   });
 });

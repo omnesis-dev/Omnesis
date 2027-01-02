@@ -309,7 +309,7 @@ describe("getPageContent with a nested block Notion will not return", () => {
   test("still fails on a nested block's server error", async () => {
     const client = clientWithBlocks(
       { page: [paragraph("p1", "Text", true)] },
-      { p1: () => makeAPIError({ code: APIErrorCode.ValidationError, status: 400 }) },
+      { p1: () => makeAPIError({ code: APIErrorCode.InternalServerError, status: 500 }) },
     );
 
     await expect(client.getPageContent("page")).rejects.toBeInstanceOf(APIResponseError);

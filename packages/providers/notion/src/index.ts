@@ -24,6 +24,7 @@ import {
 import { NotionClient } from "./client.js";
 import { NotionPagesSource } from "./pages.js";
 import { NotionDatabasesSource } from "./databases.js";
+import { skipQuietSteps } from "./quiet-steps.js";
 import { NotionFileReader } from "./file-reader.js";
 import { NotionFileStore } from "./file-store.js";
 import { notionIcon, notionDatabaseIcon } from "./icons.js";
@@ -75,6 +76,43 @@ function fileReader(
     pictures: host?.pictures,
     ...(host ? { now: () => host.now().getTime() } : {}),
   });
+}
+
+/** Learn the workspace's users, who pages name only by id. Best effort. */
+async function refreshUsers(client: NotionClient, userMap: UserMap): Promise<void> {
+  try {
+    for (const user of await client.listUsers()) {
+      if (!user.name) continue;
+      const email = "person" in user ? user.person?.email : undefined;
+      userMap.set(user.id, { name: user.name, email });
+    }
+    log.info(`Resolved ${userMap.size} workspace users`);
+  } catch (err) {
+    log.warn(`Failed to list workspace users: ${err}`);
+  }
+}
+
+/**
+ * How many databases sources this process runs for each workspace. The pages
+ * source leaves a database's rows to them, and reads the rows itself where
+ * there is none.
+ */
+const databasesSources = new Map<string, number>();
+
+function countDatabasesSource(accountId: string, by: 1 | -1): void {
+  databasesSources.set(accountId, (databasesSources.get(accountId) ?? 0) + by);
+}
+
+/**
+ * Data sources a page has moved into, by workspace. The pages source sees the
+ * move; a large database, which is not listed in full at every sync, does not.
+ */
+const movedIntoDatabases = new Map<string, Set<string>>();
+
+function movedInto(accountId: string): Set<string> {
+  const moved = movedIntoDatabases.get(accountId) ?? new Set<string>();
+  movedIntoDatabases.set(accountId, moved);
+  return moved;
 }
 
 // ── Provider Definition ──────────────────────────────────────────────
@@ -140,20 +178,8 @@ export default defineProvider<NotionContext>({
       client = new NotionClient(loadTokens(accountId, host?.configDir).access_token);
     }
 
-    // Build user ID → name map for author resolution
     const userMap: UserMap = new Map();
-    try {
-      const users = await client.listUsers();
-      for (const user of users.results) {
-        if ("name" in user && user.name) {
-          const email = "person" in user && user.person?.email ? user.person.email : undefined;
-          userMap.set(user.id, { name: user.name, email });
-        }
-      }
-      log.info(`Resolved ${userMap.size} workspace users`);
-    } catch (err) {
-      log.warn(`Failed to list workspace users: ${err}`);
-    }
+    await refreshUsers(client, userMap);
 
     // Who the integration belongs to, for the `*BySelf` flags. Best effort: the
     // flags are simply omitted when Notion does not say.
@@ -226,7 +252,7 @@ export default defineProvider<NotionContext>({
       },
       icon: notionIcon,
       contract: {
-        outputRevision: 2,
+        outputRevision: 3,
         // The host resolves the stored cursor against this before `sync`
         // runs, so a value from a build that could not read it never reaches
         // `sync`.
@@ -247,13 +273,16 @@ export default defineProvider<NotionContext>({
           ctx.userMap,
           ctx.selfUserId,
           fileReader("page-files", { host, sourceConfig }),
+          () => (databasesSources.get(ctx.accountId) ?? 0) > 0,
+          (dataSourceId) => movedInto(ctx.accountId).add(dataSourceId),
         );
         // Surface the icon at the runtime instance level too. The
         // collector only ships instance-level icons to the gateway's
         // sync_state.icon column — descriptor-level icons get lost.
         return {
           icon: notionIcon,
-          sync: (cursor, opts) => source.sync(cursor, opts),
+          sync: (cursor, opts) =>
+            skipQuietSteps((at) => source.sync(at, opts), cursor, opts?.signal),
           onResync: () => source.startOver(),
         };
       },
@@ -268,7 +297,7 @@ export default defineProvider<NotionContext>({
       pictureCopies: true,
       icon: notionDatabaseIcon,
       contract: {
-        outputRevision: 2,
+        outputRevision: 3,
         // The host resolves the stored cursor against this before
         // `syncStructured` runs, so a value from a build that could not read
         // it never reaches the source.
@@ -301,13 +330,25 @@ export default defineProvider<NotionContext>({
           {
             selfUserId: ctx.selfUserId,
             files: fileReader("row-files", { host, sourceConfig }),
+            movedIn: movedInto(ctx.accountId),
           },
         );
+        countDatabasesSource(ctx.accountId, 1);
+        let counted = true;
         return {
           icon: notionDatabaseIcon,
+          dispose: () => {
+            if (counted) countDatabasesSource(ctx.accountId, -1);
+            counted = false;
+            return Promise.resolve();
+          },
           sync: () => Promise.resolve(emptySync()),
           syncStructured: (cursor, opts) =>
-            source.syncStructured(validateNotionDatabasesCursor(cursor), opts),
+            skipQuietSteps(
+              (at) => source.syncStructured(at, opts),
+              validateNotionDatabasesCursor(cursor),
+              opts?.signal,
+            ),
           onResync: () => source.startOver(),
           analyticsSchemas: [],
         };
