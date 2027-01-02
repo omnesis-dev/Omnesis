@@ -61,6 +61,21 @@ function row(id: string, databaseId: string): PageObjectResponse {
   } as unknown as PageObjectResponse;
 }
 
+function refusal(
+  code: APIErrorCode.RestrictedResource | APIErrorCode.ObjectNotFound,
+  status: number,
+) {
+  return new APIResponseError({
+    code,
+    status,
+    message: "Fixture object unavailable",
+    headers: new Headers(),
+    rawBodyText: "{}",
+    additional_data: undefined,
+    request_id: undefined,
+  });
+}
+
 describe("real Notion database lifecycle through both storage planes", () => {
   let harness: MultiCollectorHarness;
   let gateway: HttpGatewayClient;
@@ -69,6 +84,8 @@ describe("real Notion database lifecycle through both storage planes", () => {
   let now = Date.parse("2026-02-01T00:00:00.000Z");
   let listed = ["readable", "vanished", "blocked"];
   let denyBlocked = false;
+  /** Rows and databases in Notion's trash, which its listings leave out. */
+  const trash = new Set<string>();
   const rows: Record<string, string[]> = {
     readable: ["kept", "removed"],
     vanished: ["former"],
@@ -147,25 +164,28 @@ describe("real Notion database lifecycle through both storage planes", () => {
     ).toEqual([]);
     const upstream = {
       searchDatabases: async () => ({
-        results: listed.map(database),
+        results: listed.filter((id) => !trash.has(id)).map(database),
         has_more: false,
         next_cursor: null,
       }),
       getDatabase: async (id: string) => {
-        if (denyBlocked && id === "blocked")
-          throw new APIResponseError({
-            code: APIErrorCode.RestrictedResource,
-            status: 403,
-            message: "Fixture permission unavailable",
-            headers: new Headers(),
-            rawBodyText: "{}",
-            additional_data: undefined,
-            request_id: undefined,
-          });
-        return database(id);
+        if (denyBlocked && id === "blocked") throw refusal(APIErrorCode.RestrictedResource, 403);
+        if (!listed.includes(id)) throw refusal(APIErrorCode.ObjectNotFound, 404);
+        return { ...database(id), in_trash: trash.has(id) };
       },
+      getPage: async (id: string) => {
+        if (trash.has(id)) return { ...row(id, "readable"), in_trash: true };
+        throw refusal(APIErrorCode.ObjectNotFound, 404);
+      },
+      getPageContent: async (id: string) => ({
+        markdown: `Written on ${id}`,
+        links: [],
+        mentionedUserIds: [],
+        files: [],
+        complete: true,
+      }),
       queryDatabase: async (id: string) => ({
-        results: rows[id]!.map((value) => row(value, id)),
+        results: rows[id]!.filter((value) => !trash.has(value)).map((value) => row(value, id)),
         has_more: false,
         next_cursor: null,
       }),
@@ -213,6 +233,31 @@ describe("real Notion database lifecycle through both storage planes", () => {
     await engine?.stopSyncLoopAndDrain();
     await harness?.destroy();
   }, 20_000);
+
+  test("the trash deletes rows and databases at once from both planes, and gives them back", async () => {
+    await sync();
+    const everything = stored();
+    expect(everything).toHaveLength(7);
+    expect(emitted.get("row-kept")?.content).toContain("Written on kept");
+
+    trash.add("removed").add("vanished");
+    await sync();
+    expect(stored().map((entry) => entry.external_id)).toEqual([
+      "db-blocked",
+      "db-readable",
+      "row-held",
+      "row-kept",
+    ]);
+    expect(await countRows("readable")).toBe(1);
+    expect(await countRows("vanished")).toBe(0);
+
+    // Neither has another edit time than before.
+    trash.clear();
+    await sync();
+    expect(stored()).toEqual(everything);
+    expect(await countRows("readable")).toBe(2);
+    expect(await countRows("vanished")).toBe(1);
+  }, 90_000);
 
   test("restamps old summaries, revokes transient absence, and retires missing partitions despite a sibling 403", async () => {
     await sync();

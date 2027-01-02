@@ -173,8 +173,9 @@ const pagesSource = (options?: ReaderOptions) =>
   );
 
 /** A bookmark after a complete rewalk, so the next sync is an ordinary one. */
-const settled = (): NotionPagesCursor => ({
-  lastEditedTime: EDITED,
+const settled = (cursor: NotionPagesCursor): NotionPagesCursor => ({
+  ...cursor,
+  lastReadAt: new Date().toISOString(),
   lastSnapshotAt: new Date().toISOString(),
 });
 const byId = (documents: { externalId: string }[] | undefined, id: string) =>
@@ -335,7 +336,7 @@ describe("files on Notion pages", () => {
 
     notion.serve("ws/1/a.pdf", "pdf text", "application/pdf");
     notion.pages.set("newer", page("newer", { last_edited_time: "2026-05-02T00:00:00.000Z" }));
-    const ordinary = { ...settled(), lastEditedTime: "2026-05-02T00:00:00.000Z" };
+    const ordinary = settled(first.cursor);
     const early = await source.sync(ordinary);
     expect(byId(early.documents, "page-p1/att/b1")).toBeUndefined();
     now += 6 * MINUTE;
@@ -460,11 +461,7 @@ describe("files on Notion pages", () => {
         page: 0,
       } as unknown as SyncOptions["run"],
     });
-    // The rewalk that follows an upgrade: a bookmark without any trace of files.
-    await source.sync(
-      { lastEditedTime: EDITED, lastSnapshotAt: "2026-01-01T00:00:00.000Z" },
-      run("1"),
-    );
+    const first = await source.sync(null, run("1"));
     expect(notion.downloads).toHaveLength(200);
     // A second page of the same run has nothing left to spend.
     await source.sync(null, run("1"));
@@ -472,12 +469,11 @@ describe("files on Notion pages", () => {
 
     notion.pages.set("newer", page("newer", { last_edited_time: "2026-05-02T00:00:00.000Z" }));
     notion.blockReads = [];
-    const ordinary = { ...settled(), lastEditedTime: "2026-05-02T00:00:00.000Z" };
+    const ordinary = settled(first.cursor);
     const next = await source.sync(ordinary, run("2"));
     expect(notion.downloads).toHaveLength(300);
     expect(next.documents.filter((doc) => doc.externalId.includes("/att/"))).toHaveLength(100);
     expect(notion.blockReads).toHaveLength(11);
-    expect(next.cursor.lastEditedTime).toBe("2026-05-02T00:00:00.000Z");
   });
 
   test("a file over the limit is cut off while it downloads, whatever size it claims", async () => {
@@ -624,6 +620,7 @@ describe("files in Notion databases", () => {
           next_cursor: null,
         }),
       getDatabase: () => Promise.resolve(database),
+      getPageContent: (id: string) => client().getPageContent(id),
       queryDatabase: (_id: string, _cursor?: string, after?: string) =>
         Promise.resolve({
           results: after ? [] : [state.makeRow()],
@@ -751,7 +748,7 @@ test("a waiting page that cannot be read fails nothing", async () => {
   notion.pages.set("p1", page("p1"));
   notion.blocks.set("p1", [fileBlock("b1", "pdf", "ws/1/a.pdf")]);
   const source = pagesSource();
-  await source.sync(null);
+  const first = await source.sync(null);
   now += DAY;
   vi.spyOn(NotionClient.prototype, "getPage").mockRejectedValue(
     new APIResponseError({
@@ -765,9 +762,8 @@ test("a waiting page that cannot be read fails nothing", async () => {
     }),
   );
   notion.pages.set("newer", page("newer", { last_edited_time: "2026-05-02T00:00:00.000Z" }));
-  const result = await source.sync(settled());
+  const result = await source.sync(settled(first.cursor));
   expect(byId(result.documents, "page-newer")).toBeDefined();
-  expect(result.cursor.lastEditedTime).toBe("2026-05-02T00:00:00.000Z");
   vi.restoreAllMocks();
 });
 

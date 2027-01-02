@@ -2,62 +2,40 @@
 // Copyright (c) 2026 Adrien Conrath
 
 /**
- * What each Notion source persists between runs.
- *
- * Neither cursor carries a `version` field of its own, and no branch in `sync`
- * recognises an older layout — the envelope's version is what routes a stored
- * value. Pending searches and database snapshot ledgers have migrations.
- *
- * `DatabaseMeta.dataSourceId` (the Notion API v5 data-source id) looks like
- * the kind of field that would need one: it was added after the id-only
- * shape shipped. It doesn't, because nothing here treats its absence as a
- * signal — `getDatabase`/`queryDatabase` resolve a missing `dataSourceId`
- * from `id` on demand, and the next discovery cycle re-populates it from a
- * fresh search result regardless. An old `DatabaseMeta` entry is simply
- * handled, not migrated.
+ * What each Notion source persists between runs, and how a cursor stored by
+ * an earlier version becomes one this version reads. The envelope's version
+ * says which step applies.
  */
 
 import { isNotionPagesCursor, isNotionDatabasesCursor } from "./types.js";
+import { UNREAD } from "./ledger.js";
 import type { SourceStateSpec } from "@omnesis/source-sdk";
 import type { NotionPagesCursor, NotionDatabasesCursor } from "./types.js";
 
 /**
- * `lastEditedTime`/`startCursor` are fixed-size watermarks. `snapshotIds` is
- * not: it accumulates one page id per page found during the daily full
- * re-walk (`SNAPSHOT_INTERVAL_MS` in `snapshot-state.ts`) and is only cleared
- * when that re-walk completes, so its size tracks the whole workspace's page
- * count rather than one page of results.
+ * `known` holds an entry of some sixty bytes for every page of the workspace.
+ * `snapshotIds` names as many while a pass is under way.
  */
 export const notionPagesStateSpec: SourceStateSpec<NotionPagesCursor> = {
-  version: 2,
+  version: 3,
 
   migrate: {
-    1: (prior: unknown): unknown | null => {
-      if (!isNotionPagesCursor(prior)) return null;
-      if (!prior.startCursor) return prior;
-      // A pending search has no separate committed watermark. Re-list it
-      // without a cutoff so unread pages cannot be excluded by that watermark.
-      return {
-        ...prior,
-        startCursor: undefined,
-        pageCursors: undefined,
-        lastEditedTime: undefined,
-        snapshotMode: true,
-        snapshotIds: undefined,
-        snapshotDirty: undefined,
-      };
-    },
+    /** Nothing version 1 or 2 stored is read by version 3, so this step keeps it as it is. */
+    1: (prior: unknown): unknown | null => (isNotionPagesCursor(prior) ? prior : null),
+    /**
+     * Version 2 kept no record of each page, stored every database row as a
+     * page too, and left out what stands under a toggle heading. All three are
+     * mended by a pass that knows nothing and so reads everything, in place.
+     */
+    2: (prior: unknown): unknown | null =>
+      isNotionPagesCursor(prior) ? { retireRowCopies: true } : null,
   },
 
   decode(value: unknown): NotionPagesCursor | null {
     return isNotionPagesCursor(value) ? value : null;
   },
 
-  /**
-   * A runaway guard, not a capacity limit. Sized well above what even a
-   * large personal workspace enumerates in one daily re-walk, so tripping it
-   * means the re-walk stopped completing rather than that the workspace grew.
-   */
+  /** A runaway guard, not a capacity limit: room for some 250,000 pages. */
   maxBytes: 32 * 1024 * 1024,
 
   /**
@@ -69,20 +47,14 @@ export const notionPagesStateSpec: SourceStateSpec<NotionPagesCursor> = {
 };
 
 /**
- * `databases`, `skippedDbs` and `summaryHashes` are trimmed to the live
- * database set on every discovery pass, so they track the workspace's
- * current database count rather than growing across renames or deletions.
- * The rewalk's `snapshot` ledger, `snapshotRowIdsByTable` and
- * `lastSnapshotRowIdsByTable` are not trimmed the same way while a rewalk is
- * in flight: they accumulate one entry per row across every database in the
- * workspace, cleared (or rolled into the next baseline) only when that rewalk
- * completes. Missing database IDs and empty table baselines remain so
- * repeated absence claims can reach the gateway's corroboration deadline;
- * reappearance removes the missing marker. They hold names, not retired row
- * lists, and remain subject to the state byte limit.
+ * `databases`, `skippedDbs` and `summaryHashes` hold what the last discovery
+ * listed. `rows` has an entry of some sixty bytes for every row of every
+ * database. One that is missing keeps an empty record and its place in
+ * `missingDatabaseIds`, so that snapshots go on naming it as empty until the
+ * gateway has deleted it.
  */
 export const notionDatabasesStateSpec: SourceStateSpec<NotionDatabasesCursor> = {
-  version: 2,
+  version: 3,
 
   decode(value: unknown): NotionDatabasesCursor | null {
     return isNotionDatabasesCursor(value) ? value : null;
@@ -126,6 +98,35 @@ export const notionDatabasesStateSpec: SourceStateSpec<NotionDatabasesCursor> = 
         delete rest.emittedSummary;
       }
       return { ...rest, inSnapshotMode: false };
+    },
+    /**
+     * Version 2 stored a row's properties without what is written on its page.
+     * Every row is read once more: discovery starts over with no watermark, so
+     * the pass is a rewalk. What an earlier rewalk learned about deletions and
+     * the databases in backoff stays.
+     */
+    2: (prior: unknown): unknown | null => {
+      if (!isNotionDatabasesCursor(prior)) return null;
+      const { lastSnapshotRowIdsByTable: baseline } = prior as {
+        lastSnapshotRowIdsByTable?: Record<string, string[]>;
+      };
+      const fresh: NotionDatabasesCursor = {
+        phase: "discover",
+        databases: [],
+        currentDbIndex: 0,
+        previousDatabases: prior.databases,
+      };
+      if (prior.skippedDbs) fresh.skippedDbs = prior.skippedDbs;
+      if (prior.missingDatabaseIds) fresh.missingDatabaseIds = prior.missingDatabaseIds;
+      if (baseline) {
+        fresh.rows = Object.fromEntries(
+          Object.entries(baseline).map(([table, ids]) => [
+            table,
+            Object.fromEntries(ids.map((id) => [id, UNREAD])),
+          ]),
+        );
+      }
+      return fresh;
     },
   },
 

@@ -6,6 +6,7 @@ import { APIResponseError, APIErrorCode } from "@notionhq/client";
 import { ProviderId, SourceId } from "@omnesis/types";
 import { rowsFor, deletionsFor, writesFor, tablesWritten } from "@omnesis/source-sdk/testing";
 import { NotionDatabasesSource } from "./databases.js";
+import { UNREAD } from "./ledger.js";
 import type {
   DataSourceObjectResponse,
   QueryDataSourceResponse,
@@ -13,6 +14,15 @@ import type {
 } from "@notionhq/client/build/src/api-endpoints.js";
 import type { NotionDatabasesCursor } from "./types.js";
 import type { NotionClient } from "./client.js";
+
+/** A page without anything written on it. */
+const noBody = async () => ({
+  markdown: "",
+  links: [],
+  mentionedUserIds: [],
+  files: [],
+  complete: true,
+});
 
 function makeNotFoundError(message = "Could not find database") {
   return new APIResponseError({
@@ -25,6 +35,11 @@ function makeNotFoundError(message = "Could not find database") {
     request_id: undefined,
   });
 }
+
+/** Notion finds no page. */
+const notFound = async () => {
+  throw makeNotFoundError();
+};
 
 function makeRestrictedError() {
   return new APIResponseError({
@@ -123,23 +138,43 @@ function makeSyncDbCursor(databaseIds: string[]): NotionDatabasesCursor {
   };
 }
 
+/** The cursor of a source whose last pass ended. */
 function makeDoneCursor(
   databaseIds: string[],
-  discoveredAt: string,
   extras: Partial<NotionDatabasesCursor> = {},
 ): NotionDatabasesCursor {
+  return { ...makeSyncDbCursor(databaseIds), phase: "done", currentDbIndex: 9, ...extras };
+}
+
+/** The cursor a discovery hands on. The pass reads everything when the last snapshot is a day old. */
+function makeDiscoveredCursor(
+  databaseIds: string[],
+  extras: Partial<NotionDatabasesCursor> = {},
+): NotionDatabasesCursor {
+  const last = extras.lastSnapshotAt;
+  const due = !last || NOW_MS - Date.parse(last) >= 24 * 60 * 60 * 1000;
   return {
-    phase: "done",
-    databases: databaseIds.map((id, i) => ({
-      id,
-      title: `DB ${i}`,
-      lastEditedTime: "2024-01-01T00:00:00.000Z",
-    })),
-    currentDbIndex: databaseIds.length,
-    discoveredAt,
+    ...makeSyncDbCursor(databaseIds),
+    rereading: due,
+    inSnapshotMode: due,
+    snapshot: due ? {} : undefined,
+    lastReadAt: last,
     ...extras,
   };
 }
+
+/** Rows an earlier pass knew, by table. */
+function knownRows(ids: Record<string, string[]>): NotionDatabasesCursor["rows"] {
+  return Object.fromEntries(
+    Object.entries(ids).map(([table, rows]) => [
+      table,
+      Object.fromEntries(rows.map((id) => [id, UNREAD])),
+    ]),
+  );
+}
+
+const idsIn = (cursor: NotionDatabasesCursor, table: string) =>
+  Object.keys(cursor.rows?.[table] ?? {}).sort();
 
 function makeSearchResponse(databaseIds: string[]): SearchResponse {
   return {
@@ -167,6 +202,8 @@ describe("NotionDatabasesSource — inaccessible databases", () => {
         if (id === "bad") throw makeNotFoundError();
         return makeFullDatabase(id);
       },
+      getPageContent: noBody,
+      getPage: notFound,
       async queryDatabase(id: string) {
         calls.push(`queryDatabase:${id}`);
         return makeEmptyQueryResponse();
@@ -191,6 +228,8 @@ describe("NotionDatabasesSource — inaccessible databases", () => {
         if (id === "bad") throw makeRestrictedError();
         return makeFullDatabase(id);
       },
+      getPageContent: noBody,
+      getPage: notFound,
       async queryDatabase() {
         return makeEmptyQueryResponse();
       },
@@ -208,6 +247,8 @@ describe("NotionDatabasesSource — inaccessible databases", () => {
       async getDatabase(id: string) {
         return makeFullDatabase(id);
       },
+      getPageContent: noBody,
+      getPage: notFound,
       async queryDatabase(id: string) {
         if (id === "bad") throw makeNotFoundError();
         return makeEmptyQueryResponse();
@@ -228,6 +269,8 @@ describe("NotionDatabasesSource — inaccessible databases", () => {
       async getDatabase() {
         throw makeNotFoundError();
       },
+      getPageContent: noBody,
+      getPage: notFound,
       async queryDatabase() {
         return makeEmptyQueryResponse();
       },
@@ -246,6 +289,8 @@ describe("NotionDatabasesSource — inaccessible databases", () => {
       async getDatabase() {
         throw makeRateLimitedError();
       },
+      getPageContent: noBody,
+      getPage: notFound,
       async queryDatabase() {
         return makeEmptyQueryResponse();
       },
@@ -262,6 +307,8 @@ describe("NotionDatabasesSource — inaccessible databases", () => {
       async getDatabase() {
         throw new Error("network blew up");
       },
+      getPageContent: noBody,
+      getPage: notFound,
       async queryDatabase() {
         return makeEmptyQueryResponse();
       },
@@ -282,6 +329,8 @@ describe("NotionDatabasesSource — inaccessible databases", () => {
       async getDatabase() {
         throw makeInternalServerError();
       },
+      getPageContent: noBody,
+      getPage: notFound,
       async queryDatabase() {
         return makeEmptyQueryResponse();
       },
@@ -300,6 +349,8 @@ describe("NotionDatabasesSource — inaccessible databases", () => {
       async getDatabase() {
         return makeFullDatabase("flaky-db");
       },
+      getPageContent: noBody,
+      getPage: notFound,
       async queryDatabase() {
         // Mimics a non-SDK Error that withRetry gave up on.
         throw new Error("Request to Notion API failed with status: 502");
@@ -313,110 +364,6 @@ describe("NotionDatabasesSource — inaccessible databases", () => {
   });
 });
 
-describe("NotionDatabasesSource — discovery TTL cache", () => {
-  test("phase=done with fresh discoveredAt skips search and jumps to sync-db", async () => {
-    const calls: string[] = [];
-    const client = {
-      async searchDatabases() {
-        calls.push("searchDatabases");
-        return makeSearchResponse(["a", "b"]);
-      },
-      async getDatabase(id: string) {
-        calls.push(`getDatabase:${id}`);
-        return makeFullDatabase(id);
-      },
-      async queryDatabase() {
-        calls.push("queryDatabase");
-        return makeEmptyQueryResponse();
-      },
-    } as unknown as NotionClient;
-
-    const source = new NotionDatabasesSource(client, sourceId, providerId, undefined, undefined, {
-      nowFn: fixedNow,
-    });
-
-    // 30 minutes old — under the 1h TTL
-    const discoveredAt = new Date(NOW_MS - 30 * 60 * 1000).toISOString();
-    const cursor = makeDoneCursor(["a", "b"], discoveredAt);
-
-    const result = await source.syncStructured(cursor);
-
-    // No searchDatabases call — cache was reused.
-    expect(calls).not.toContain("searchDatabases");
-    // Went straight into sync-db with the first DB.
-    expect(calls).toContain("getDatabase:a");
-    expect(result.cursor.phase).toBe("sync-db");
-    expect((result.cursor as NotionDatabasesCursor).currentDbIndex).toBe(1);
-  });
-
-  test("phase=done with stale discoveredAt re-runs search", async () => {
-    const calls: string[] = [];
-    const client = {
-      async searchDatabases() {
-        calls.push("searchDatabases");
-        return makeSearchResponse(["a"]);
-      },
-      async getDatabase(id: string) {
-        return makeFullDatabase(id);
-      },
-      async queryDatabase() {
-        return makeEmptyQueryResponse();
-      },
-    } as unknown as NotionClient;
-
-    const source = new NotionDatabasesSource(client, sourceId, providerId, undefined, undefined, {
-      nowFn: fixedNow,
-    });
-
-    // 90 minutes old — past the 1h TTL
-    const discoveredAt = new Date(NOW_MS - 90 * 60 * 1000).toISOString();
-    const cursor = makeDoneCursor(["a"], discoveredAt);
-
-    const result = await source.syncStructured(cursor);
-
-    expect(calls[0]).toBe("searchDatabases");
-    expect(result.cursor.phase).toBe("sync-db");
-    // discoveredAt has been refreshed
-    expect((result.cursor as NotionDatabasesCursor).discoveredAt).toBe(
-      new Date(NOW_MS).toISOString(),
-    );
-  });
-
-  test("phase=done preserves lastSyncTime across the cache hit", async () => {
-    const previousLastSync = "2026-04-25T11:00:00.000Z";
-    let queryFilterArg: string | undefined;
-
-    const client = {
-      async getDatabase(id: string) {
-        return makeFullDatabase(id);
-      },
-      async queryDatabase(_id: string, _start?: string, lastEditedAfter?: string) {
-        queryFilterArg = lastEditedAfter;
-        return makeEmptyQueryResponse();
-      },
-    } as unknown as NotionClient;
-
-    const source = new NotionDatabasesSource(client, sourceId, providerId, undefined, undefined, {
-      nowFn: fixedNow,
-    });
-
-    const cursor = makeDoneCursor(["a"], new Date(NOW_MS - 10 * 60 * 1000).toISOString(), {
-      lastSyncTime: previousLastSync,
-      // Recent snapshot stamp so the snapshot-rewalk gate doesn't
-      // fire — this test exercises the incremental cache-hit path.
-      lastSnapshotAt: new Date(NOW_MS - 60 * 60 * 1000).toISOString(),
-    });
-
-    await source.syncStructured(cursor);
-
-    // lastSyncTime survived the cache hit, and was passed to queryDatabase
-    // (with the 2-min margin applied).
-    expect(queryFilterArg).toBeDefined();
-    const expected = new Date(new Date(previousLastSync).getTime() - 2 * 60 * 1000).toISOString();
-    expect(queryFilterArg).toBe(expected);
-  });
-});
-
 describe("NotionDatabasesSource — skip-list backoff", () => {
   test("first failure records skip entry with 1h cooldown", async () => {
     const client = {
@@ -424,6 +371,8 @@ describe("NotionDatabasesSource — skip-list backoff", () => {
         if (id === "bad") throw makeNotFoundError();
         return makeFullDatabase(id);
       },
+      getPageContent: noBody,
+      getPage: notFound,
       async queryDatabase() {
         return makeEmptyQueryResponse();
       },
@@ -450,6 +399,8 @@ describe("NotionDatabasesSource — skip-list backoff", () => {
       async getDatabase() {
         throw makeNotFoundError();
       },
+      getPageContent: noBody,
+      getPage: notFound,
       async queryDatabase() {
         return makeEmptyQueryResponse();
       },
@@ -487,6 +438,8 @@ describe("NotionDatabasesSource — skip-list backoff", () => {
         calls.push(`getDatabase:${id}`);
         return makeFullDatabase(id);
       },
+      getPageContent: noBody,
+      getPage: notFound,
       async queryDatabase(id: string) {
         calls.push(`queryDatabase:${id}`);
         return makeEmptyQueryResponse();
@@ -532,6 +485,8 @@ describe("NotionDatabasesSource — skip-list backoff", () => {
       async getDatabase(id: string) {
         return makeFullDatabase(id);
       },
+      getPageContent: noBody,
+      getPage: notFound,
       async queryDatabase() {
         return makeEmptyQueryResponse();
       },
@@ -566,8 +521,11 @@ describe("NotionDatabasesSource — skip-list backoff", () => {
         return makeSearchResponse(["a"]);
       },
       async getDatabase(id: string) {
+        if (id === "gone") throw makeNotFoundError();
         return makeFullDatabase(id);
       },
+      getPageContent: noBody,
+      getPage: notFound,
       async queryDatabase() {
         return makeEmptyQueryResponse();
       },
@@ -578,19 +536,15 @@ describe("NotionDatabasesSource — skip-list backoff", () => {
     });
 
     // Stale cursor with skippedDbs entry for a database that no longer exists.
-    const cursor: NotionDatabasesCursor = makeDoneCursor(
-      ["a", "gone"],
-      new Date(NOW_MS - 90 * 60 * 1000).toISOString(),
-      {
-        skippedDbs: {
-          gone: {
-            failures: 3,
-            retryAfter: new Date(NOW_MS + 24 * 60 * 60 * 1000).toISOString(),
-            lastError: "retrieve:object_not_found",
-          },
+    const cursor: NotionDatabasesCursor = makeDoneCursor(["a", "gone"], {
+      skippedDbs: {
+        gone: {
+          failures: 3,
+          retryAfter: new Date(NOW_MS + 24 * 60 * 60 * 1000).toISOString(),
+          lastError: "retrieve:object_not_found",
         },
       },
-    );
+    });
 
     const result = await source.syncStructured(cursor);
 
@@ -604,6 +558,8 @@ describe("NotionDatabasesSource — summary doc dedup", () => {
       async getDatabase(id: string) {
         return makeFullDatabase(id);
       },
+      getPageContent: noBody,
+      getPage: notFound,
       async queryDatabase() {
         return makeEmptyQueryResponse();
       },
@@ -628,6 +584,8 @@ describe("NotionDatabasesSource — summary doc dedup", () => {
       async getDatabase(id: string) {
         return makeFullDatabase(id);
       },
+      getPageContent: noBody,
+      getPage: notFound,
       async queryDatabase() {
         return makeEmptyQueryResponse();
       },
@@ -656,34 +614,6 @@ describe("NotionDatabasesSource — summary doc dedup", () => {
 });
 
 describe("NotionDatabasesSource — incremental margin", () => {
-  test("queryDatabase is called with lastSyncTime - 2min", async () => {
-    let queryFilterArg: string | undefined;
-    const client = {
-      async getDatabase(id: string) {
-        return makeFullDatabase(id);
-      },
-      async queryDatabase(_id: string, _start?: string, lastEditedAfter?: string) {
-        queryFilterArg = lastEditedAfter;
-        return makeEmptyQueryResponse();
-      },
-    } as unknown as NotionClient;
-
-    const source = new NotionDatabasesSource(client, sourceId, providerId, undefined, undefined, {
-      nowFn: fixedNow,
-    });
-
-    const lastSync = "2026-04-25T11:30:00.000Z";
-    const cursor: NotionDatabasesCursor = {
-      ...makeSyncDbCursor(["a"]),
-      lastSyncTime: lastSync,
-    };
-
-    await source.syncStructured(cursor);
-
-    const expected = new Date(new Date(lastSync).getTime() - 2 * 60 * 1000).toISOString();
-    expect(queryFilterArg).toBe(expected);
-  });
-
   test("queryDatabase is called with undefined when no lastSyncTime is set", async () => {
     let queryFilterArg: string | undefined;
     let called = false;
@@ -691,6 +621,8 @@ describe("NotionDatabasesSource — incremental margin", () => {
       async getDatabase(id: string) {
         return makeFullDatabase(id);
       },
+      getPageContent: noBody,
+      getPage: notFound,
       async queryDatabase(_id: string, _start?: string, lastEditedAfter?: string) {
         called = true;
         queryFilterArg = lastEditedAfter;
@@ -763,6 +695,8 @@ describe("NotionDatabasesSource — snapshot reconciliation", () => {
       async getDatabase(id: string) {
         return makeFullDatabase(id);
       },
+      getPageContent: noBody,
+      getPage: notFound,
       async queryDatabase(_id: string, _start?: string, lastEditedAfter?: string) {
         queryFilterArg = lastEditedAfter;
         return makeQueryResponseWithRows(["row-1", "row-2"]);
@@ -776,7 +710,7 @@ describe("NotionDatabasesSource — snapshot reconciliation", () => {
     // Use makeDoneCursor so the snapshot-mode gate is hit on the cache-
     // fresh fast-path. Set `lastSyncTime` to confirm it gets suppressed
     // when snapshot mode kicks in. No `lastSnapshotAt` → first cycle.
-    const cursor = makeDoneCursor(["a"], new Date(NOW_MS - 10 * 60 * 1000).toISOString(), {
+    const cursor = makeDiscoveredCursor(["a"], {
       lastSyncTime: "2026-04-25T11:30:00.000Z",
     });
 
@@ -802,45 +736,13 @@ describe("NotionDatabasesSource — snapshot reconciliation", () => {
     expect(c.snapshot).toBeUndefined();
   });
 
-  test("recently-snapshotted source skips snapshot mode and runs incremental", async () => {
-    let queryFilterArg: string | undefined;
-    const client = {
-      async getDatabase(id: string) {
-        return makeFullDatabase(id);
-      },
-      async queryDatabase(_id: string, _start?: string, lastEditedAfter?: string) {
-        queryFilterArg = lastEditedAfter;
-        return makeEmptyQueryResponse();
-      },
-    } as unknown as NotionClient;
-
-    const source = new NotionDatabasesSource(client, sourceId, providerId, undefined, undefined, {
-      nowFn: fixedNow,
-    });
-
-    const previousLastSync = "2026-04-25T11:00:00.000Z";
-    const recentSnapshotAt = new Date(NOW_MS - 60 * 60 * 1000).toISOString();
-    const cursor = makeDoneCursor(["a"], new Date(NOW_MS - 10 * 60 * 1000).toISOString(), {
-      lastSyncTime: previousLastSync,
-      lastSnapshotAt: recentSnapshotAt,
-    });
-
-    const result = await source.syncStructured(cursor);
-
-    // Incremental filter applied (with 2min margin).
-    expect(queryFilterArg).toBeDefined();
-    // Not in snapshot mode → no presentExternalIds.
-    expect(result.presentExternalIds).toBeUndefined();
-    expect(result.membershipCoverage).toBeUndefined();
-    // lastSnapshotAt unchanged.
-    expect((result.cursor as NotionDatabasesCursor).lastSnapshotAt).toBe(recentSnapshotAt);
-  });
-
   test("stale lastSnapshotAt (>24h) re-enters snapshot mode", async () => {
     const client = {
       async getDatabase(id: string) {
         return makeFullDatabase(id);
       },
+      getPageContent: noBody,
+      getPage: notFound,
       async queryDatabase() {
         return makeQueryResponseWithRows(["x"]);
       },
@@ -851,7 +753,7 @@ describe("NotionDatabasesSource — snapshot reconciliation", () => {
     });
 
     const stale = new Date(NOW_MS - 25 * 60 * 60 * 1000).toISOString();
-    const cursor = makeDoneCursor(["a"], new Date(NOW_MS - 10 * 60 * 1000).toISOString(), {
+    const cursor = makeDiscoveredCursor(["a"], {
       lastSnapshotAt: stale,
     });
 
@@ -874,12 +776,12 @@ describe("NotionDatabasesSource — snapshot reconciliation", () => {
   async function runRewalk(
     source: NotionDatabasesSource,
     databaseIds: string[],
-    lastSnapshotRowIdsByTable: Record<string, string[]> | undefined,
+    rows: NotionDatabasesCursor["rows"],
   ) {
-    const cursor = makeDoneCursor(databaseIds, new Date(NOW_MS - 10 * 60 * 1000).toISOString(), {
+    const cursor = makeDiscoveredCursor(databaseIds, {
       // >24h stale → snapshot mode re-enters.
       lastSnapshotAt: new Date(NOW_MS - 25 * 60 * 60 * 1000).toISOString(),
-      lastSnapshotRowIdsByTable,
+      rows,
     });
     return source.syncStructured(cursor);
   }
@@ -891,6 +793,8 @@ describe("NotionDatabasesSource — snapshot reconciliation", () => {
       async getDatabase(id: string) {
         return makeFullDatabase(id);
       },
+      getPageContent: noBody,
+      getPage: notFound,
       async queryDatabase() {
         return makeQueryResponseWithRows(rows);
       },
@@ -905,20 +809,20 @@ describe("NotionDatabasesSource — snapshot reconciliation", () => {
     expect(writesFor(r1, "notion_a")[0]?.deletedKeys).toBeUndefined();
     const c1 = r1.cursor as NotionDatabasesCursor;
     // Baseline recorded for the table.
-    expect(c1.lastSnapshotRowIdsByTable?.["notion_a"]?.sort()).toEqual(["alpha", "beta", "gamma"]);
+    expect(idsIn(c1, "notion_a")).toEqual(["alpha", "beta", "gamma"]);
     // In-progress accumulator fully drained on completion.
-    expect(c1.snapshotRowIdsByTable).toBeUndefined();
+    expect(c1.listedRows).toBeUndefined();
 
     // Rewalk 2: beta deleted → sees {alpha, gamma}.
     rows = ["alpha", "gamma"];
-    const r2 = await runRewalk(source, ["a"], c1.lastSnapshotRowIdsByTable);
+    const r2 = await runRewalk(source, ["a"], c1.rows);
     expect(deletionsFor(r2, "notion_a")).toEqual(["beta"]);
     expect(writesFor(r2, "notion_a")[0]?.deletedKeys).toEqual([{ id: "beta" }]);
     // The completion page's tableName routes the delete to the right table.
     expect(tablesWritten(r2)).toEqual(["notion_a"]);
     const c2 = r2.cursor as NotionDatabasesCursor;
     // Baseline rolled forward to the new present set.
-    expect(c2.lastSnapshotRowIdsByTable?.["notion_a"]?.sort()).toEqual(["alpha", "gamma"]);
+    expect(idsIn(c2, "notion_a")).toEqual(["alpha", "gamma"]);
   });
 
   test("a row aged out of a ROLLING retention cutoff is NOT tombstoned as deleted", async () => {
@@ -934,6 +838,8 @@ describe("NotionDatabasesSource — snapshot reconciliation", () => {
       async getDatabase(id: string) {
         return makeFullDatabase(id);
       },
+      getPageContent: noBody,
+      getPage: notFound,
       async queryDatabase() {
         return resp;
       },
@@ -952,7 +858,7 @@ describe("NotionDatabasesSource — snapshot reconciliation", () => {
 
     // Baseline (from a prior rewalk when alpha was still inside the window)
     // contains both rows.
-    const r = await runRewalk(source, ["a"], { notion_a: ["alpha", "beta"] });
+    const r = await runRewalk(source, ["a"], knownRows({ notion_a: ["alpha", "beta"] }));
 
     // alpha aged out of retention — NOT a deletion.
     expect(writesFor(r, "notion_a")[0]?.deletedKeys).toBeUndefined();
@@ -964,7 +870,7 @@ describe("NotionDatabasesSource — snapshot reconciliation", () => {
     ).toEqual(["beta"]);
     // The baseline keeps alpha (still present upstream), so it isn't lost.
     const c = r.cursor as NotionDatabasesCursor;
-    expect(c.lastSnapshotRowIdsByTable?.["notion_a"]?.sort()).toEqual(["alpha", "beta"]);
+    expect(idsIn(c, "notion_a")).toEqual(["alpha", "beta"]);
   });
 
   test("present row PKs accumulate across paginated rewalk pages", async () => {
@@ -982,6 +888,8 @@ describe("NotionDatabasesSource — snapshot reconciliation", () => {
       async getDatabase(id: string) {
         return makeFullDatabase(id);
       },
+      getPageContent: noBody,
+      getPage: notFound,
       async queryDatabase(_id: string, start?: string) {
         return start === "page2"
           ? pagedResponse(["gamma"], null)
@@ -995,23 +903,25 @@ describe("NotionDatabasesSource — snapshot reconciliation", () => {
 
     // Baseline has all three; none should be deleted (all are still present,
     // just split across pages).
-    const cursor = makeDoneCursor(["a"], new Date(NOW_MS - 10 * 60 * 1000).toISOString(), {
+    const cursor = makeDiscoveredCursor(["a"], {
       lastSnapshotAt: new Date(NOW_MS - 25 * 60 * 60 * 1000).toISOString(),
-      lastSnapshotRowIdsByTable: { notion_a: ["alpha", "beta", "gamma"] },
+      rows: knownRows({ notion_a: ["alpha", "beta", "gamma"] }),
     });
 
     // Page 1 of the DB — mid-pagination, no completion yet.
     const r1 = await source.syncStructured(cursor);
     expect(writesFor(r1, "notion_a")[0]?.deletedKeys).toBeUndefined();
     const c1 = r1.cursor as NotionDatabasesCursor;
-    expect(c1.snapshotRowIdsByTable?.["notion_a"]).toEqual(["alpha", "beta"]);
+    expect(c1.listedRows).toEqual(["alpha", "beta"]);
 
     // Page 2 — completion. Full present set {alpha,beta,gamma} == baseline.
     const r2 = await source.syncStructured(c1);
     expect(writesFor(r2, "notion_a")[0]?.deletedKeys).toBeUndefined();
-    expect(
-      (r2.cursor as NotionDatabasesCursor).lastSnapshotRowIdsByTable?.["notion_a"]?.sort(),
-    ).toEqual(["alpha", "beta", "gamma"]);
+    expect(idsIn(r2.cursor as NotionDatabasesCursor, "notion_a")).toEqual([
+      "alpha",
+      "beta",
+      "gamma",
+    ]);
   });
 
   test("re-discovery retires missing tables with a compact empty baseline", async () => {
@@ -1021,8 +931,11 @@ describe("NotionDatabasesSource — snapshot reconciliation", () => {
         return makeSearchResponse(["a"]);
       },
       async getDatabase(id: string) {
+        if (id === "gone") throw makeNotFoundError();
         return makeFullDatabase(id);
       },
+      getPageContent: noBody,
+      getPage: notFound,
       async queryDatabase() {
         return makeEmptyQueryResponse();
       },
@@ -1035,54 +948,19 @@ describe("NotionDatabasesSource — snapshot reconciliation", () => {
     // Stale discovery forces a re-list; baseline carries an entry for the
     // deleted DB's table. Its disappearance starts a new snapshot even when
     // the previous one is recent, without retaining all of its old row IDs.
-    const cursor = makeDoneCursor(["a", "gone"], new Date(NOW_MS - 90 * 60 * 1000).toISOString(), {
+    const cursor = makeDoneCursor(["a", "gone"], {
       lastSnapshotAt: new Date(NOW_MS - 60 * 60 * 1000).toISOString(),
-      lastSnapshotRowIdsByTable: {
+      rows: knownRows({
         notion_a: ["alpha"],
         notion_gone: ["x", "y"],
-      },
+      }),
     });
 
     const result = await source.syncStructured(cursor);
     const c = result.cursor as NotionDatabasesCursor;
-    expect(c.lastSnapshotRowIdsByTable?.["notion_gone"]).toEqual([]);
+    expect(idsIn(c, "notion_gone")).toEqual([]);
     expect(c.missingDatabaseIds).toEqual(["gone"]);
-    expect(c.lastSnapshotRowIdsByTable?.["notion_a"]).toEqual(["alpha"]);
-  });
-
-  test("an incremental (non-snapshot) cycle never names a deletion", async () => {
-    // Incremental only returns CHANGED rows; an absent row means "unchanged",
-    // not "deleted". Deletes must come only from a complete snapshot rewalk.
-    const client = {
-      async getDatabase(id: string) {
-        return makeFullDatabase(id);
-      },
-      async queryDatabase() {
-        // Incremental cycle returns no changed rows this tick.
-        return makeEmptyQueryResponse();
-      },
-    } as unknown as NotionClient;
-
-    const source = new NotionDatabasesSource(client, sourceId, providerId, undefined, undefined, {
-      nowFn: fixedNow,
-    });
-
-    // Recent snapshot stamp → snapshot gate does NOT fire; runs incremental.
-    const cursor = makeDoneCursor(["a"], new Date(NOW_MS - 10 * 60 * 1000).toISOString(), {
-      lastSyncTime: "2026-04-25T11:00:00.000Z",
-      lastSnapshotAt: new Date(NOW_MS - 60 * 60 * 1000).toISOString(),
-      // A stale baseline exists, but incremental must not diff against it.
-      lastSnapshotRowIdsByTable: { notion_a: ["alpha", "beta", "gamma"] },
-    });
-
-    const result = await source.syncStructured(cursor);
-
-    expect((result.cursor as NotionDatabasesCursor).inSnapshotMode).toBeFalsy();
-    expect(writesFor(result, "notion_a")[0]?.deletedKeys).toBeUndefined();
-    // Baseline left untouched — incremental never rolls it.
-    expect(
-      (result.cursor as NotionDatabasesCursor).lastSnapshotRowIdsByTable?.["notion_a"],
-    ).toEqual(["alpha", "beta", "gamma"]);
+    expect(idsIn(c, "notion_a")).toEqual(["alpha"]);
   });
 
   test("a database skipped mid-rewalk names no deletion for its table", async () => {
@@ -1095,6 +973,8 @@ describe("NotionDatabasesSource — snapshot reconciliation", () => {
         if (id === "bad") throw makeNotFoundError();
         return makeFullDatabase(id);
       },
+      getPageContent: noBody,
+      getPage: notFound,
       async queryDatabase() {
         return makeQueryResponseWithRows(["alpha"]);
       },
@@ -1109,14 +989,10 @@ describe("NotionDatabasesSource — snapshot reconciliation", () => {
       notion_bad: ["x", "y"],
       notion_good: ["alpha", "beta"],
     };
-    const cursor = makeDoneCursor(
-      ["bad", "good"],
-      new Date(NOW_MS - 10 * 60 * 1000).toISOString(),
-      {
-        lastSnapshotAt: new Date(NOW_MS - 25 * 60 * 60 * 1000).toISOString(),
-        lastSnapshotRowIdsByTable: baseline,
-      },
-    );
+    const cursor = makeDiscoveredCursor(["bad", "good"], {
+      lastSnapshotAt: new Date(NOW_MS - 25 * 60 * 60 * 1000).toISOString(),
+      rows: knownRows(baseline),
+    });
 
     // First call: "bad" 404s, is recorded as a gap, advances.
     const r1 = await source.syncStructured(cursor);
@@ -1133,9 +1009,9 @@ describe("NotionDatabasesSource — snapshot reconciliation", () => {
     expect(writesFor(r2, "notion_good")[0]?.deletedKeys).toEqual([{ id: "beta" }]);
     expect(tablesWritten(r2)).toEqual(["notion_good"]);
     // "bad"'s baseline is preserved untouched (its rows x,y are NOT deleted).
-    expect(c.lastSnapshotRowIdsByTable?.["notion_bad"]).toEqual(["x", "y"]);
+    expect(idsIn(c, "notion_bad")).toEqual(["x", "y"]);
     // "good"'s baseline rolled to its new present set.
-    expect(c.lastSnapshotRowIdsByTable?.["notion_good"]).toEqual(["alpha"]);
+    expect(idsIn(c, "notion_good")).toEqual(["alpha"]);
   });
 
   test("a 404 mid-rewalk withholds the whole-source snapshot and claims the database it did read", async () => {
@@ -1149,6 +1025,8 @@ describe("NotionDatabasesSource — snapshot reconciliation", () => {
         if (id === "bad") throw makeNotFoundError();
         return makeFullDatabase(id);
       },
+      getPageContent: noBody,
+      getPage: notFound,
       async queryDatabase() {
         return makeQueryResponseWithRows(["row-good"]);
       },
@@ -1160,11 +1038,7 @@ describe("NotionDatabasesSource — snapshot reconciliation", () => {
 
     // Stale snapshot triggers rewalk via the cache-fresh fast-path.
     const stale = new Date(NOW_MS - 25 * 60 * 60 * 1000).toISOString();
-    const cursor = makeDoneCursor(
-      ["bad", "good"],
-      new Date(NOW_MS - 10 * 60 * 1000).toISOString(),
-      { lastSnapshotAt: stale },
-    );
+    const cursor = makeDiscoveredCursor(["bad", "good"], { lastSnapshotAt: stale });
 
     let result = await source.syncStructured(cursor);
     // First DB (bad) skipped, advanced to next.
@@ -1201,6 +1075,8 @@ describe("NotionDatabasesSource — snapshot reconciliation", () => {
       async getDatabase(id: string) {
         return makeFullDatabase(id);
       },
+      getPageContent: noBody,
+      getPage: notFound,
       async queryDatabase() {
         return makeQueryResponseWithRows(["row-good"]);
       },
@@ -1212,7 +1088,7 @@ describe("NotionDatabasesSource — snapshot reconciliation", () => {
 
     const stale = new Date(NOW_MS - 25 * 60 * 60 * 1000).toISOString();
     const cursor: NotionDatabasesCursor = {
-      ...makeDoneCursor(["cooling", "good"], new Date(NOW_MS - 10 * 60 * 1000).toISOString(), {
+      ...makeDiscoveredCursor(["cooling", "good"], {
         lastSnapshotAt: stale,
       }),
       skippedDbs: {
@@ -1251,6 +1127,8 @@ describe("NotionDatabasesSource — snapshot reconciliation", () => {
         if (id === "bad") throw makeNotFoundError();
         return makeFullDatabase(id);
       },
+      getPageContent: noBody,
+      getPage: notFound,
       async queryDatabase() {
         return makeQueryResponseWithRows(["row-good"]);
       },
@@ -1262,11 +1140,7 @@ describe("NotionDatabasesSource — snapshot reconciliation", () => {
 
     const stale = new Date(NOW_MS - 25 * 60 * 60 * 1000).toISOString();
     // "bad" is last, so its skip is what ends the cycle.
-    const cursor = makeDoneCursor(
-      ["good", "bad"],
-      new Date(NOW_MS - 10 * 60 * 1000).toISOString(),
-      { lastSnapshotAt: stale },
-    );
+    const cursor = makeDiscoveredCursor(["good", "bad"], { lastSnapshotAt: stale });
 
     let result = await source.syncStructured(cursor);
     expect(result.hasMore).toBe(true);
@@ -1297,6 +1171,8 @@ describe("NotionDatabasesSource — snapshot reconciliation", () => {
       async getDatabase() {
         throw makeNotFoundError();
       },
+      getPageContent: noBody,
+      getPage: notFound,
       async queryDatabase() {
         return makeEmptyQueryResponse();
       },
@@ -1307,7 +1183,7 @@ describe("NotionDatabasesSource — snapshot reconciliation", () => {
     });
 
     const stale = new Date(NOW_MS - 25 * 60 * 60 * 1000).toISOString();
-    let cursor = makeDoneCursor(["a", "b"], new Date(NOW_MS - 10 * 60 * 1000).toISOString(), {
+    let cursor = makeDiscoveredCursor(["a", "b"], {
       lastSnapshotAt: stale,
     });
 
@@ -1333,6 +1209,8 @@ describe("NotionDatabasesSource — snapshot reconciliation", () => {
       async getDatabase(id: string) {
         return makeFullDatabase(id);
       },
+      getPageContent: noBody,
+      getPage: notFound,
       async queryDatabase() {
         return makeQueryResponseWithRows(["row-a"]);
       },
@@ -1344,7 +1222,7 @@ describe("NotionDatabasesSource — snapshot reconciliation", () => {
 
     const stale = new Date(NOW_MS - 25 * 60 * 60 * 1000).toISOString();
     const cursor: NotionDatabasesCursor = {
-      ...makeDoneCursor(["a"], new Date(NOW_MS - 10 * 60 * 1000).toISOString(), {
+      ...makeDiscoveredCursor(["a"], {
         lastSnapshotAt: stale,
       }),
       phase: "sync-db",
@@ -1371,6 +1249,8 @@ describe("NotionDatabasesSource — snapshot reconciliation", () => {
       async getDatabase(id: string) {
         return makeFullDatabase(id);
       },
+      getPageContent: noBody,
+      getPage: notFound,
       async queryDatabase() {
         const full = makeQueryResponseWithRows(["fresh", "ancient"]);
         const results = full.results as unknown[];
@@ -1390,9 +1270,7 @@ describe("NotionDatabasesSource — snapshot reconciliation", () => {
       { nowFn: fixedNow },
     );
 
-    const result = await source.syncStructured(
-      makeDoneCursor(["a"], new Date(NOW_MS - 10 * 60 * 1000).toISOString()),
-    );
+    const result = await source.syncStructured(makeDiscoveredCursor(["a"]));
 
     // Only the fresh row is ingested …
     expect(result.documents?.map((d) => d.externalId)).toEqual(["db-a", "row-fresh"]);
@@ -1417,6 +1295,8 @@ describe("NotionDatabasesSource — snapshot reconciliation", () => {
       async getDatabase(id: string) {
         return makeFullDatabase(id);
       },
+      getPageContent: noBody,
+      getPage: notFound,
       async queryDatabase(id: string) {
         if (id !== "truncated") return makeQueryResponseWithRows(["whole-1"]);
         const full = makeQueryResponseWithRows(cycle === 0 ? ["row-1", "row-2"] : ["row-1"]);
@@ -1438,9 +1318,7 @@ describe("NotionDatabasesSource — snapshot reconciliation", () => {
       return pages;
     };
 
-    const first = await drain(
-      makeDoneCursor(["truncated", "whole"], new Date(NOW_MS - 10 * 60 * 1000).toISOString()),
-    );
+    const first = await drain(makeDiscoveredCursor(["truncated", "whole"]));
     expect(first.at(-1)!.presentExternalIds?.sort()).toEqual([
       "db-truncated",
       "db-whole",
@@ -1450,7 +1328,10 @@ describe("NotionDatabasesSource — snapshot reconciliation", () => {
     ]);
 
     cycle = 1;
-    const stale = { ...(first.at(-1)!.cursor as NotionDatabasesCursor), lastSnapshotAt: undefined };
+    const stale = {
+      ...makeDiscoveredCursor(["truncated", "whole"]),
+      rows: (first.at(-1)!.cursor as NotionDatabasesCursor).rows,
+    };
     const second = await drain(stale);
     const truncatedPage = second.find((page) =>
       tablesWritten(page).some((table) => table.includes("truncated")),
@@ -1459,7 +1340,7 @@ describe("NotionDatabasesSource — snapshot reconciliation", () => {
 
     // The database is gapped, so nothing vouches for it …
     expect((truncatedPage.cursor as NotionDatabasesCursor).snapshot?.gaps?.truncated).toContain(
-      "no cursor",
+      "stopped before its end",
     );
     // … and the analytics diff is skipped outright. Run against the baseline
     // the clean cycle banked, it would name row-2 — a row the truncated walk
@@ -1498,6 +1379,8 @@ describe("NotionDatabasesSource — snapshot reconciliation", () => {
       async getDatabase(id: string) {
         return makeFullDatabase(id);
       },
+      getPageContent: noBody,
+      getPage: notFound,
       async queryDatabase() {
         return makeEmptyQueryResponse();
       },
@@ -1545,6 +1428,8 @@ describe("NotionDatabasesSource — snapshot reconciliation", () => {
       async getDatabase(id: string) {
         return makeFullDatabase(id);
       },
+      getPageContent: noBody,
+      getPage: notFound,
       async queryDatabase() {
         return makeEmptyQueryResponse();
       },
@@ -1590,13 +1475,13 @@ describe("NotionDatabasesSource — snapshot reconciliation", () => {
 
 describe("Notion database discovery retirement", () => {
   const old = () =>
-    makeDoneCursor(["good", "blocked", "gone"], new Date(NOW_MS - 90 * 60 * 1000).toISOString(), {
+    makeDoneCursor(["good", "blocked", "gone"], {
       lastSnapshotAt: new Date(NOW_MS - 25 * 60 * 60 * 1000).toISOString(),
-      lastSnapshotRowIdsByTable: {
+      rows: knownRows({
         notion_good: ["old"],
         notion_blocked: ["held"],
         notion_gone: ["removed"],
-      },
+      }),
     });
 
   test("a disappeared database remains an empty claim across sibling failures, and reappearance cancels it", async () => {
@@ -1605,9 +1490,11 @@ describe("Notion database discovery retirement", () => {
       {
         searchDatabases: async () => makeSearchResponse(discovered),
         getDatabase: async (id: string) => {
-          if (id === "blocked") throw makeNotFoundError();
+          if (id === "blocked" || !discovered.includes(id)) throw makeNotFoundError();
           return makeFullDatabase(id);
         },
+        getPageContent: noBody,
+        getPage: notFound,
         queryDatabase: async () => ({
           ...makeEmptyQueryResponse(),
           results: [{ object: "page", id: "live" }],
@@ -1644,7 +1531,6 @@ describe("Notion database discovery retirement", () => {
       expect(writesFor(page, "notion_blocked")).toEqual([]);
     }
     discovered = ["good", "gone", "blocked"];
-    cursor.discoveredAt = old().discoveredAt;
     let page;
     do {
       page = await source.syncStructured(cursor);
@@ -1668,7 +1554,12 @@ describe("Notion database discovery retirement", () => {
           has_more: incomplete,
           next_cursor: null,
         }),
-        getDatabase: async (id: string) => makeFullDatabase(id),
+        getDatabase: async (id: string) => {
+          if (id !== "good") throw makeNotFoundError();
+          return makeFullDatabase(id);
+        },
+        getPageContent: noBody,
+        getPage: notFound,
         queryDatabase: async () => makeEmptyQueryResponse(),
       } as unknown as NotionClient,
       sourceId,
@@ -1692,7 +1583,6 @@ describe("Notion database discovery retirement", () => {
       expect(cursor.discoveryIncomplete).toBe(true);
     }
     incomplete = false;
-    cursor.discoveredAt = old().discoveredAt;
     let repaired;
     do {
       repaired = await source.syncStructured(cursor);
@@ -1706,7 +1596,10 @@ describe("Notion database discovery retirement", () => {
 
   test("an empty complete discovery reconciles known tables but invents none", async () => {
     const source = new NotionDatabasesSource(
-      { searchDatabases: async () => makeSearchResponse([]) } as unknown as NotionClient,
+      {
+        searchDatabases: async () => makeSearchResponse([]),
+        getDatabase: notFound,
+      } as unknown as NotionClient,
       sourceId,
       providerId,
       undefined,
@@ -1728,6 +1621,8 @@ describe("Notion database discovery retirement", () => {
     const source = new NotionDatabasesSource(
       {
         getDatabase: async (id: string) => makeFullDatabase(id),
+        getPageContent: noBody,
+        getPage: notFound,
         queryDatabase: async () => makeEmptyQueryResponse(),
       } as unknown as NotionClient,
       sourceId,
@@ -1741,7 +1636,7 @@ describe("Notion database discovery retirement", () => {
       ...first.cursor,
       phase: "sync-db",
       currentDbIndex: 0,
-      inSnapshotMode: true,
+      rereading: true,
     });
     expect(next.documents?.map((doc) => doc.partitionKey)).toEqual(["good"]);
     expect(next.documents?.[0]?.contentHash).toBe(first.documents?.[0]?.contentHash);
@@ -1790,6 +1685,8 @@ describe("NotionDatabasesSource — rows parented by a data source", () => {
       async getDatabase(id: string) {
         return makeFullDatabase(id);
       },
+      getPageContent: noBody,
+      getPage: notFound,
       async queryDatabase() {
         return queryResponse;
       },

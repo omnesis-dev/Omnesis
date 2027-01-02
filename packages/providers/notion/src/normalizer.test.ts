@@ -10,6 +10,16 @@ import type { DocumentInput, PersonRole } from "@omnesis/types";
 
 // ── pageToDocument ────────────────────────────────────────────────────
 
+const body = (markdown: string) => ({ markdown, links: [], mentionedUserIds: [] });
+
+/** The workspace's users, whom pages name only by id. */
+const users = new Map([
+  ["user1", { name: "Maya Reeves", email: "maya@example.com" }],
+  ["user2", { name: "David Lin" }],
+  ["user-a1", { name: "Jamie Lopez" }],
+  ["user-b2", { name: "Jamie Lopez" }],
+]);
+
 describe("pageToDocument", () => {
   const mockPage = {
     object: "page",
@@ -29,46 +39,45 @@ describe("pageToDocument", () => {
   const providerId = ProviderId("notion:ws1");
 
   test("externalId is page- plus ID without dashes", () => {
-    const doc = pageToDocument(mockPage, "# Hello", sourceId, providerId);
+    const doc = pageToDocument(mockPage, body("# Hello"), sourceId, providerId);
     expect(doc.externalId).toBe("page-12345678123412341234123456789abc");
   });
 
   test("title is extracted from the title property", () => {
-    const doc = pageToDocument(mockPage, "# Hello", sourceId, providerId);
+    const doc = pageToDocument(mockPage, body("# Hello"), sourceId, providerId);
     expect(doc.title).toBe("My Page");
   });
 
   test("content is the provided markdown", () => {
-    const doc = pageToDocument(mockPage, "# Hello World", sourceId, providerId);
+    const doc = pageToDocument(mockPage, body("# Hello World"), sourceId, providerId);
     expect(doc.content).toBe("# Hello World");
   });
 
   test("documentType is 'document'", () => {
-    const doc = pageToDocument(mockPage, "content", sourceId, providerId);
+    const doc = pageToDocument(mockPage, body("content"), sourceId, providerId);
     expect(doc.metadata.documentType).toBe("document");
   });
 
   test("sourceUrl matches page URL", () => {
-    const doc = pageToDocument(mockPage, "content", sourceId, providerId);
+    const doc = pageToDocument(mockPage, body("content"), sourceId, providerId);
     expect(doc.metadata.sourceUrl).toBe(mockPage.url);
   });
 
   test("people includes author from created_by", () => {
-    const doc = pageToDocument(mockPage, "content", sourceId, providerId);
+    const doc = pageToDocument(mockPage, body("content"), sourceId, providerId, users);
     expect(doc.metadata.people).toBeDefined();
     expect(doc.metadata.people!.length).toBeGreaterThanOrEqual(1);
     const author = doc.metadata.people!.find((p) => p.role === "author");
     expect(author).toBeDefined();
-    // No name on partial user, falls back to user ID
-    expect(author!.name).toBe("user1");
+    expect(author!.name).toBe("Maya Reeves");
   });
 
   test("people includes last_edited_by when different from created_by", () => {
-    const doc = pageToDocument(mockPage, "content", sourceId, providerId);
+    const doc = pageToDocument(mockPage, body("content"), sourceId, providerId, users);
     expect(doc.metadata.people!.length).toBe(2);
     const editor = doc.metadata.people!.find((p) => p.role === "mentioned");
     expect(editor).toBeDefined();
-    expect(editor!.name).toBe("user2");
+    expect(editor!.name).toBe("David Lin");
   });
 
   test("people has only author when created_by equals last_edited_by", () => {
@@ -76,30 +85,35 @@ describe("pageToDocument", () => {
       ...mockPage,
       last_edited_by: { id: "user1", object: "user" },
     } as any;
-    const doc = pageToDocument(samePage, "content", sourceId, providerId);
+    const doc = pageToDocument(samePage, body("content"), sourceId, providerId, users);
     expect(doc.metadata.people!.length).toBe(1);
   });
 
+  test("a user nobody can name is not listed as a person", () => {
+    const doc = pageToDocument(mockPage, body("content"), sourceId, providerId);
+    expect(doc.metadata.people).toEqual([]);
+  });
+
   test("sourceCreatedAt and sourceUpdatedAt are set", () => {
-    const doc = pageToDocument(mockPage, "content", sourceId, providerId);
+    const doc = pageToDocument(mockPage, body("content"), sourceId, providerId);
     expect(doc.sourceCreatedAt).toBe("2024-01-01T00:00:00.000Z");
     expect(doc.sourceUpdatedAt).toBe("2024-06-15T12:00:00.000Z");
   });
 
   test("contentHash is computed", () => {
-    const doc = pageToDocument(mockPage, "some content", sourceId, providerId);
+    const doc = pageToDocument(mockPage, body("some content"), sourceId, providerId);
     expect(doc.contentHash).toBeDefined();
     expect(doc.contentHash.length).toBeGreaterThan(0);
   });
 
   test("sourceId and providerId are set", () => {
-    const doc = pageToDocument(mockPage, "content", sourceId, providerId);
+    const doc = pageToDocument(mockPage, body("content"), sourceId, providerId);
     expect(doc.sourceId).toBe(sourceId);
     expect(doc.providerId).toBe(providerId);
   });
 
   test("extra contains notionId and parentType", () => {
-    const doc = pageToDocument(mockPage, "content", sourceId, providerId);
+    const doc = pageToDocument(mockPage, body("content"), sourceId, providerId);
     expect(doc.metadata.extra).toBeDefined();
     expect(doc.metadata.extra!.notionId).toBe(mockPage.id);
     expect(doc.metadata.extra!.parentType).toBe("workspace");
@@ -112,7 +126,7 @@ describe("pageToDocument", () => {
         Name: { type: "title", title: [] },
       },
     } as any;
-    const doc = pageToDocument(untitledPage, "content", sourceId, providerId);
+    const doc = pageToDocument(untitledPage, body("content"), sourceId, providerId);
     expect(doc.title).toBe("Untitled");
   });
 });
@@ -198,15 +212,15 @@ describe("databaseSummaryToDocument", () => {
   });
 
   test("people includes author from created_by and mentioned from last_edited_by when distinct", () => {
-    const doc = databaseSummaryToDocument(mockDatabase, schema, sourceId, providerId);
+    const doc = databaseSummaryToDocument(mockDatabase, schema, sourceId, providerId, users);
     expect(doc.metadata.people).toBeDefined();
     expect(doc.metadata.people!.length).toBe(2);
     const author = doc.metadata.people!.find((p) => p.role === "author");
     expect(author).toBeDefined();
-    expect(author!.name).toBe("user1");
+    expect(author!.name).toBe("Maya Reeves");
     const editor = doc.metadata.people!.find((p) => p.role === "mentioned");
     expect(editor).toBeDefined();
-    expect(editor!.name).toBe("user2");
+    expect(editor!.name).toBe("David Lin");
   });
 
   test("people has only author when created_by equals last_edited_by", () => {
@@ -214,10 +228,10 @@ describe("databaseSummaryToDocument", () => {
       ...mockDatabase,
       last_edited_by: { id: "user1", object: "user" },
     } as any;
-    const doc = databaseSummaryToDocument(sameDb, schema, sourceId, providerId);
+    const doc = databaseSummaryToDocument(sameDb, schema, sourceId, providerId, users);
     expect(doc.metadata.people!.length).toBe(1);
     expect(doc.metadata.people![0].role).toBe("author");
-    expect(doc.metadata.people![0].name).toBe("user1");
+    expect(doc.metadata.people![0].name).toBe("Maya Reeves");
   });
 
   test("extra.links contains parent page id when parent.type is 'page_id'", () => {
@@ -400,18 +414,19 @@ describe("documentEventProfile", () => {
     pageWithParent({ type: "workspace", workspace: true }),
     pageWithParent({ type: "page_id", page_id: "1a2b3c4d-5e6f-7081-92a3-b4c5d6e7f809" }),
     pageWithParent({ type: "block_id", block_id: "2b3c4d5e-6f70-8192-a3b4-c5d6e7f8091a" }),
-  ].map((page) => pageToDocument(page, "# Release checklist", sourceId, providerId));
+  ].map((page) => pageToDocument(page, body("# Release checklist"), sourceId, providerId, users));
 
   // One document of every shape `NotionDatabasesSource` emits: the schema
   // summary for a database, and one row inside it.
   const databaseDocs: DocumentInput[] = [
-    databaseSummaryToDocument(mockDatabase, mockSchema, sourceId, providerId),
+    databaseSummaryToDocument(mockDatabase, mockSchema, sourceId, providerId, users),
     databaseRowToDocument(
       mockRow,
       [{ name: "Stage", value: "in review" }],
       "Q4 launch tracker",
       sourceId,
       providerId,
+      users,
     ),
   ];
 
@@ -542,7 +557,7 @@ describe("structured parent, edit and self metadata", () => {
   describe("shared fields", () => {
     test("a page carries parent, edit time, flags and both user ids", () => {
       const page = row({ type: "page_id", page_id: "parent-page-1" });
-      const extra = extraOf(pageToDocument(page, "# x", sourceId, providerId));
+      const extra = extraOf(pageToDocument(page, body("# x"), sourceId, providerId));
       expect(extra).toMatchObject({
         parentType: "page_id",
         parentId: "parent-page-1",
@@ -556,14 +571,24 @@ describe("structured parent, edit and self metadata", () => {
 
     test("a workspace-level page has no parentId", () => {
       const extra = extraOf(
-        pageToDocument(row({ type: "workspace", workspace: true }), "# x", sourceId, providerId),
+        pageToDocument(
+          row({ type: "workspace", workspace: true }),
+          body("# x"),
+          sourceId,
+          providerId,
+        ),
       );
       expect(extra).not.toHaveProperty("parentId");
     });
 
     test("a block-parented page names its block", () => {
       const extra = extraOf(
-        pageToDocument(row({ type: "block_id", block_id: "blk-1" }), "# x", sourceId, providerId),
+        pageToDocument(
+          row({ type: "block_id", block_id: "blk-1" }),
+          body("# x"),
+          sourceId,
+          providerId,
+        ),
       );
       expect(extra.parentId).toBe("blk-1");
     });
@@ -571,13 +596,18 @@ describe("structured parent, edit and self metadata", () => {
     test("archived and in_trash are reported, including the deprecated is_archived", () => {
       const parent = { type: "workspace", workspace: true };
       const trashed = extraOf(
-        pageToDocument(row(parent, { in_trash: true, archived: true }), "", sourceId, providerId),
+        pageToDocument(
+          row(parent, { in_trash: true, archived: true }),
+          body(""),
+          sourceId,
+          providerId,
+        ),
       );
       expect(trashed).toMatchObject({ archived: true, inTrash: true });
       const legacy = extraOf(
         pageToDocument(
           row(parent, { archived: undefined, is_archived: true }),
-          "",
+          body(""),
           sourceId,
           providerId,
         ),
@@ -623,20 +653,19 @@ describe("structured parent, edit and self metadata", () => {
 
     test("flag who created and who last edited relative to the owner", () => {
       const asAlice = extraOf(
-        pageToDocument(row(parent), "", sourceId, providerId, undefined, undefined, ALICE),
+        pageToDocument(row(parent), body(""), sourceId, providerId, undefined, ALICE),
       );
       expect(asAlice).toMatchObject({ createdBySelf: true, lastEditedBySelf: false });
       const asBob = extraOf(
-        pageToDocument(row(parent), "", sourceId, providerId, undefined, undefined, BOB),
+        pageToDocument(row(parent), body(""), sourceId, providerId, undefined, BOB),
       );
       expect(asBob).toMatchObject({ createdBySelf: false, lastEditedBySelf: true });
       const stranger = extraOf(
         pageToDocument(
           row(parent),
-          "",
+          body(""),
           sourceId,
           providerId,
-          undefined,
           undefined,
           "cccccccc-0000-4000-8000-000000000003",
         ),
@@ -658,10 +687,9 @@ describe("structured parent, edit and self metadata", () => {
     const rowDoc = asRow(row(parent), { selfUserId: ALICE, dataSourceId: DS_ID });
     const pageDoc = pageToDocument(
       row({ type: "page_id", page_id: "pg" }),
-      "",
+      body(""),
       sourceId,
       providerId,
-      undefined,
       undefined,
       ALICE,
     );

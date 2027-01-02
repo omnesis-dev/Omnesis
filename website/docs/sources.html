@@ -1258,9 +1258,8 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
                   <span class="pill">OAuth</span>
                 </td>
                 <td>
-                  Notion pages as documents, with the text of the pictures, documents and recordings
-                  on them. Changes made during a paginated sync are replayed by the next incremental
-                  pass. See <a href="#notion-files">Files in Notion</a>.
+                  Notion pages as documents, with everything written on them and the text of their
+                  pictures, documents and recordings. See <a href="#notion">Notion</a>.
                 </td>
               </tr>
               <tr>
@@ -1270,9 +1269,8 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
                 </td>
                 <td>
                   Each shared Notion database as its own typed analytics table, queryable with SQL,
-                  and each row as a document with the text of the files in its properties. See
-                  <a href="#notion-files">Files in Notion</a>. A pass over several databases retains
-                  its starting watermark so edits made while it runs are fetched on the next pass.
+                  and each row as a document with its properties, the page inside it and the text of
+                  its files. See <a href="#notion">Notion</a>.
                 </td>
               </tr>
               <tr>
@@ -1337,6 +1335,38 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
             </tbody>
           </table>
         </div>
+
+        <h3 id="notion">Notion</h3>
+        <p>
+          Omnesis sees the pages and databases you choose when you connect Notion, and everything
+          inside them. To add another one later, open it in Notion and add the Omnesis connection
+          from its <strong>•••</strong> menu.
+        </p>
+        <ul>
+          <li>
+            Every sync compares the whole list of shared pages and rows with what it read before,
+            and reads what is new or changed. Once a day it reads everything again, which also picks
+            up changes Notion does not date, such as the new name of a page that others mention.
+          </li>
+          <li>
+            A page, row or database moved to Notion's trash is deleted from Omnesis on the next
+            sync, with the pages inside it, and returns when you restore it. One that is no longer
+            shared with Omnesis is deleted only after it has stayed out of reach for a day or more.
+          </li>
+          <li>
+            A relation is kept as the titles of the rows it names and as links to them. In SQL it is
+            a list of their ids.
+          </li>
+          <li>
+            A SQL column keeps only the Latin letters and digits of its property's name. The full
+            name is in the column's description.
+          </li>
+          <li>
+            A database of more than 2,000 rows is listed in full about once a day, so a row deleted
+            from it can take that long to go.
+          </li>
+          <li>Comments are not collected.</li>
+        </ul>
 
         <h3 id="notion-files">Files in Notion</h3>
         <p>

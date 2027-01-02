@@ -9,6 +9,7 @@ import {
   type DocumentInput,
   type PersonMention,
 } from "@omnesis/types";
+import { tableCell, type RenderedBlocks } from "./blocks.js";
 import type {
   PageObjectResponse,
   DataSourceObjectResponse,
@@ -22,7 +23,7 @@ import type { UserMap } from "./types.js";
  * Extract the title from a Notion page by finding the first property
  * with type "title" and concatenating its plain_text runs.
  */
-function extractPageTitle(page: PageObjectResponse): string {
+export function extractPageTitle(page: PageObjectResponse): string {
   for (const prop of Object.values(page.properties)) {
     if (prop.type === "title") {
       const text = prop.title.map((t) => t.plain_text).join("");
@@ -40,13 +41,6 @@ function extractDatabaseTitle(database: DataSourceObjectResponse): string {
   return text || "Untitled";
 }
 
-function stableDatabaseId(database: DataSourceObjectResponse): string {
-  return (
-    (database as unknown as { parent?: { database_id?: string } }).parent?.database_id ??
-    database.id
-  );
-}
-
 function parentPageId(database: DataSourceObjectResponse): string | undefined {
   const parent =
     (database as unknown as { database_parent?: { type: string; page_id?: string } })
@@ -58,9 +52,9 @@ function parentPageId(database: DataSourceObjectResponse): string | undefined {
 /**
  * Extract a display name from a partial user object.
  * Notion API returns `{ id, object: "user" }` for page-level created_by /
- * last_edited_by — no name. We fall back to the user ID.
+ * last_edited_by — no name. A user nobody can name is not a person to list.
  */
-function userName(user: PartialUserObjectResponse, userMap?: UserMap): string {
+function userName(user: PartialUserObjectResponse, userMap?: UserMap): string | undefined {
   // Try the user map first (resolved from /users API)
   if (userMap) {
     const resolved = userMap.get(user.id);
@@ -70,7 +64,7 @@ function userName(user: PartialUserObjectResponse, userMap?: UserMap): string {
   if ("name" in user && typeof user.name === "string" && user.name) {
     return user.name;
   }
-  return user.id;
+  return undefined;
 }
 
 function userEmail(user: PartialUserObjectResponse, userMap?: UserMap): string | undefined {
@@ -79,32 +73,49 @@ function userEmail(user: PartialUserObjectResponse, userMap?: UserMap): string |
 
 /**
  * Build PersonMention array from the `created_by` / `last_edited_by` partial
- * user objects on a Notion page or database. Both response shapes carry the
+ * user objects on a Notion page or database, and the users it mentions. Both response shapes carry the
  * same `PartialUserObjectResponse` for these fields, so one extractor handles
  * both.
  */
 function extractPeople(
   source: Pick<PageObjectResponse, "created_by" | "last_edited_by">,
   userMap?: UserMap,
+  mentionedUserIds: readonly string[] = [],
 ): PersonMention[] {
   const people: PersonMention[] = [];
 
   const createdBy = source.created_by;
+  const author = userName(createdBy, userMap);
   const createdByEmail = userEmail(createdBy, userMap);
-  people.push({
-    role: "author",
-    name: userName(createdBy, userMap),
-    emails: createdByEmail ? [createdByEmail] : [],
-    phones: [],
-  });
+  if (author) {
+    people.push({
+      role: "author",
+      name: author,
+      emails: createdByEmail ? [createdByEmail] : [],
+      phones: [],
+    });
+  }
 
   const editedBy = source.last_edited_by;
-  if (editedBy.id !== createdBy.id) {
+  const editor = userName(editedBy, userMap);
+  if (editor && editedBy.id !== createdBy.id) {
     const editedByEmail = userEmail(editedBy, userMap);
     people.push({
       role: "mentioned",
-      name: userName(editedBy, userMap),
+      name: editor,
       emails: editedByEmail ? [editedByEmail] : [],
+      phones: [],
+    });
+  }
+
+  // Only the workspace's users can be named; an id alone is nobody.
+  for (const id of new Set(mentionedUserIds)) {
+    const user = userMap?.get(id);
+    if (!user || id === createdBy.id || id === editedBy.id) continue;
+    people.push({
+      role: "mentioned",
+      name: user.name,
+      emails: user.email ? [user.email] : [],
       phones: [],
     });
   }
@@ -204,41 +215,53 @@ function commonExtra(
   };
 }
 
-/**
- * Render a property value to a human-readable string for display in
- * database row document content.
- */
-function renderPropertyValue(value: string | undefined): string {
-  return value ?? "";
+/** The users named in a row's people properties. */
+function peopleInProperties(page: PageObjectResponse): string[] {
+  return Object.values(page.properties).flatMap((property) =>
+    property.type === "people" ? property.people.map((person) => person.id) : [],
+  );
+}
+
+/** The rows a row's relations point at, by external id. */
+function relatedRows(page: PageObjectResponse): string[] {
+  return Object.values(page.properties).flatMap((property) =>
+    property.type === "relation" ? property.relation.map(({ id }) => rowExternalId(id)) : [],
+  );
 }
 
 // ── Public API ─────────────────────────────────────────────────────
+
+/** What a page's blocks say, as its document needs it. */
+export type PageBody = Pick<RenderedBlocks, "markdown" | "links" | "mentionedUserIds">;
+
+/** The external id of a standalone page's document. */
+export function pageExternalId(pageId: string): string {
+  return `page-${pageId.replace(/-/g, "")}`;
+}
 
 /**
  * Convert a standalone Notion page into a DocumentInput.
  */
 export function pageToDocument(
   page: PageObjectResponse,
-  markdown: string,
+  body: PageBody,
   sourceId: SourceId,
   providerId: ProviderId,
   userMap?: UserMap,
-  linkedPageIds?: string[],
   selfUserId?: string,
 ): DocumentInput {
   const title = extractPageTitle(page);
+  const { markdown } = body;
 
   const extra: Record<string, unknown> = {
     notionId: page.id,
     parentType: page.parent.type,
     ...commonExtra(page, selfUserId),
   };
-  if (linkedPageIds && linkedPageIds.length > 0) {
-    extra.links = linkedPageIds;
-  }
+  if (body.links.length > 0) extra.links = body.links;
 
   return {
-    externalId: `page-${page.id.replace(/-/g, "")}`,
+    externalId: pageExternalId(page.id),
     title,
     content: markdown,
     contentHash: computeContentHash(markdown),
@@ -247,12 +270,31 @@ export function pageToDocument(
     metadata: {
       documentType: "document",
       sourceUrl: page.url,
-      people: extractPeople(page, userMap),
+      people: extractPeople(page, userMap, body.mentionedUserIds),
       extra,
     },
     sourceCreatedAt: page.created_time,
     sourceUpdatedAt: page.last_edited_time,
   };
+}
+
+/** The external id of a database's summary document. */
+export function databaseExternalId(databaseId: string): string {
+  return `db-${databaseId.replace(/-/g, "")}`;
+}
+
+/** What a property holds: its type, the choices it offers and what its author says of it. */
+function describeProperty(property: DataSourceObjectResponse["properties"][string]): string {
+  const options =
+    property.type === "select"
+      ? property.select.options
+      : property.type === "multi_select"
+        ? property.multi_select.options
+        : property.type === "status"
+          ? property.status.options
+          : [];
+  const choices = options.length > 0 ? ` (${options.map(({ name }) => name).join(", ")})` : "";
+  return `${property.type}${choices}${property.description ? `: ${property.description}` : ""}`;
 }
 
 /**
@@ -266,13 +308,15 @@ export function databaseSummaryToDocument(
   providerId: ProviderId,
   userMap?: UserMap,
   selfUserId?: string,
+  /** The id it goes by, when it is not the database's own. */
+  databaseId: string = database.parent?.database_id ?? database.id,
 ): DocumentInput {
   const title = extractDatabaseTitle(database);
-  const databaseId = stableDatabaseId(database);
+  const description = (database.description ?? []).map((t) => t.plain_text).join("");
 
   // Build property table rows from the database schema definition
   const propertyRows = Object.entries(database.properties)
-    .map(([name, prop]) => `| ${name} | ${prop.type} |`)
+    .map(([name, prop]) => `| ${tableCell(name)} | ${tableCell(describeProperty(prop))} |`)
     .join("\n");
 
   const columnCount = Object.keys(database.properties).length;
@@ -280,6 +324,7 @@ export function databaseSummaryToDocument(
   const content = [
     `# ${title}`,
     "",
+    ...(description ? [description, ""] : []),
     `Notion database with ${columnCount} properties.`,
     "",
     "| Property | Type |",
@@ -288,7 +333,7 @@ export function databaseSummaryToDocument(
     "",
     `**DuckDB table:** \`${schema.tableName}\``,
     "",
-    `Query with: \`npm run query -- sql "SELECT * FROM ${schema.tableName} LIMIT 10"\``,
+    `Query with: \`omnesis sql "SELECT * FROM ${schema.tableName} LIMIT 10"\``,
   ].join("\n");
 
   const extra: Record<string, unknown> = {
@@ -306,7 +351,7 @@ export function databaseSummaryToDocument(
   }
 
   return {
-    externalId: `db-${databaseId.replace(/-/g, "")}`,
+    externalId: databaseExternalId(databaseId),
     title: `[Db] ${title}`,
     content,
     contentHash: computeContentHash(content),
@@ -325,13 +370,6 @@ export function databaseSummaryToDocument(
 }
 
 /**
- * Convert a Notion database row (page inside a database) into a DocumentInput.
- *
- * @param page - The page object from the Notion API
- * @param propertySummary - Pre-extracted property name→value pairs for display
- * @param dbTitle - Title of the parent database, used as a prefix
- */
-/**
  * The external id of a database row's document.
  *
  * Named here, beside the document that carries it, because the snapshot has to
@@ -343,6 +381,14 @@ export function rowExternalId(pageId: string): string {
   return `row-${pageId.replace(/-/g, "")}`;
 }
 
+/**
+ * Convert a Notion database row (page inside a database) into a DocumentInput:
+ * its properties as a table, then what is written on its page.
+ *
+ * @param page - The page object from the Notion API
+ * @param propertySummary - Pre-extracted property name→value pairs for display
+ * @param dbTitle - Title of the parent database, used as a prefix
+ */
 export function databaseRowToDocument(
   page: PageObjectResponse,
   propertySummary: Array<{ name: string; value: string }>,
@@ -351,16 +397,18 @@ export function databaseRowToDocument(
   providerId: ProviderId,
   userMap?: UserMap,
   /** What the caller knows beyond the row's own parent. */
-  opts: { selfUserId?: string; databaseId?: string; dataSourceId?: string } = {},
+  opts: { selfUserId?: string; databaseId?: string; dataSourceId?: string; body?: PageBody } = {},
 ): DocumentInput {
   const rowTitle = extractPageTitle(page);
   const title = `${dbTitle} > ${rowTitle}`;
 
   const propertyRows = propertySummary
-    .map((p) => `| ${p.name} | ${renderPropertyValue(p.value)} |`)
+    .map((p) => `| ${tableCell(p.name)} | ${tableCell(p.value)} |`)
     .join("\n");
 
-  const content = ["| Property | Value |", "|---|---|", propertyRows].join("\n");
+  const properties = ["| Property | Value |", "|---|---|", propertyRows].join("\n");
+  const content = opts.body?.markdown ? `${properties}\n\n${opts.body.markdown}` : properties;
+  const links = [...new Set([...relatedRows(page), ...(opts.body?.links ?? [])])];
 
   return {
     externalId: rowExternalId(page.id),
@@ -372,12 +420,16 @@ export function databaseRowToDocument(
     metadata: {
       documentType: "document",
       sourceUrl: page.url,
-      people: extractPeople(page, userMap),
+      people: extractPeople(page, userMap, [
+        ...peopleInProperties(page),
+        ...(opts.body?.mentionedUserIds ?? []),
+      ]),
       extra: {
         notionId: page.id,
         notionDatabaseId: extractParentDatabaseId(page, opts.databaseId),
         dataSourceId: extractParentDataSourceId(page, opts.dataSourceId),
         ...commonExtra(page, opts.selfUserId),
+        ...(links.length > 0 ? { links } : {}),
       },
     },
     sourceCreatedAt: page.created_time,
