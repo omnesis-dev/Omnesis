@@ -8,9 +8,9 @@
  * `pending` with a bumped `attempts` so a crash is naturally re-claimed),
  * which means the rows alone cannot distinguish "executing this instant"
  * from "claimed once, awaiting soft-retry". The drainer — the only thing
- * that executes runs — marks each run here around `driver.execute`, and
- * the operator surface (`/admin/brain/runs`) reads it to annotate run
- * DTOs with a truthful `running` flag. Process-local by design: a run can
+ * that executes runs — marks each run here from its claim until its settle
+ * is written, and the operator surface (`/admin/brain/runs`) reads it to
+ * annotate run DTOs with a truthful `running` flag. Process-local by design: a run can
  * only execute inside this gateway process.
  */
 export class CognitionRunActivity {
