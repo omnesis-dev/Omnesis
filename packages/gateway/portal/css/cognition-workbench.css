@@ -101,6 +101,14 @@
 .brain-inspector-tabs { margin: 18px 0; padding-bottom: 14px; border-bottom: 1px solid var(--border); }
 .brain-workbench .brain-inspector-tabs .segmented { width: fit-content; }
 .brain-workbench .cognition-transcript-meta { line-height: 1.6; }
+.brain-workbench .brain-reading { background: var(--bg-secondary); margin: 14px 0; padding: 0 14px; border-radius: 10px; font-size: 13px; line-height: 1.5; }
+.brain-workbench .brain-reading summary { padding: 11px 0; cursor: pointer; color: var(--text-primary); font-weight: 600; }
+.brain-workbench .brain-reading p { margin: 0 0 10px; color: var(--text-secondary); }
+.brain-workbench .brain-reading ul { margin: 0; list-style: none; padding: 0; }
+.brain-workbench .brain-reading button { margin-bottom: 12px; }
+.brain-workbench .brain-reading li { display: flex; gap: 14px; padding: 9px 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; color: var(--text-secondary); }
+.brain-workbench .brain-reading strong { color: var(--text-primary); font-weight: 600; }
+.brain-workbench .brain-reading-call { flex: 0 0 5.5em; font-variant-numeric: tabular-nums; }
 .brain-workbench .debug-pill { background: transparent; color: var(--text-secondary); border: 0; border-radius: 0; padding: 0; font-size: 11px; }
 /* Keep page chrome subordinate to the records being inspected. */
 .brain-workbench .debug-section-heading { margin-bottom: 16px; }

@@ -18,6 +18,7 @@ import { BackgroundReview } from "./cognition-review.js";
 import { JsonCode } from "../components/json-code.js";
 import { AssistantMarkdown } from "../components/agent/assistant-markdown.js";
 import { runUsageLabel, TranscriptUsage } from "./cognition-run-usage.js";
+import { TranscriptReading } from "./cognition-reading.js";
 import { loopDeadlineLabel } from "./knowledge-loop-library.js";
 import { KnowledgeIcon } from "../lib/knowledge-link-icons.js";
 import { useEffect, useRef, useState } from "preact/hooks";
@@ -1143,6 +1144,7 @@ export function TranscriptViewer({ refs, loadTranscript = getCognitionTranscript
               ${t("brain.activity.transcript.receipt", {attempt:formatNumber(transcript.attempt),kind:transcript.kind,started:fmtTs(new Date(transcript.startedAt).toISOString()),finished:fmtTs(new Date(transcript.finishedAt).toISOString()),outcome:transcript.outcome})}
             </div>
             <${TranscriptUsage} transcript=${transcript} />
+            ${transcript.kind === "synthesis" && html`<${TranscriptReading} key=${fileName} transcript=${transcript} />`}
             ${mode === "raw"
               ? html`<${RawTranscriptBody} t=${transcript} />`
               : html`<${FormattedTranscript} t=${transcript} />`}
