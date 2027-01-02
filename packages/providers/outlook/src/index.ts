@@ -11,7 +11,7 @@ import {
   resolveAttachmentConfig,
   type BrokerCredentialResult,
 } from "@omnesis/core";
-import { defineProvider, withFilterLists } from "@omnesis/source-sdk";
+import { defineProvider, readRetainedState, withFilterLists } from "@omnesis/source-sdk";
 import {
   MicrosoftProvider,
   discoverAccounts,
@@ -395,6 +395,8 @@ export default defineProvider<MicrosoftContext>({
             attachmentConfig,
             extractAttachment: host?.extractAttachment,
             pictures: host?.pictures,
+            earlierWindowStart: async () =>
+              (await readRetainedState(host, outlookCalendarStateSpec, sourceId))?.windowStart,
             now: host ? () => host.now().getTime() : undefined,
           },
         );

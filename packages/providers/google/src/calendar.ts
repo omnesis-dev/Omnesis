@@ -14,6 +14,7 @@ import {
   addCycleGaps,
   makeCursorValidator,
   openReadCycle,
+  pastEdge,
   readCycleFrontier,
   tableWrites,
   SnapshotEnumeration,
@@ -246,6 +247,8 @@ export interface GoogleCalendarSourceOptions {
    * for an account with no Drive connection.
    */
   driveAuth?: () => OAuth2Client;
+  /** Where the window started before the cursor was reset in place, when it was. */
+  earlierWindowStart?: () => Promise<string | undefined>;
   now?: () => number;
 }
 
@@ -283,6 +286,7 @@ export class GoogleCalendarSource {
           this.normalizeEvent(event, calendar, attachments),
       });
     }
+    this.earlierWindowStart = options.earlierWindowStart;
     this.calendar = google.calendar({ version: "v3", auth });
     this.accountId = accountId ?? "local";
     this.id = SourceId(accountId ? `google-calendar:${accountId}` : "google-calendar");
@@ -386,13 +390,23 @@ export class GoogleCalendarSource {
 
   analyticsSchemas = [googleCalendarEventsSchema];
 
-  private newWindow(now = new Date()): {
+  private readonly earlierWindowStart?: () => Promise<string | undefined>;
+
+  /**
+   * The bounds of a listing that starts now. The future edge moves forward with
+   * it. The past edge stays at `earlier`, where the listings before it started:
+   * a complete listing is a snapshot of the events table, and rows it leaves
+   * out are taken for deleted events.
+   */
+  private newWindow(
+    earlier?: string,
+    now = new Date(),
+  ): {
     windowStart: string;
     windowEnd: string;
     windowRefreshAfter: string;
   } {
-    const start = this.dataCutoff ? new Date(this.dataCutoff) : new Date(now);
-    if (!this.dataCutoff) start.setUTCFullYear(start.getUTCFullYear() - WINDOW_PAST_YEARS);
+    const start = this.dataCutoff ?? pastEdge(WINDOW_PAST_YEARS, earlier, now);
     const end = new Date(now);
     end.setUTCFullYear(end.getUTCFullYear() + WINDOW_FUTURE_YEARS);
     const refresh = new Date(now);
@@ -488,7 +502,9 @@ export class GoogleCalendarSource {
             windowEnd: state.windowEnd,
             windowRefreshAfter: state.windowRefreshAfter,
           }
-        : this.newWindow();
+        : this.newWindow(
+            cursor === null && !this.dataCutoff ? await this.earlierWindowStart?.() : undefined,
+          );
     let snapshotPresentIds: string[] | undefined = expandsOccurrences
       ? state.snapshotPresentIds
       : undefined;
@@ -530,7 +546,7 @@ export class GoogleCalendarSource {
         // A sync token is scoped to the bootstrap query's fixed bounds.
         // Periodically abandon that generation so the future edge advances.
         for (const id of Object.keys(calendarSyncTokens)) delete calendarSyncTokens[id];
-        window = this.newWindow();
+        window = this.newWindow(window.windowStart);
         snapshotPresentIds = [];
         files?.startedOver();
         log.info(`Calendar occurrence window rolled through ${window.windowEnd}`);

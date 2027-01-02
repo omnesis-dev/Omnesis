@@ -205,3 +205,19 @@ describe("google-calendar: an event with every guest", () => {
     }
   });
 });
+
+describe("google-calendar: what its host kept from before a reset", () => {
+  test("is read before a source starting over lists anything", async () => {
+    const readSyncState = vi.fn(() => Promise.reject(new Error("unreachable")));
+    const entry = googleProvider.sources.find((s) => s.id === "google-calendar")!;
+    const instance = await entry.create(
+      {
+        sourceId: "google-calendar:maya.reeves@example.com",
+        host: { now: () => new Date(), readSyncState },
+      } as never,
+      { auth: {}, accountId: "maya.reeves@example.com" } as never,
+    );
+    await expect(instance.sync(null)).rejects.toThrow("unreachable");
+    expect(readSyncState).toHaveBeenCalledOnce();
+  });
+});

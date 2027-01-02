@@ -174,3 +174,41 @@ describe("outlook-calendar: what the source declares", () => {
     expect(outlookCalendarDocumentEventProfile.personFilter).toBeUndefined();
   });
 });
+
+describe("outlook-calendar: what its host kept from before a reset", () => {
+  test("is where a source starting over lists from", async () => {
+    const windowStart = "2020-06-01T00:00:00.000Z";
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", (url: string | URL) => {
+      asked.push(String(url));
+      const list = String(url).includes("/me/calendars?");
+      return Promise.resolve(
+        Response.json(
+          list
+            ? { value: CALENDARS.slice(0, 1) }
+            : { value: [], "@odata.deltaLink": "https://graph.microsoft.com/v1.0/delta?token=t" },
+        ),
+      );
+    });
+    try {
+      const entry = outlookProvider.sources.find((s) => s.id === "outlook-calendar")!;
+      const instance = await entry.create(
+        {
+          sourceId: SOURCE_ID,
+          providerId: "microsoft:maya.reeves@example.com",
+          host: {
+            now: () => new Date(),
+            readSyncState: () =>
+              Promise.resolve({ e: 1, v: 2, s: SOURCE_ID, state: { windowStart } }),
+          },
+        } as never,
+        { provider: { getAccessToken: () => Promise.resolve("token") } } as never,
+      );
+      await instance.sync(null);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    const listing = asked.find((url) => url.includes("calendarView"));
+    expect(new URL(listing!).searchParams.get("startDateTime")).toBe(windowStart);
+  });
+});

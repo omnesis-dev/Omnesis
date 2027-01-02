@@ -21,7 +21,7 @@ import {
 import {
   googleCalendarAppUrl,
   isReadOnlyPublicHolidayCalendar,
-  type GoogleCalendarSource,
+  GoogleCalendarSource,
 } from "./calendar.js";
 
 /**
@@ -487,6 +487,58 @@ describe("GoogleCalendarSource", () => {
       expect(call.syncToken).toBeUndefined();
       expect(call.singleEvents).toBe(true);
       expect(new Date(call.timeMax).getTime()).toBeGreaterThan(Date.now());
+      // The listing is a snapshot of the events table, so a past edge that moved
+      // would delete the rows of events that only grew old.
+      expect(call.timeMin).toBe("2024-01-01T00:00:00.000Z");
+    });
+
+    describe("a source starting over after an in-place reset", () => {
+      const anchored = "2020-06-01T00:00:00.000Z";
+      const start = async (opts: {
+        earlier?: () => Promise<string | undefined>;
+        dataCutoff?: string;
+      }) => {
+        calendar.calendarList.list = vi.fn(() =>
+          Promise.resolve({ data: { items: [makeCalendarListEntry("cal-1")] } }),
+        );
+        calendar.events.list = vi.fn(() =>
+          Promise.resolve({ data: { items: [], nextSyncToken: "t" } }),
+        );
+        const restarted = new GoogleCalendarSource(
+          {} as never,
+          "test@example.com",
+          opts.dataCutoff,
+          {
+            earlierWindowStart: opts.earlier,
+          },
+        );
+        Object.defineProperty(restarted, "calendar", { value: calendar });
+        const { cursor } = await restarted.sync(null);
+        expect(cursor).toMatchObject({
+          windowStart: calendar.events.list.mock.calls[0][0].timeMin,
+        });
+        return calendar.events.list.mock.calls[0][0].timeMin as string;
+      };
+
+      test("lists from where it had read before", async () => {
+        expect(await start({ earlier: async () => anchored })).toBe(anchored);
+      });
+
+      test("lists the last year when nothing was kept", async () => {
+        const timeMin = Date.parse(await start({ earlier: async () => undefined }));
+        expect(timeMin).toBeGreaterThan(Date.now() - 367 * 86_400_000);
+      });
+
+      test("keeps to the import limit the owner set", async () => {
+        const dataCutoff = "2025-01-01T00:00:00.000Z";
+        expect(await start({ earlier: async () => anchored, dataCutoff })).toBe(dataCutoff);
+      });
+
+      test("waits for the next sync when what was kept cannot be read", async () => {
+        const earlier = () => Promise.reject(new Error("unreachable"));
+        await expect(start({ earlier })).rejects.toThrow();
+        expect(calendar.events.list).not.toHaveBeenCalled();
+      });
     });
 
     test("410 error clears syncToken for that calendar", async () => {

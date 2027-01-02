@@ -3,7 +3,7 @@
 
 import { join } from "node:path";
 import { DEFAULT_CONFIG_DIR, listBrokeredAccountIds, resolveAttachmentConfig } from "@omnesis/core";
-import { config, defineProvider, withFilterLists } from "@omnesis/source-sdk";
+import { config, defineProvider, readRetainedState, withFilterLists } from "@omnesis/source-sdk";
 import {
   GoogleProvider,
   discoverAccounts,
@@ -331,7 +331,7 @@ export default defineProvider<GoogleContext>({
       documentEventProfile: googleCalendarDocumentEventProfile,
       resyncCost:
         "This rereads events in the configured calendar history window from Google and downloads the files attached to them again.",
-      async create({ dataCutoff, sourceConfig, host }, ctx) {
+      async create({ sourceId, dataCutoff, sourceConfig, host }, ctx) {
         // Files attached to events are read by default; `extractAttachments:
         // false` per source leaves them out.
         const attachmentConfig = resolveAttachmentConfig(sourceConfig, {
@@ -348,6 +348,8 @@ export default defineProvider<GoogleContext>({
             extractAttachment: host?.extractAttachment,
             pictures: host?.pictures,
             driveAuth: () => authFor(ctx, "drive"),
+            earlierWindowStart: async () =>
+              (await readRetainedState(host, googleCalendarStateSpec, sourceId))?.windowStart,
             now: host ? () => host.now().getTime() : undefined,
           },
         );
