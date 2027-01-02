@@ -605,11 +605,91 @@ describe("HttpChatBackend", () => {
     },
   );
 
+  it.each(["first fetch", "redirect"] as const)(
+    "stops a reduced request when its session attachment changes before the %s",
+    async (stage) => {
+      let attachment = "original task";
+      const onDispatch = vi.fn();
+      const edit = () => {
+        attachment = "edited task";
+      };
+      const wire = vi.fn<typeof fetch>(async () => {
+        edit();
+        return new Response(null, { status: 307, headers: { location: "/forward" } });
+      });
+      globalThis.fetch = wire;
+      const reduced = Object.assign(() => true, {
+        onDispatch,
+        readSections() {
+          // The attachment still matches while rebuilding the body. It
+          // changes while the URL policy is checking the destination.
+          if (stage === "first fetch") queueMicrotask(edit);
+          return { systemPromptSection: "", modelNote: "" };
+        },
+      });
+      const session = new AgentSession({
+        sessionId: "task",
+        caller: { kind: "operator" },
+        tools: [],
+        systemPrompt: "fixed",
+        systemPromptSection: () => attachment,
+        backend: new HttpChatBackend({ baseUrl: "http://localhost:18084", model: "fixture" }),
+      });
+      const end = await session.send("question", {
+        prepareContext: async () => ({
+          systemPromptSection: "private overview",
+          guardStart: () =>
+            Object.assign(() => false, {
+              revalidate: async () => undefined,
+              withoutOptional: () => reduced,
+            }),
+        }),
+      }).completion;
+      expect(attachment).toBe("edited task");
+      expect(wire).toHaveBeenCalledTimes(stage === "first fetch" ? 0 : 1);
+      expect(onDispatch).toHaveBeenCalledTimes(stage === "first fetch" ? 0 : 1);
+      expect(end.stopReason).toBe("error");
+    },
+  );
+
+  it.each(["network error", "withdrawn twice", "aborted"] as const)(
+    "never repeats a model request on %s",
+    async (outcome) => {
+      const controller = new AbortController();
+      const wire = vi.fn<typeof fetch>().mockRejectedValue(new Error("unavailable"));
+      globalThis.fetch = wire;
+      const withoutOptional = vi.fn(() => () => false);
+      const revalidate = vi.fn(async () => {
+        if (outcome === "aborted") controller.abort();
+        return undefined;
+      });
+      const backend = new HttpChatBackend({ baseUrl: "http://localhost:18084", model: "fixture" });
+      const events = await Array.fromAsync(
+        backend.runTurn(
+          baseInput({
+            [dispatchContext]: {
+              read: () => ({ systemPrompt: "limited", userMessage: "question" }),
+              guardStart: () =>
+                Object.assign(() => outcome === "network error", { revalidate, withoutOptional }),
+            },
+          }),
+          controller.signal,
+        ),
+      );
+      expect(wire).toHaveBeenCalledTimes(outcome === "network error" ? 1 : 0);
+      expect(withoutOptional).toHaveBeenCalledTimes(outcome === "withdrawn twice" ? 1 : 0);
+      expect(events.at(-1)?.payload).toMatchObject({
+        stopReason: outcome === "aborted" ? "canceled" : "error",
+      });
+    },
+  );
+
   it.each([false, true])(
     "blocks a redirect after permission changes (renewed %s)",
     async (renewed) => {
       let allowed = true;
       const revalidate = vi.fn(() => Promise.resolve(() => allowed));
+      const withoutOptional = vi.fn(() => () => true);
       const wire = vi.fn(() => {
         allowed = false;
         return Promise.resolve(
@@ -623,13 +703,15 @@ describe("HttpChatBackend", () => {
           baseInput({
             [dispatchContext]: {
               read: () => ({ systemPrompt: "private label", userMessage: "inventory" }),
-              guardStart: () => Object.assign(() => !renewed && allowed, { revalidate }),
+              guardStart: () =>
+                Object.assign(() => !renewed && allowed, { revalidate, withoutOptional }),
             },
           }),
         ),
       );
       expect(wire).toHaveBeenCalledTimes(1);
       expect(revalidate).toHaveBeenCalledTimes(renewed ? 1 : 0);
+      expect(withoutOptional).not.toHaveBeenCalled();
       expect(events.at(-1)?.payload).toMatchObject({ stopReason: "error" });
       expect(JSON.stringify(events)).not.toContain("private label");
     },

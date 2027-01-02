@@ -3,7 +3,72 @@
 
 import { describe, expect, it } from "vitest";
 
-import { parseToolArgs, toolArgsUnparseableResult } from "./backend.js";
+import { bindFreshContext, parseToolArgs, toolArgsUnparseableResult } from "./backend.js";
+
+it.each(["read", "retry"] as const)(
+  "keeps host %s errors out of the model transcript",
+  async (phase) => {
+    const fail = () => {
+      throw new Error("private supporting record");
+    };
+    const context = {
+      read: () => (phase === "read" ? fail() : { systemPrompt: "", userMessage: "question" }),
+      guardStart: () => Object.assign(() => false, { retryBinding: async () => fail() }),
+    };
+    await expect(bindFreshContext(context)).rejects.toThrow(/^Request context unavailable\.$/);
+  },
+);
+
+it.each(["revalidate", "compare", "guard"] as const)(
+  "denies a pending CLI handoff if its deferred %s check throws",
+  async (phase) => {
+    const fail = (): never => {
+      throw new Error("private supporting record");
+    };
+    const binding = await bindFreshContext({
+      read: (_, mode) => {
+        if (mode === "compare" && phase === "compare") fail();
+        return { systemPrompt: "context", userMessage: "question" };
+      },
+      guardStart: () =>
+        Object.assign(() => false, {
+          revalidate: async () => {
+            if (phase === "revalidate") fail();
+            return () => (phase === "guard" ? fail() : true);
+          },
+        }),
+    });
+    const check = await binding.recheck();
+    expect(check()).toBe(false);
+  },
+);
+
+it("checks the sections that were bound when a provider can inherit its input", async () => {
+  let captured = false;
+  let visible = true;
+  const bound = await bindFreshContext(
+    {
+      guardStart: (scope) =>
+        scope
+          ? () => true
+          : Object.assign(() => true, {
+              inherit: () => {
+                expect(captured).toBe(true);
+                return () => visible;
+              },
+            }),
+      read: () => {
+        captured = true;
+        return { systemPrompt: "private", userMessage: "question" };
+      },
+    },
+    undefined,
+    "capture",
+  );
+  expect(bound.inherited?.()).toBe(true);
+  visible = false;
+  expect(bound.inherited?.()).toBe(false);
+});
 
 describe("parseToolArgs", () => {
   it("parses a JSON object", () => {

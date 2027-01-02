@@ -27,14 +27,15 @@ export function captureOwnerOrientation(
   check: () => void = () => {},
 ): {
   overview: string;
-  briefs: ReturnType<typeof renderOrientationBriefs>["briefs"];
   text: string;
+  directoryRefs: readonly string[];
   excerpts?: HighlightContext;
+  briefs: ReturnType<typeof renderOrientationBriefs>["briefs"];
 } {
   return db.transaction(() =>
     withKnowledgeLookups(db, () => {
       check();
-      const { canOpen, otherPages } = ownerRouteLookup(db, check);
+      const { canOpen, otherPages } = ownerRouteLookup(db, check, request.recheckRefs);
       // Only a neutral owner preview collects structured fields. Ordinary
       // turns keep their normal wire payload, including on revalidation.
       const preview: OrientationPreview | undefined =
@@ -78,15 +79,13 @@ export function captureOwnerOrientation(
               },
             }
           : {};
-      // A first directory entry can arrive after we prepared a turn
-      // with only the root. Do not expand that turn on recheck. The
-      // host still requires identical text, deadlines and read offers.
-      const checkRootAlone = request.recheckChars === root.text.length;
       if (request.retainedOnly) {
-        const overview = checkRootAlone ? root.text : root.text + otherPages(root.linked);
+        const directory = otherPages(root.linked);
+        const overview = root.text + directory.text;
         check();
         return {
           overview,
+          directoryRefs: directory.refs,
           briefs: { today: [], week: [] },
           text: overview,
           ...metadata(overview),
@@ -101,18 +100,21 @@ export function captureOwnerOrientation(
       const rendered = renderOrientationBriefs(candidates, window, wiki.earlier, preview);
       const { text, briefs, proposals, timing, earlier } = rendered;
       if (preview && timing) preview.timing = timing;
-      const overview =
-        checkRootAlone && !text
-          ? root.text
-          : root.text +
-            otherPages(root.linked, {
-              query: request.query,
-              displayed: [...briefs.today, ...briefs.week],
-              preview,
-            });
+      const directory = otherPages(root.linked, {
+        query: request.query,
+        displayed: [...briefs.today, ...briefs.week],
+        preview,
+      });
       check();
       validUntil = Math.min(validUntil, rendered.validUntil ?? Infinity);
-      const view = { overview, briefs, text: overview + text, ...metadata(overview + text) };
+      const overview = root.text + directory.text;
+      const view = {
+        overview,
+        briefs,
+        directoryRefs: directory.refs,
+        text: overview + text,
+        ...metadata(overview + text),
+      };
       if (!proposals.length && !rendered.ambiguousBooking) return view;
       check();
       const rows = liveOriginals(

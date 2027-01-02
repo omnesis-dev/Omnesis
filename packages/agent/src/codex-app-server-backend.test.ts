@@ -529,9 +529,15 @@ describe("parseCodexUsage", () => {
 });
 
 describe("CodexAppServerBackend", () => {
-  it.each([true, false])(
-    "checks private context again after thread initialization (allowed=%s)",
-    async (allowed) => {
+  it.each(["current", "revoked", "rechecked", "edited"] as const)(
+    "checks private context again after thread initialization (%s)",
+    async (change) => {
+      const allowed = change === "current" || change === "rechecked";
+      let checked = false;
+      const revalidate = async () => {
+        checked = true;
+        return change === "revoked" ? undefined : () => true;
+      };
       const dir = realpathSync(mkdtempSync(join(tmpdir(), "omnesis-codex-dispatch-")));
       const logPath = join(dir, "fake-codex.jsonl");
       const backend = makeBackend({ codexHome: join(dir, "home"), logPath, scenario: "no-tool" });
@@ -551,9 +557,10 @@ describe("CodexAppServerBackend", () => {
                 refresh,
                 read: () => ({
                   systemPrompt: current ? "active instructions" : "stale instructions",
-                  userMessage: "fresh question",
+                  userMessage: checked && change === "edited" ? "edited task" : "fresh question",
                 }),
-                guardStart: () => Object.assign(() => allowed, { onDispatch }),
+                guardStart: () =>
+                  Object.assign(() => change === "current", { onDispatch, revalidate }),
               },
             }),
           ),
@@ -579,6 +586,36 @@ describe("CodexAppServerBackend", () => {
       }
     },
   );
+  it("cancels before starting a thread if the owner stops a binding retry", async () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "omnesis-codex-cancel-")));
+    const logPath = join(dir, "fake-codex.jsonl");
+    const backend = makeBackend({ codexHome: join(dir, "home"), logPath, scenario: "no-tool" });
+    const controller = new AbortController();
+    const retryBinding = vi.fn(async () => controller.abort());
+    try {
+      const events = await collect(
+        backend.runTurn(
+          baseInput({
+            [dispatchContext]: {
+              read: () => ({ systemPrompt: "active", userMessage: "question" }),
+              guardStart: () => Object.assign(() => false, { retryBinding }),
+            },
+          }),
+          controller.signal,
+        ),
+      );
+      expect(retryBinding).toHaveBeenCalledOnce();
+      expect(events.at(-1)?.payload).toMatchObject({ stopReason: "canceled" });
+      expect(events.some((e) => e.type === "agent.error")).toBe(false);
+      const rows = existsSync(logPath) ? readLog(logPath) : [];
+      expect(rows.map((row) => row.event)).not.toContain("thread_start");
+      expect(rows.map((row) => row.event)).not.toContain("turn_start");
+    } finally {
+      await backend.dispose();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("returns an actionable refusal to Codex until a separate search follows recall", async () => {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), "omnesis-codex-recall-")));
     const logPath = join(dir, "fake-codex.jsonl");

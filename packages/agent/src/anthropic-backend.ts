@@ -53,6 +53,7 @@ import {
 import { thinkingBudgetTokens } from "./thinking-budget.js";
 import {
   childEventHooks,
+  bindFreshContext,
   dispatchContext,
   DEFAULT_MAX_TOOL_ITERATIONS,
   startLlmRequest,
@@ -327,6 +328,16 @@ export class AnthropicBackend implements ChatBackend {
       denied = true;
       throw new Error("Request context changed before dispatch.");
     };
+    const refresh = async () => {
+      if (denied || signal?.aborted) return;
+      try {
+        await context?.refresh?.();
+      } catch {
+        // A host failure can contain private text. Keep it out of the
+        // count fallback, which would otherwise retry this same check.
+        denied = true;
+      }
+    };
     const messagesFor = (allowed?: () => boolean, dispatched?: () => void) => {
       if (!context) return client.messages;
       const check = () => {
@@ -370,8 +381,8 @@ export class AnthropicBackend implements ChatBackend {
       let iterationInputTokens = 0;
       let iterationCacheReadTokens = 0;
       contextAssessment = beginContextIteration(contextAssessment, requestIteration);
-      if (context?.refresh && !signal?.aborted) await context.refresh();
-      if (signal?.aborted) {
+      if (context?.refresh) await refresh();
+      if (denied || signal?.aborted) {
         yield canceledEnd();
         return;
       }
@@ -400,12 +411,15 @@ export class AnthropicBackend implements ChatBackend {
         ...(turnThinking ? { thinking: turnThinking } : {}),
       };
 
-      const bind = (purpose: "count" | "compare" | "generate") => {
+      const bind = async (purpose: "count" | "compare" | "generate") => {
         if (!context) return { changed: false, allowed: undefined };
         try {
           // Take the stamp before reading any content it must protect.
-          const allowed = purpose === "compare" ? undefined : context.guardStart?.();
-          const prompt = context.read();
+          const binding =
+            purpose === "compare" ? undefined : await bindFreshContext(context, signal);
+          if (signal?.aborted) return deny();
+          const allowed = binding?.guard;
+          const prompt = binding?.prompt ?? context.read();
           const system = passages.bind(prompt.systemPrompt, purpose);
           const changed =
             requestInput.system[0]!.text !== system || user.text !== prompt.userMessage;
@@ -418,7 +432,7 @@ export class AnthropicBackend implements ChatBackend {
       };
       if (client.messages.countTokens) {
         try {
-          let bound = bind("count");
+          let bound = await bind("count");
           // Recount once if a refresh restored text missing from the count,
           // or an over-limit count would close the chat on an obsolete prompt.
           for (let attempt = 0; attempt < 2; attempt++) {
@@ -426,8 +440,8 @@ export class AnthropicBackend implements ChatBackend {
               requestInput,
               requestOptions,
             );
-            if (attempt === 0 && context?.refresh && !signal?.aborted) await context.refresh();
-            if (signal?.aborted) {
+            if (attempt === 0 && context?.refresh) await refresh();
+            if (denied || signal?.aborted) {
               yield canceledEnd();
               return;
             }
@@ -439,7 +453,7 @@ export class AnthropicBackend implements ChatBackend {
             );
             if (exceeds || (attempt === 0 && (context?.refresh || passages.enabled))) {
               // The last comparison cannot authorize a third, uncounted packet.
-              bound = bind(attempt === 0 ? "count" : "compare");
+              bound = await bind(attempt === 0 ? "count" : "compare");
               if (bound.changed) continue;
             }
             contextAssessment = recordContextInput(
@@ -473,7 +487,7 @@ export class AnthropicBackend implements ChatBackend {
           }
         } catch (err) {
           // A failed count may have waited just as long as a successful one.
-          if (!denied && context?.refresh && !signal?.aborted) await context.refresh();
+          if (context?.refresh) await refresh();
           if (denied || signal?.aborted) {
             yield canceledEnd();
             return;
@@ -490,7 +504,7 @@ export class AnthropicBackend implements ChatBackend {
       let stream: AsyncIterable<RawMessageStreamEvent>;
       try {
         // A token count can itself wait, so recheck before handing over the request.
-        const { allowed } = bind("generate");
+        const { allowed } = await bind("generate");
         const dispatched = passages.observer(allowed);
         const streamMaybe = messagesFor(allowed, dispatched).create(
           {

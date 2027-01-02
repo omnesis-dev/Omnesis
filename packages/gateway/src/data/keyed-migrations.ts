@@ -26,6 +26,7 @@ import { createHash } from "node:crypto";
 import { createMorningDeliveryTable } from "../brain/storage/morning-delivery.js";
 import { createNestedClaimIndex } from "../brain/knowledge/nested-claims.js";
 import { createRootChangeIndex } from "../brain/knowledge/root-changes.js";
+import { seedOrientationRevision } from "../brain/knowledge/orientation-version.js";
 import {
   createOrientationDeadlineIndex,
   createOrientationPageIndex,
@@ -695,6 +696,12 @@ export const KEYED_MIGRATIONS: readonly KeyedMigration[] = [
     description: "Seek claims using a direct reply's parent as context",
     invalidatesSourceCursors: false,
     up: createKnowledgeSourceContextIndex,
+  },
+  {
+    key: "2027-01-01-owner-orientation-version",
+    description: "Track changes to the inputs of the owner’s live chat context",
+    invalidatesSourceCursors: false,
+    up: seedOrientationRevision,
   },
 ];
 

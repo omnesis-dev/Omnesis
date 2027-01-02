@@ -419,7 +419,16 @@ export interface DispatchGuard {
   /** A request-specific reader remembers which optional sections made it
    * into this request. A later comparison can never add an omitted one. */
   readSections?: (mode?: "compare") => { systemPromptSection: string; modelNote: string };
+  /** An optional read lost its snapshot while binding. Retry once before
+   * staging a packet, using only the host's remaining admission budget. */
+  retryBinding?: () => Promise<void>;
+  /** Capture continuation permission from the sections actually rendered.
+   * A separate read can see a different selection during a commit. */
+  inherit?: () => DispatchGuard;
   revalidate?: () => Promise<(() => boolean) | undefined>;
+  /** Host opt-in for a new request with optional sections removed.
+   * Only after revalidation withdraws those sections before any send. */
+  withoutOptional?: () => DispatchGuard | undefined;
   /** Host only. The first admitted generation can report which optional
    * source block it actually bound, without disclosing the bodies. */
   onDispatch?: (originals?: {
@@ -507,7 +516,10 @@ export interface TurnInput {
     read(
       guard?: DispatchGuard,
       mode?: "compare",
-    ): Pick<TurnInput, "systemPrompt" | "userMessage" | "modelNote">;
+    ): Pick<TurnInput, "systemPrompt" | "userMessage" | "modelNote"> & {
+      /** The live session attachment must also match across a reduced bind. */
+      sessionSection?: string;
+    };
     /** Only transports with a generation delivery check can use these passages. */
     sourcePassages?: SourcePassages;
     /** Bounded host revalidation of the original snapshot after a wait.
@@ -579,6 +591,57 @@ export interface TurnInput {
   rateLimitPatience?: RateLimitPatience;
 }
 
+/** Capture a new request. A raced read may be discarded before the
+ * provider or passage renderer sees it. Never use on inherited input. */
+export async function bindFreshContext(
+  context: NonNullable<TurnInput[typeof dispatchContext]>,
+  signal?: AbortSignal,
+  continuation?: "capture",
+) {
+  const read = () => {
+    // A new provider chain can inherit a section restored by the retry.
+    // Guard the same read, never the discarded attempt.
+    const guard = context.guardStart?.();
+    const prompt = context.read(guard);
+    const inherited = continuation && (guard?.inherit?.() ?? context.guardStart?.("inherited"));
+    // A CLI can spend time starting a thread before it accepts the user
+    // message. It may only keep the exact text it already initialized.
+    const recheck = async () => {
+      // Both callbacks run after binding. Keep host exceptions out of
+      // provider error handling, even during the final synchronous check.
+      let valid: (() => boolean) | undefined;
+      try {
+        if (!signal?.aborted && !context.sourcePassages) valid = await guard?.revalidate?.();
+      } catch {
+        return () => false;
+      }
+      return () => {
+        if (!valid || signal?.aborted) return false;
+        try {
+          const current = context.read(guard, "compare");
+          return (
+            current.systemPrompt === prompt.systemPrompt &&
+            current.userMessage === prompt.userMessage &&
+            valid()
+          );
+        } catch {
+          return false;
+        }
+      };
+    };
+    return { guard, inherited, prompt, recheck };
+  };
+  try {
+    const first = read();
+    if (!first.guard?.retryBinding || signal?.aborted) return first;
+    await first.guard.retryBinding();
+    return signal?.aborted ? first : read();
+  } catch {
+    // Never copy host errors (which may contain record contents) to the transcript.
+    throw new Error("Request context unavailable.");
+  }
+}
+
 /** Only for use underneath fetchWithInferenceUrlPolicy. DNS, attestation
  * and redirects can each delay an already serialized (possibly sealed)
  * request. Never replace the policy's checked URL, headers or body. */
@@ -586,6 +649,7 @@ export function guardedTransport(
   allowed?: DispatchGuard,
   sameInput?: () => boolean,
   dispatched?: () => void,
+  withheld?: () => void,
 ): typeof fetch | undefined {
   if (!allowed) return;
   let guard = allowed;
@@ -598,6 +662,7 @@ export function guardedTransport(
       // Never retry a fetch or change the URL, headers or serialized body.
       const renewed =
         unsent && sameInput && !init?.signal?.aborted ? await guard.revalidate?.() : undefined;
+      if (!renewed && unsent && sameInput && !init?.signal?.aborted) withheld?.();
       if (
         !renewed ||
         init?.signal?.aborted ||

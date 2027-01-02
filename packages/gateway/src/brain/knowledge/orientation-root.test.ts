@@ -9,6 +9,8 @@ import { captureOwnerOrientation } from "./owner-orientation.js";
 import { CONTEXTUAL_VERIFIER } from "./claim-context.js";
 import { buildKnowledgeDocumentInput } from "./mirror.js";
 import { ownerLifeOverview } from "./orientation-root.js";
+import { readKnowledgeSourceRevision } from "./source-revision.js";
+import { recordStatements, queryPlan } from "./test-utils.js";
 import { saveKnowledgeNode } from "./storage.js";
 import type { KnowledgeClaimState } from "./types.js";
 import type Database from "better-sqlite3";
@@ -95,6 +97,85 @@ function seed(
     : [];
   publish("overview", [...tiles, ...tour, ...projects], "root");
 }
+
+it("tracks every persistent table opened by the snapshot including indexed and nested reads", () => {
+  seed(4);
+  const trace = recordStatements(db);
+  const result = captureOwnerOrientation(db, {
+    now: 1000,
+    timeZone: "UTC",
+    tasks: true,
+    query: "kiln festival",
+    rootMaxChars: 8000,
+    excludedSources: [],
+    proposeExcerpts: true,
+    schedule: [
+      {
+        sourceId: "fixture:kiln",
+        externalId: "x",
+        fingerprint: "x",
+        sourceUpdatedAt: 0,
+        projectedAt: 1,
+      },
+    ],
+  });
+  trace.stop();
+  expect(result.text).toContain("Tile 0");
+  // Resolve actual table/index root pages, including reads behind CTEs.
+  const roots = db
+    .prepare<[], { rootpage: number; tbl_name: string }>(
+      "SELECT rootpage,tbl_name FROM sqlite_master WHERE rootpage>0",
+    )
+    .all();
+  const names = new Map(roots.map((r) => [r.rootpage, r.tbl_name]));
+  // Page one is sqlite_schema. DDL is checked separately through schema_version.
+  const opened = new Set<string>();
+  for (const [sql, args] of trace.statements) {
+    const plan = db
+      .prepare<unknown[], { opcode: string; p2: number; p3: number }>("EXPLAIN " + sql)
+      .all(...args);
+    for (const { opcode, p2, p3 } of plan) {
+      if (p3 === 0 && p2 !== 1 && (opcode === "OpenRead" || opcode === "ReopenIdx"))
+        opened.add(names.get(p2) ?? `unknown ${p2}`);
+    }
+  }
+  expect(opened.has("documents")).toBe(true);
+  expect(opened.has("knowledge_claims")).toBe(true);
+  const protectedTables = db
+    .prepare<[], { tbl_name: string }>(
+      "SELECT tbl_name FROM sqlite_master WHERE type='trigger' AND name GLOB 'knowledge_orientation_*' GROUP BY tbl_name HAVING count(*)=3",
+    )
+    .all();
+  for (const row of protectedTables) opened.delete(row.tbl_name);
+  expect([...opened]).toEqual([]);
+});
+
+it("checks empty answer routes by index and sees a later challenge to a nested observation", () => {
+  seed(16);
+  const trace = recordStatements(db);
+  const before = overview().text;
+  trace.stop();
+  expect(before).toContain("Tile 0 is cooling.");
+  const rev = readKnowledgeSourceRevision(db, "theatre-note");
+  db.prepare(
+    "INSERT INTO knowledge_discovery_targets(source_id,source_revision,node_id,created_at) VALUES('theatre-note',?,'kiln',1)",
+  ).run(rev);
+  db.prepare(
+    "INSERT INTO knowledge_routing_hints(source_id,source_revision,node_id,node_revision,claim_id,reason) VALUES('theatre-note',?,'kiln',1,'kiln0','subject_update')",
+  ).run(rev);
+  const challenged = overview().text;
+  expect(challenged).not.toContain("Tile 0 is cooling.");
+  expect(challenged).toContain("Tile 1 is cooling.");
+  db.exec("DELETE FROM knowledge_routing_hints");
+  expect(overview().text).toBe(before);
+  const routes = [...trace.statements].filter(([sql]) =>
+    sql.includes("FROM knowledge_routing_hints"),
+  );
+  expect(routes).toHaveLength(1);
+  const plan = queryPlan(db, ...routes[0]!).join(" ");
+  expect(plan).toContain("knowledge_answer_routes");
+  expect(plan).not.toMatch(/RECURSIVE|SCAN knowledge_routing_hints/u);
+});
 
 it("preserves the whole overview when all sixteen observations fit", () => {
   seed(15);
@@ -392,7 +473,7 @@ it.each([
 );
 
 it.each([true, false])(
-  "preserves a current overview on the first directory addition (Brain on %s)",
+  "preserves a current overview across directory additions (Brain on %s)",
   async (brain) => {
     seed(1);
     const now = Date.parse("2026-05-10T12:00:00Z");
@@ -401,7 +482,9 @@ it.each([true, false])(
     let substitute = false;
     const capture = (request: Parameters<typeof captureOwnerOrientation>[1]) => {
       const view = captureOwnerOrientation(db, request);
-      return substitute ? view.text.replace("bicycle", "tramcar") : (view.excerpts ?? view.text);
+      return substitute
+        ? view.text.replace("bicycle", "tramcar")
+        : { content: view.excerpts ?? view.text, directoryRefs: view.directoryRefs };
     };
     const prepare = () =>
       prepareTurnContext(
@@ -445,12 +528,30 @@ it.each([true, false])(
     expect(next.systemPromptSection).toContain("wiki:other");
     await first.refresh!();
     expect(first.systemPromptSection).toBe(initial);
-    // Equal length only guides selection. It cannot establish identity.
+    // The same set of routes cannot authorize a different observation.
     expect(sameLength.systemPromptSection).not.toContain(touring);
     substitute = true;
     await sameLength.refresh!();
     expect(sameLength.systemPromptSection).not.toMatch(/bicycle|tramcar/u);
     substitute = false;
+    const prior = next.systemPromptSection;
+    const later = saveKnowledgeNode(
+      db,
+      {
+        id: "instruments",
+        kind: "wiki",
+        title: "Glaze workshop",
+        expectedRevision: 0,
+        markdown: '<claim id="newer" refs="source:kiln-note">Tile 0 is cooling.</claim>',
+        inputVersions: { "source:kiln-note": "v1" },
+      },
+      32,
+    );
+    upsertDocuments(db, [buildKnowledgeDocumentInput(later.node)]);
+    version++;
+    expect((await prepare()).systemPromptSection).toContain("wiki:instruments");
+    await next.refresh!();
+    expect(next.systemPromptSection).toBe(prior);
     // Withdrawing a page actually seen on the next turn still invalidates
     // that turn. Losing the source of the overview invalidates both.
     db.exec("UPDATE knowledge_nodes SET revision=revision+1 WHERE id='other'");

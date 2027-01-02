@@ -759,6 +759,40 @@ describe("AnthropicBackend", () => {
       expect(events.at(-1)?.payload).toMatchObject({ stopReason: "end_turn" });
     });
 
+    it.each(["before count", "after count", "after failed count"] as const)(
+      "cancels without retrying or disclosing a failed host refresh %s",
+      async (phase) => {
+        const { backend, sent } = scriptedSdk(
+          [textOnlyStream(["unexpected"])],
+          phase === "after failed count",
+        );
+        const refresh = vi.fn(async () => {
+          if (phase === "before count" || sent.length) throw new Error("private supporting record");
+        });
+        const events = await Array.fromAsync(
+          backend.runTurn(
+            baseInput({
+              [dispatchContext]: {
+                refresh,
+                read: () => ({ systemPrompt: "context", userMessage: "question" }),
+                guardStart: () => () => true,
+              },
+            }),
+          ),
+        );
+        expect(sent.map((call) => call.endpoint)).toEqual(
+          phase === "before count" ? [] : ["count"],
+        );
+        expect(refresh).toHaveBeenCalledTimes(phase === "before count" ? 1 : 2);
+        expect(events.map((event) => event.type)).toEqual([
+          "agent.message.start",
+          "agent.message.end",
+        ]);
+        expect(events.at(-1)?.payload).toMatchObject({ stopReason: "canceled" });
+        expect(JSON.stringify(events)).not.toContain("private supporting record");
+      },
+    );
+
     it.each(["snapshot", "read", "revocation", "check"])(
       "fails closed at the injected boundary on a permission failure during %s",
       async (phase) => {

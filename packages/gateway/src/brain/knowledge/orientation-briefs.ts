@@ -150,6 +150,9 @@ export function renderOrientationBriefs(
   timing?: string[];
   validUntil?: number;
 } {
+  // Earlier evidence can only accompany an existing highlight. With
+  // no candidates, skip parsing dates and ranking an empty list.
+  if (!input.length) return { briefs: { today: [], week: [] }, text: "", proposals: [] };
   const message = cuePrefix(w.query, 1024);
   const query = words(message);
   const clock = clockFor(w.timeZone);

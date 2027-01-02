@@ -65,7 +65,7 @@ import {
 import { directReadPort } from "../scheduler/read-port.js";
 import { resolveGatewayLocale } from "../i18n/index.js";
 import { readAnalyticsSchedule } from "../brain/knowledge/orientation-analytics.js";
-import { originalFence, ownerDataVersion, ownerDispatchStamp } from "./returning-store.js";
+import { originalFence, ownerOrientationVersion, ownerDispatchStamp } from "./returning-store.js";
 import {
   createExternalAnswerTools,
   resolveExternalAnswerContext,
@@ -523,7 +523,7 @@ export function createAgentService(
       ? {
           originalFence: originalFence(db),
           dispatchStamp: contextDispatchStamp,
-          dataVersion: ownerDataVersion(db),
+          dataVersion: ownerOrientationVersion(db, contextDispatchStamp),
           settings: () => ({
             rootMaxChars:
               deps.getKnowledgeRootMaxChars?.() ?? BRAIN_DEFAULTS.knowledge.rootMaxChars,

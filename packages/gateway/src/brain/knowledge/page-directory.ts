@@ -76,7 +76,12 @@ const hintProjection = `(SELECT d.id FROM documents d INDEXED BY ${DOCUMENTS_SOU
 
 // Sample the automatic directory from the same eligible index as highlights.
 // Named lookup can reach history. Bound both walks before checking mirrors.
-function* recentTitles(db: Database.Database, purpose: "directory" | "named", check?: () => void) {
+function* recentTitles(
+  db: Database.Database,
+  purpose: "directory" | "named",
+  check?: () => void,
+  recheckRefs?: readonly string[],
+) {
   if (!knowledgeTablePresent(db, "knowledge_nodes")) return;
   const directory = purpose === "directory";
   const limit = directory ? 32 : NAMED_PAGE_SCAN_LIMIT;
@@ -86,18 +91,26 @@ function* recentTitles(db: Database.Database, purpose: "directory" | "named", ch
   const projection = directory
     ? hintProjection
     : `CASE WHEN ${unwithdrawnNodeSql} THEN ${hintProjection} END`;
+  // On a recheck the newest pages can be an entirely different set.
+  // Look up only the displayed IDs. Use the same eligibility predicate,
+  // projection and ordering. The caller still checks each live mirror.
+  const ids = recheckRefs?.slice(0, limit).map((ref) => ref.slice("wiki:".length));
+  if (ids?.length === 0) return;
+  const selection = ids
+    ? `json_each(?) wanted CROSS JOIN knowledge_nodes n ON n.id=wanted.value
+       WHERE ${availableWiki} ORDER BY n.updated_at DESC, n.id`
+    : `knowledge_nodes n INDEXED BY ${scan} ORDER BY n.updated_at DESC, n.id LIMIT ?`;
   const rows = db.prepare<
-    [number, string, string, number],
+    [number, string, string, number | string],
     { id: string; title: string; documentId: string | null }
   >(`
-    SELECT n.id, substr(n.title,1,?) AS title,${projection} AS documentId
-    FROM knowledge_nodes n INDEXED BY ${scan} ORDER BY n.updated_at DESC, n.id LIMIT ?`);
+    SELECT n.id, substr(n.title,1,?) AS title,${projection} AS documentId FROM ${selection}`);
   let remaining = limit;
   for (const row of rows.iterate(
     TITLE_LIMIT,
     KNOWLEDGE_SOURCE_ID,
     KNOWLEDGE_PROVIDER_ID,
-    2 * limit,
+    ids ? JSON.stringify(ids) : 2 * limit,
   )) {
     check?.();
     if (row.documentId === null) continue;
@@ -113,9 +126,13 @@ function* recentTitles(db: Database.Database, purpose: "directory" | "named", ch
 /** Resolve each candidate with the same projection and revision checks as
  * a fetch. The cache lives only for this synchronous read transaction.
  * Batch recent pages, since the root and both briefs often point to them. */
-export function ownerRouteLookup(db: Database.Database, check?: () => void) {
+export function ownerRouteLookup(
+  db: Database.Database,
+  check?: () => void,
+  recheckRefs?: readonly string[],
+) {
   const results = new Map<string, boolean>();
-  const rows = check ? [...recentTitles(db, "directory", check)] : [];
+  const rows = check ? [...recentTitles(db, "directory", check, recheckRefs)] : [];
   const readable = knowledgeDocumentsReadable(db, rows, "page-hint");
   const available: MaintainedPage[] = [];
   for (const [index, { page, documentId }] of rows.entries()) {
@@ -151,11 +168,15 @@ export function ownerRouteLookup(db: Database.Database, check?: () => void) {
         used += cost;
         routes.push(page);
       }
-      if (!routes.length) return "";
-      if (!focus) return heading + JSON.stringify(routes);
+      if (!routes.length) return { text: "", refs: [] };
+      if (!focus)
+        return { text: heading + JSON.stringify(routes), refs: routes.map((page) => page.ref) };
       const compact = compactRoutes(routes, focus);
       if (focus.preview) focus.preview.directory = compact.map(([title, ref]) => ({ title, ref }));
-      return compact.length ? heading + "Title, ref.\n" + JSON.stringify(compact) : "";
+      return {
+        text: compact.length ? heading + "Title, ref.\n" + JSON.stringify(compact) : "",
+        refs: compact.map(([, ref]) => ref),
+      };
     },
   };
 }

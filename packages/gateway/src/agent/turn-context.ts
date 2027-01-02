@@ -1,58 +1,24 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { isDeepStrictEqual } from "node:util";
 import { createLogger, hostTimeZone, normalizeTimeZone } from "@omnesis/core";
 import { withoutOwnerContext } from "./optional-context.js";
 import { renderCallerZoneBlock } from "./system-prompt.js";
-import type {
-  HighlightContext,
-  OwnerOrientationRequest,
-} from "../brain/knowledge/orientation-types.js";
+import {
+  dispatchStamp,
+  orientationBudget,
+  prepareOrientation,
+  type FirstReadRecovery,
+  type OrientationBudget,
+  type OwnerOrientation,
+} from "./turn-orientation.js";
 import type { ReturningTurn } from "./returning-evidence.js";
-import type { OriginalFence } from "./returning-store.js";
 import type { LabEnabled } from "./lab-tools.js";
 import type { TurnInspection } from "./brain-turn-inspection.js";
 import type { DispatchGuard, SendOptions, ToolCaller } from "@omnesis/agent";
 
 const log = createLogger("gateway").child("agent:turn-context");
 const TURN_CONTEXT_MS = 200;
-const orientationBudget = () => ({ reads: 0, samples: 0 });
-
-interface OwnerOrientation {
-  originalFence?: OriginalFence;
-  /** Calendar candidates are hints. The actual originals are validated
-   * inside the versioned store snapshot. */
-  schedule?: (
-    request: OwnerOrientationRequest,
-    signal: AbortSignal,
-  ) => Promise<OwnerOrientationRequest["schedule"]>;
-  read: (
-    request: OwnerOrientationRequest,
-    signal: AbortSignal,
-  ) => Promise<string | HighlightContext>;
-  /** The retained root and directory only, without active Brain highlights. */
-  retained?: (
-    request: OwnerOrientationRequest,
-    signal: AbortSignal,
-  ) => Promise<string | HighlightContext>;
-  /** Always sampled on the same gateway reader, outside the worker transaction. */
-  dataVersion: () => number;
-  /** Optional narrower generation for an already bound transport. */
-  dispatchStamp?: () => string | undefined;
-  settings: () => Pick<OwnerOrientationRequest, "rootMaxChars" | "excludedSources">;
-}
-
-function dispatchStamp(source: OwnerOrientation) {
-  try {
-    return source.dispatchStamp?.() || undefined;
-  } catch {
-    // A partial store has no precise stamp. Keep its stronger
-    // connection-wide check rather than rejecting a bare request.
-    return;
-  }
-}
-
 type TimedSection = { text: string; validFrom?: number; validUntil?: number };
 type SectionRead = (stop: AbortSignal) => string | TimedSection | Promise<string | TimedSection>;
 
@@ -68,14 +34,28 @@ async function prepareSection(
   lifetime: AbortSignal,
 ) {
   const generation = () => (stamp ? stamp() : "");
-  const capture = async (stop: AbortSignal) => {
-    if (stop.aborted || !allowed()) return;
-    const revision = generation();
-    if (revision === undefined) return;
-    const result = await read(stop);
-    const section = typeof result === "string" ? { text: result } : result;
-    if (!section.text || stop.aborted || !allowed() || revision !== generation()) return;
-    return { ...section, revision };
+  const capture = async (stop: AbortSignal, expected?: TimedSection) => {
+    while (!stop.aborted && allowed()) {
+      const revision = generation();
+      if (revision === undefined) return;
+      const result = await read(stop);
+      const section = typeof result === "string" ? { text: result } : result;
+      if (!section.text || stop.aborted || !allowed()) return;
+      if (
+        expected &&
+        (expected.text !== section.text ||
+          expected.validFrom !== section.validFrom ||
+          expected.validUntil !== section.validUntil)
+      )
+        return;
+      const after = generation();
+      if (revision === after) return { ...section, revision };
+      // Only an interrupted opening gets a second read. Never renew a
+      // different section or wait beyond the shared opening deadline.
+      if (expected || after === undefined) return;
+      expected = section;
+    }
+    return;
   };
   const initial = await capture(signal);
   if (!initial) return;
@@ -91,6 +71,7 @@ async function prepareSection(
     }
   };
   return {
+    visible,
     read: () => (visible() ? initial.text : ""),
     guard(inherited: boolean) {
       if (!visible()) return;
@@ -106,18 +87,12 @@ async function prepareSection(
         if (!allowed() || !inTime(clock())) return;
         const stop = deadline ?? AbortSignal.any([lifetime, AbortSignal.timeout(TURN_CONTEXT_MS)]);
         const same = await Promise.race([
-          capture(stop),
+          capture(stop, initial),
           new Promise<undefined>((resolve) =>
             stop.addEventListener("abort", () => resolve(undefined), { once: true }),
           ),
         ]);
-        if (
-          same &&
-          same.text === initial.text &&
-          same.validFrom === initial.validFrom &&
-          same.validUntil === initial.validUntil
-        )
-          snapshot = same;
+        if (same) snapshot = same;
       } catch {
         // An inconclusive refresh permanently drops just this section.
       }
@@ -153,191 +128,23 @@ export function erasureGeneration(reads: TurnContextReads): number {
   }
 }
 
-export function turnDeadline(signal: AbortSignal, timeoutMs = TURN_CONTEXT_MS) {
+export function turnDeadline(
+  signal: AbortSignal,
+  timeoutMs = TURN_CONTEXT_MS,
+  extendOnce?: () => number,
+) {
   const timeout = new AbortController();
   const stop = AbortSignal.any([signal, timeout.signal]);
   const expired = new Promise<undefined>((resolve) => {
     stop.addEventListener("abort", () => resolve(undefined), { once: true });
   });
-  const timer = setTimeout(() => timeout.abort(), timeoutMs);
+  const expire = () => timeout.abort();
+  let timer = setTimeout(() => {
+    const remaining = extendOnce?.() ?? 0;
+    if (remaining > 0) timer = setTimeout(expire, remaining);
+    else expire();
+  }, timeoutMs);
   return { stop, expired, clear: () => clearTimeout(timer) };
-}
-
-/** Return a getter so a pending profile, hint or separate note cannot outlive
- * our check. A retry is for ordinary writes only, never for a privacy change. */
-export async function prepareOrientation(
-  source: OwnerOrientation,
-  {
-    clock,
-    timeZone,
-    ...options
-  }: Pick<OwnerOrientationRequest, "query" | "tasks" | "preview" | "proposeExcerpts"> & {
-    clock?: () => number;
-    timeZone?: string;
-  },
-  signal: AbortSignal,
-  lifetime: AbortSignal,
-  brain: boolean,
-  allowed: () => boolean,
-) {
-  const { rootMaxChars, excludedSources } = source.settings();
-  const request: OwnerOrientationRequest = {
-    ...options,
-    now: (clock ?? Date.now)(),
-    timeZone: normalizeTimeZone(timeZone) ?? hostTimeZone(),
-    rootMaxChars,
-    excludedSources: [...excludedSources],
-  };
-  const calendar = new Intl.DateTimeFormat("en-CA", { timeZone: request.timeZone });
-  const day = calendar.format(request.now);
-  const permitted = () => {
-    if (!allowed()) return false;
-    const { rootMaxChars, excludedSources } = source.settings();
-    return (
-      rootMaxChars === request.rootMaxChars &&
-      excludedSources.length === request.excludedSources.length &&
-      excludedSources.every((id, i) => id === request.excludedSources[i])
-    );
-  };
-  // Resolve optional schedule candidates once, before sampling SQLite.
-  // The two stores cannot share a transaction. A matching live copy is
-  // still required on every retry so the leads cannot resurrect an edit.
-  if (signal.aborted || !permitted()) return;
-  const schedule = brain && source.schedule ? await source.schedule(request, signal) : undefined;
-  const capture = (at: number, stop: AbortSignal, expected?: string) => {
-    const input = {
-      ...request,
-      now: at,
-      ...(schedule ? { schedule } : {}),
-      ...(expected === undefined ? {} : { recheckChars: expected.length }),
-    };
-    return brain ? source.read(input, stop) : source.retained?.(input, stop);
-  };
-  // Usage, history and task projections can commit in a short burst.
-  // After a collision, a read in the gap between writes can qualify and
-  // then lose the entire view at binding. Sample before each retry. A
-  // refresh against a live journal already signals a competing write.
-  // Every worker read still needs a stable version from start to finish.
-  const stable = async (
-    at: number,
-    stop: AbortSignal,
-    expected?: string,
-    mode?: "dispatch",
-    budget = orientationBudget(),
-  ) => {
-    if (stop.aborted) return;
-    const expired = new Promise<undefined>((resolve) =>
-      stop.addEventListener("abort", () => resolve(undefined), { once: true }),
-    );
-    // An inspector can wait out a burst of commits without holding up a
-    // message. Chat still gets four reads and at most 128 ms of settling.
-    // Both paths require an uninterrupted read within their outer deadline.
-    const maxReads = request.preview ? 8 : 4;
-    const maxSamples = request.preview ? 48 : 16;
-    while (budget.reads < maxReads) {
-      if (stop.aborted || !permitted()) return;
-      let version = source.dataVersion();
-      if (!Number.isSafeInteger(version) || version < 0) return;
-      if (mode === "dispatch" || budget.reads > 0) {
-        // One short gap between commits can fool the first sample. Save
-        // the last worker read for two consecutive quiet intervals, still
-        // inside the original sample, read and wall-clock budgets.
-        let quiet = 0;
-        while (quiet < (budget.reads === maxReads - 1 ? 2 : 1)) {
-          if (budget.samples >= maxSamples) return;
-          budget.samples++;
-          await Promise.race([new Promise<void>((resolve) => setTimeout(resolve, 8)), expired]);
-          if (stop.aborted || !permitted()) return;
-          const current = source.dataVersion();
-          if (!Number.isSafeInteger(current) || current < 0) return;
-          quiet = current === version ? quiet + 1 : 0;
-          version = current;
-        }
-      }
-      budget.reads++;
-      const snapshot = await Promise.race([capture(at, stop, expected), expired]);
-      const section = typeof snapshot === "string" ? snapshot : snapshot?.text;
-      if (stop.aborted || !permitted() || (expected !== undefined && section !== expected)) return;
-      // Bind the narrower post-delivery generation *inside* the stable
-      // read. Sampling it later could miss a change before the first send.
-      const dispatch = section ? dispatchStamp(source) : undefined;
-      if (version !== source.dataVersion()) continue;
-      // An empty, stable preview is distinct from a canceled or failed read.
-      if (section || (request.preview && section === ""))
-        return {
-          version,
-          dispatch,
-          section,
-          excerpts: typeof snapshot === "object" ? snapshot : undefined,
-        };
-      return;
-    }
-    return;
-  };
-  const initial = await stable(request.now, signal);
-  if (!initial) return;
-  const { section, excerpts } = initial;
-  const inTime = (now: number) => excerpts?.validUntil === undefined || now < excerpts.validUntil;
-  let { version, dispatch } = initial;
-  let withdrawn = false;
-  function active(now: number, delivered: boolean, scope?: "inherited") {
-    try {
-      return (
-        !withdrawn &&
-        !lifetime.aborted &&
-        inTime(now) &&
-        calendar.format(now) === day &&
-        permitted() &&
-        // Inherited responses may continue with fresh tools after
-        // unrelated ingest. Permission, the day, expiry and all exact
-        // selected revisions are still checked. This cannot grant a quote.
-        (scope === "inherited" ||
-          (delivered && dispatch !== undefined
-            ? dispatch === dispatchStamp(source)
-            : version === source.dataVersion()))
-      );
-    } catch {
-      return false;
-    }
-  }
-  return {
-    excerpts,
-    read: (now: number, bound = false) => (active(now, bound) ? section : ""),
-    // A receipt may be confirmed much later than the bind. Do not
-    // revoke it on token accounting. Reopening still checks the exact
-    // selected source revisions as well as this generation.
-    selected: (now: number, scope?: "inherited") => active(now, true, scope),
-    async refresh(now: number, stop: AbortSignal, budget = orientationBudget()) {
-      // Only the originally admitted text may return. Once a recheck
-      // fails, keep this private section out of every later dispatch.
-      try {
-        if (withdrawn || lifetime.aborted) return;
-        if (!permitted() || !inTime(now) || calendar.format(now) !== day) {
-          withdrawn = true;
-          return;
-        }
-        if (version === source.dataVersion()) return;
-        withdrawn = true;
-        const verified = await stable(
-          now,
-          stop,
-          section,
-          dispatch !== undefined ? "dispatch" : undefined,
-          budget,
-        );
-        // A review can withdraw a whole proof or one optional body
-        // without changing any of the words in the brief. Recheck
-        // the complete selection before restoring its authority.
-        if (verified && isDeepStrictEqual(verified.excerpts, excerpts)) {
-          version = verified.version;
-          dispatch = verified.dispatch;
-          withdrawn = false;
-        }
-      } catch {
-        withdrawn = true;
-      }
-    },
-  };
 }
 
 /**
@@ -386,7 +193,15 @@ export function prepareTurnContext(
         },
       };
     let withheld = false;
-    const current = () => !withheld && !signal.aborted && generation === erasureGeneration(reads);
+    // A transient failure is still a privacy decision for this turn.
+    // In particular a discarded binding can fail before guardStart
+    // captures permission for the rest of the prompt.
+    const erasure = () => {
+      const revision = erasureGeneration(reads);
+      if (revision < 0) withheld = true;
+      return revision;
+    };
+    const current = () => !withheld && !signal.aborted && generation === erasure();
     const { stop, expired, clear } = turnDeadline(signal);
     const read = async <T>(run: () => T | Promise<T>) => {
       try {
@@ -404,6 +219,7 @@ export function prepareTurnContext(
       // An unrelated slow profile must not consume the time available to
       // open an already selected row. Race each read against the common
       // admission deadline, then use the turn's own signal for delivery.
+      const recovery: FirstReadRecovery = {};
       const overviewRead =
         orientation && (brain || orientation.retained)
           ? read(() =>
@@ -420,6 +236,7 @@ export function prepareTurnContext(
                 signal,
                 brain,
                 () => current() && brain === enabled("brain") && tasks === enabled("tasks"),
+                brain && turn ? recovery : undefined,
               ),
             )
           : undefined;
@@ -434,7 +251,7 @@ export function prepareTurnContext(
             signal,
           ),
         );
-      const [facts, modelNote, originals, overview] = await Promise.all([
+      const [facts, modelNote, originals, initial] = await Promise.all([
         profile ? section((s) => profile(query, s)) : undefined,
         pages
           ? section(
@@ -464,18 +281,22 @@ export function prepareTurnContext(
         overviewRead,
       ]);
       signal.throwIfAborted();
+      let overview = initial;
+      let firstRead = !initial && !originals ? recovery.read : undefined;
       // A CLI handshake, HTTP redirect or provider-side continuation can
       // reuse an already bound prompt. Revoke it on a privacy or date change,
       // without canceling the turn on unrelated writes.
       const day = new Intl.DateTimeFormat("en-CA", {
         timeZone: normalizeTimeZone(timeZone) ?? hostTimeZone(),
       });
-      const permission = (bound: boolean, scope?: "inherited", includeView = bound) => {
+      const permission = (
+        bound: boolean,
+        scope?: "inherited",
+        includeView = bound,
+        probe?: "binding",
+      ) => {
         try {
-          const revision = erasureGeneration(reads);
-          // An unavailable erasure stamp at admission permits a bare prompt
-          // only. Never reintroduce optional content later in this turn.
-          if (revision < 0) withheld = true;
+          const revision = erasure();
           const stamp =
             scope === "inherited" || !bound || !overview || !orientation
               ? null
@@ -489,7 +310,7 @@ export function prepareTurnContext(
             !includeView ||
               overview?.excerpts?.validUntil === undefined ||
               (clock ?? Date.now)() < overview.excerpts.validUntil,
-            scope === "inherited" ? originals?.canContinue() : originals?.valid(),
+            scope === "inherited" ? originals?.canContinue() : originals?.valid(probe),
             day.format((clock ?? Date.now)()),
           ]);
           return { stamp, authority };
@@ -506,6 +327,59 @@ export function prepareTurnContext(
         observe?.pages(note);
         return note;
       };
+      let recovering = false;
+      const refreshView = async (stop: AbortSignal, budget: OrientationBudget) => {
+        if (firstRead) {
+          const load = firstRead;
+          firstRead = undefined;
+          recovering = true;
+          try {
+            overview = await load(stop, budget);
+          } catch {
+            // Nothing was admitted. A later tool call cannot add it.
+          } finally {
+            recovering = false;
+          }
+        }
+        await overview?.refresh(stop, budget);
+      };
+      let retryBinding: (() => Promise<void>) | undefined;
+      const refresh = async () => {
+        // Keep the same deadline and worker budget through binding. A
+        // background commit can land between returning here and reading
+        // the sections, including while another section is being read.
+        const budget = orientationBudget();
+        let end = performance.now() + TURN_CONTEXT_MS;
+        // Check at the ordinary deadline. A write can also race the first
+        // recovery read. Once it finishes, even empty, a slow profile
+        // or page note cannot extend its deadline.
+        const extend = () => {
+          if (!recovering || !recovery.contended?.()) return 0;
+          end += TURN_CONTEXT_MS;
+          return end - performance.now();
+        };
+        const check = async (ms: number, extendOnce?: () => number) => {
+          const deadline = turnDeadline(signal, ms, extendOnce);
+          const peers = extendOnce ? turnDeadline(signal, ms) : deadline;
+          try {
+            await Promise.all([
+              refreshView(deadline.stop, budget),
+              facts?.refresh(peers.stop),
+              modelNote?.refresh(peers.stop),
+            ]);
+            if (overview && !overview.read((clock ?? Date.now)()))
+              await overview.refresh(deadline.stop, budget);
+          } finally {
+            deadline.clear();
+            if (peers !== deadline) peers.clear();
+          }
+        };
+        await check(TURN_CONTEXT_MS, firstRead ? extend : undefined);
+        retryBinding = async () => {
+          const remaining = end - performance.now();
+          if (remaining > 0 && !signal.aborted) await check(remaining);
+        };
+      };
       return {
         sourcePassages: originals
           ? () => {
@@ -518,27 +392,7 @@ export function prepareTurnContext(
               );
             }
           : undefined,
-        refresh:
-          overview || facts || modelNote
-            ? async () => {
-                // A slow profile must not starve an already stale overview.
-                // If a write landed during either auxiliary read, check
-                // again within the same deadline and worker read budget.
-                const deadline = turnDeadline(signal);
-                const budget = orientationBudget();
-                const check = () => overview?.refresh((clock ?? Date.now)(), deadline.stop, budget);
-                try {
-                  await Promise.all([
-                    check(),
-                    facts?.refresh(deadline.stop),
-                    modelNote?.refresh(deadline.stop),
-                  ]);
-                  if (facts || modelNote) await check();
-                } finally {
-                  deadline.clear();
-                }
-              }
-            : undefined,
+        refresh: firstRead || overview || facts || modelNote ? refresh : undefined,
         confirmInherited:
           facts || modelNote
             ? async () => {
@@ -549,13 +403,24 @@ export function prepareTurnContext(
         guardStart(scope) {
           // Capture inclusion once. A view dropped before binding
           // never contributed text and need not cancel a plain request.
-          const bound = !!overview?.read((clock ?? Date.now)());
+          const selected = overview;
+          const bound = !!selected?.read((clock ?? Date.now)());
+          const retry = scope ? undefined : retryBinding;
+          if (!scope) retryBinding = undefined;
+          if (!bound && overview && !overview.withdrawn && retry) {
+            // Discard this attempt before inspecting the original. Asking
+            // for receipt validity here can permanently close a passage
+            // before the gateway has rechecked its original selection.
+            const discarded: DispatchGuard = () => false;
+            discarded.retryBinding = retry;
+            return discarded;
+          }
           const profileValid = facts?.guard(scope === "inherited");
           const noteValid = modelNote?.guard(scope === "inherited");
           let includeView = bound;
           let includeProfile = !!profileValid;
           let includeNote = !!noteValid;
-          const admitted = permission(bound, scope);
+          const admitted = permission(bound, scope, bound, bound && retry ? "binding" : undefined);
           const currentStamp = () => {
             if (!admitted || signal.aborted) return;
             const live = permission(bound, scope, includeView);
@@ -566,47 +431,86 @@ export function prepareTurnContext(
             currentStamp() === admitted.stamp &&
             (!includeProfile || profileValid?.() === true) &&
             (!includeNote || noteValid?.() === true);
-          if (!scope) observe?.bind(guard);
-          // An unrelated write may move the journal shared by the overview,
-          // profile and page hint. Never renew inherited context, original
-          // receipts or a missing stamp. Keep the original guard invalid.
-          if (!scope && bound && overview && !originals && typeof admitted?.stamp === "string") {
-            // A commit can also land between guard creation and serialization.
-            // Compare exactly what was bound. An omitted view stays omitted
-            // for this request only. Always reread the live session attachment.
-            let captured = false;
-            guard.readSections = (mode) => {
-              const now = (clock ?? Date.now)();
-              const view = includeView ? overview.read(now, mode === "compare") : "";
-              const profile = includeProfile ? facts?.read() : "";
-              const hint = includeNote ? modelNote?.read() : "";
-              if (!mode && !captured) {
-                captured = true;
-                includeView = !!view;
-                includeProfile = !!profile;
-                includeNote = !!hint;
-              }
-              return {
-                systemPromptSection: renderSection(now, view, profile),
-                modelNote: renderNote(hint),
+          if (scope) return guard;
+          observe?.bind(guard);
+          // A section without a guard stays out of this request, even if
+          // its stamp becomes readable again before serialization.
+          let captured = false;
+          guard.readSections = (mode) => {
+            const now = (clock ?? Date.now)();
+            const view = includeView ? selected?.read(now, mode === "compare") : "";
+            const profile = includeProfile ? facts?.read() : "";
+            const hint = includeNote ? modelNote?.read() : "";
+            if (!mode && !captured) {
+              captured = true;
+              includeView = !!view;
+              includeProfile = !!profile;
+              includeNote = !!hint;
+              if (bound && !view && retry) guard.retryBinding = retry;
+            }
+            return {
+              systemPromptSection: renderSection(now, view, profile),
+              modelNote: renderNote(hint),
+            };
+          };
+          guard.inherit = () => {
+            const prior = permission(bound, "inherited", includeView);
+            return () =>
+              captured &&
+              !!prior &&
+              !signal.aborted &&
+              permission(bound, "inherited", includeView)?.authority === prior.authority &&
+              (!includeProfile || facts?.visible() === true) &&
+              (!includeNote || modelNote?.visible() === true);
+          };
+          // Never renew a staged original. A profile or page hint needs
+          // the same protection even when there is no overview.
+          if (
+            admitted &&
+            !originals &&
+            (bound ? typeof admitted.stamp === "string" : includeProfile || includeNote)
+          ) {
+            const validStamp = (stamp: ReturnType<typeof currentStamp>) =>
+              bound ? typeof stamp === "string" : stamp === null;
+            const viewValid = () => !includeView || !!selected?.selected((clock ?? Date.now)());
+            let checked = false;
+            guard.withoutOptional = () => {
+              // Only before the first fetch, after a recheck withdrew
+              // a section. Changing permissions still cancels the turn.
+              const reduced: DispatchGuard = () => current() && validStamp(currentStamp());
+              if (!captured || !checked || !reduced()) return;
+              if (
+                viewValid() &&
+                (!includeProfile || facts?.visible()) &&
+                (!includeNote || modelNote?.visible())
+              )
+                return;
+              observe?.bind(reduced);
+              const bare = {
+                systemPromptSection: renderSection((clock ?? Date.now)()),
+                modelNote: renderNote(),
               };
+              reduced.readSections = () => bare;
+              return reduced;
             };
             guard.revalidate = async () => {
-              const changed = currentStamp();
-              if (typeof changed !== "string" || changed === admitted.stamp) return;
+              if (!validStamp(currentStamp())) return;
+              checked = true;
               // Let the journal settle before checking the other sections.
               // All reads share one deadline. A changed proof or expiry
               // withdraws its section even if the words stayed identical.
               const stop = AbortSignal.any([signal, AbortSignal.timeout(TURN_CONTEXT_MS)]);
-              if (includeView) await overview.refresh((clock ?? Date.now)(), stop);
-              if (stop.aborted || (includeView && !overview.selected((clock ?? Date.now)())))
-                return;
+              const budget = orientationBudget();
+              if (includeView) await selected?.refresh(stop, budget, true);
+              if (stop.aborted || !viewValid()) return;
               await Promise.all([
                 includeProfile ? facts?.refresh(stop) : undefined,
                 includeNote ? modelNote?.refresh(stop) : undefined,
               ]);
+              if (!viewValid()) await selected?.refresh(stop, budget, true);
+              if (stop.aborted || !viewValid()) return;
               const next = currentStamp();
-              if (stop.aborted || typeof next !== "string") return;
+              if (!validStamp(next)) return;
               const profile = includeProfile ? facts?.guard(false) : undefined;
               const note = includeNote ? modelNote?.guard(false) : undefined;
               if (includeProfile !== !!profile || includeNote !== !!note) return;
@@ -614,7 +518,7 @@ export function prepareTurnContext(
                 currentStamp() === next &&
                 (profile?.() ?? true) &&
                 (note?.() ?? true) &&
-                (!includeView || overview.selected((clock ?? Date.now)()));
+                viewValid();
             };
           }
           return guard;

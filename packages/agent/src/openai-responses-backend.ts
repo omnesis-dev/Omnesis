@@ -55,6 +55,7 @@ import {
 import { isOpenAIApiEndpoint, modelReasoningRequestFields } from "./model-reasoning-wire.js";
 import {
   childEventHooks,
+  bindFreshContext,
   dispatchContext,
   guardedTransport,
   DEFAULT_MAX_TOOL_ITERATIONS,
@@ -268,7 +269,43 @@ export class OpenAIResponsesBackend implements ChatBackend {
     // A previous_response_id inherits the original user note. We can replace
     // instructions but cannot retract that note from an existing chain.
     let allowed: (() => boolean) | undefined;
-    const revoked = () => previousResponseId !== undefined && allowed?.() === false;
+    const revoked = () => {
+      try {
+        return previousResponseId !== undefined && allowed?.() === false;
+      } catch {
+        // An unreadable permission cannot authorize an inherited input.
+        return true;
+      }
+    };
+    const canceledEnd = () =>
+      wrapEvent("agent.message.end", {
+        sessionId,
+        messageId,
+        stopReason: "canceled",
+        usage: totalUsage,
+        context: contextAssessment,
+      });
+    const failure = (code: string, message: string, retryable: boolean) => [
+      wrapEvent("agent.error", { sessionId, messageId, code, message }),
+      wrapEvent("agent.message.end", {
+        sessionId,
+        messageId,
+        stopReason: "error",
+        usage: totalUsage,
+        context: contextAssessment,
+        failure: { code, message, retryable, backend: this.name, model: this.model },
+      }),
+    ];
+    const requestFailure = (timeoutMs?: number) => {
+      if (signal?.aborted || revoked()) return [canceledEnd()];
+      if (timeoutMs === undefined)
+        return failure("http_request_error", "HTTP model request failed.", true);
+      return failure(
+        "http_request_timeout",
+        `The model did not respond within ${formatTimeoutSeconds(timeoutMs)} seconds.`,
+        true,
+      );
+    };
     let requestIteration = 0;
     let retryNextRequest = false;
     let usedEmptyLengthRetry = false;
@@ -285,18 +322,6 @@ export class OpenAIResponsesBackend implements ChatBackend {
       contextAssessment = { ...contextAssessment, reservedOutputTokens: outputTokenBudget };
       // A response chain already owns its input. Never recapture for a continuation.
       const refresh = previousResponseId === undefined ? context?.refresh : undefined;
-      if (refresh && !signal?.aborted) await refresh();
-      if (previousResponseId !== undefined && !signal?.aborted) await context?.confirmInherited?.();
-      if (signal?.aborted || revoked()) {
-        yield wrapEvent("agent.message.end", {
-          sessionId,
-          messageId,
-          stopReason: "canceled",
-          usage: totalUsage,
-          context: contextAssessment,
-        });
-        return;
-      }
 
       const body: Record<string, unknown> = {
         model: this.model,
@@ -319,14 +344,19 @@ export class OpenAIResponsesBackend implements ChatBackend {
 
       // Only the first input contains this turn's user message. A continuation
       // references the preceding provider response and supplies new instructions.
-      const bind = (purpose: "count" | "generate") => {
+      const bind = async (purpose: "count" | "generate") => {
         if (!context) return;
         // Continue only with permission for the original chain. Check the
         // new instructions independently so unrelated ingest can remove a
         // time-sensitive passage without canceling an authorized exchange.
-        if (previousResponseId === undefined) allowed = context.guardStart?.("inherited");
-        const fresh = context.guardStart?.();
-        const prompt = context.read();
+        const first =
+          previousResponseId === undefined
+            ? await bindFreshContext(context, signal, "capture")
+            : undefined;
+        if (signal?.aborted) return;
+        if (first) allowed = first.inherited;
+        const fresh = first ? first.guard : context.guardStart?.();
+        const prompt = first?.prompt ?? context.read(fresh);
         body.instructions = passages.bind(prompt.systemPrompt, purpose);
         if (nextInput === initialInput)
           initialInput[initialInput.length - 1] = { role: "user", content: prompt.userMessage };
@@ -338,64 +368,55 @@ export class OpenAIResponsesBackend implements ChatBackend {
             : undefined,
         );
       };
-      // Recount once if a refresh restored text missing from the count,
-      // or an over-limit count would close the chat on an obsolete prompt.
-      for (let attempt = 0; attempt < 2; attempt++) {
-        const countedInput = await this.countInputTokens(body, signal, () => bind("count"));
-        if (attempt === 0 && refresh && !signal?.aborted) await refresh();
-        if (signal?.aborted || revoked()) {
-          yield wrapEvent("agent.message.end", {
-            sessionId,
-            messageId,
-            stopReason: "canceled",
-            usage: totalUsage,
-            context: contextAssessment,
-          });
-          return;
+      // Count endpoints can be unavailable. A failed host check must stop
+      // the turn before generation, and its error may contain private data.
+      const checkInput = async () => {
+        if (refresh && !signal?.aborted) await refresh();
+        if (previousResponseId !== undefined && !signal?.aborted)
+          await context?.confirmInherited?.();
+        if (signal?.aborted || revoked()) return [canceledEnd()];
+        // Recount once if a refresh restored text missing from the count,
+        // or an over-limit count would close the chat on an obsolete prompt.
+        for (let attempt = 0; attempt < 2; attempt++) {
+          const countedInput = await this.countInputTokens(body, signal, () => bind("count"));
+          if (attempt === 0 && refresh && !signal?.aborted) await refresh();
+          if (signal?.aborted || revoked()) return [canceledEnd()];
+          if (countedInput === undefined) break;
+          const exceeds = exceedsResponsesContext(
+            countedInput,
+            outputTokenBudget,
+            this.contextSafetyMarginTokens,
+            this.modelLimits,
+          );
+          if (context && (exceeds || (attempt === 0 && (refresh || passages.enabled)))) {
+            // The refresh can still restore a raced overview before comparison.
+            const current =
+              attempt === 0 && refresh
+                ? (await bindFreshContext(context, signal)).prompt
+                : context.read();
+            if (signal?.aborted || revoked()) return [canceledEnd()];
+            const user = nextInput === initialInput ? initialInput.at(-1) : undefined;
+            if (
+              body.instructions !== passages.bind(current.systemPrompt, "compare") ||
+              (user && "content" in user && user.content !== current.userMessage)
+            )
+              continue;
+          }
+          contextAssessment = recordResponsesContextInput(
+            contextAssessment,
+            countedInput,
+            "provider_count",
+            requestIteration,
+          );
+          if (exceeds)
+            return failure("context_window_exceeded", CONTEXT_WINDOW_EXCEEDED_MESSAGE, false);
+          break;
         }
-        if (countedInput === undefined) break;
-        const exceeds = exceedsResponsesContext(
-          countedInput,
-          outputTokenBudget,
-          this.contextSafetyMarginTokens,
-          this.modelLimits,
-        );
-        if (context && (exceeds || (attempt === 0 && (refresh || passages.enabled)))) {
-          const current = context.read();
-          const user = nextInput === initialInput ? initialInput.at(-1) : undefined;
-          if (
-            body.instructions !== passages.bind(current.systemPrompt, "compare") ||
-            (user && "content" in user && user.content !== current.userMessage)
-          )
-            continue;
-        }
-        contextAssessment = recordResponsesContextInput(
-          contextAssessment,
-          countedInput,
-          "provider_count",
-          requestIteration,
-        );
-        if (!exceeds) break;
-        yield wrapEvent("agent.error", {
-          sessionId,
-          messageId,
-          code: "context_window_exceeded",
-          message: CONTEXT_WINDOW_EXCEEDED_MESSAGE,
-        });
-        yield wrapEvent("agent.message.end", {
-          sessionId,
-          messageId,
-          stopReason: "error",
-          usage: totalUsage,
-          context: contextAssessment,
-          failure: {
-            code: "context_window_exceeded",
-            message: CONTEXT_WINDOW_EXCEEDED_MESSAGE,
-            retryable: false,
-            backend: this.name,
-            model: this.model,
-          },
-        });
+        return undefined;
+      };
+      const terminal = await checkInput().catch(() => requestFailure());
+      if (terminal) {
+        yield* terminal;
         return;
       }
 
@@ -418,7 +439,9 @@ export class OpenAIResponsesBackend implements ChatBackend {
               }
               deadline = AbortSignal.timeout(generationTimeoutMs);
             }
-            return this.post(body, deadline, signal, bind("generate"));
+            const transport = await bind("generate");
+            signal?.throwIfAborted();
+            return this.post(body, deadline, signal, transport);
           },
           {
             ...input.rateLimitPatience,
@@ -434,41 +457,7 @@ export class OpenAIResponsesBackend implements ChatBackend {
         // The request was attempted but produced no stream: close the span
         // without tokens so the wall time is still accounted.
         llmReq.end();
-        if (signal?.aborted || revoked()) {
-          yield wrapEvent("agent.message.end", {
-            sessionId,
-            messageId,
-            stopReason: "canceled",
-            usage: totalUsage,
-            context: contextAssessment,
-          });
-          return;
-        }
-        const timedOut = deadline.aborted;
-        const code = timedOut ? "http_request_timeout" : "http_request_error";
-        const message = timedOut
-          ? `The model did not respond within ${formatTimeoutSeconds(generationTimeoutMs)} seconds.`
-          : "HTTP model request failed.";
-        yield wrapEvent("agent.error", {
-          sessionId,
-          messageId,
-          code,
-          message,
-        });
-        yield wrapEvent("agent.message.end", {
-          sessionId,
-          messageId,
-          stopReason: "error",
-          usage: totalUsage,
-          context: contextAssessment,
-          failure: {
-            code,
-            message,
-            retryable: true,
-            backend: this.name,
-            model: this.model,
-          },
-        });
+        yield* requestFailure(deadline.aborted ? generationTimeoutMs : undefined);
         return;
       }
 
@@ -987,10 +976,11 @@ export class OpenAIResponsesBackend implements ChatBackend {
   private async countInputTokens(
     createBody: Record<string, unknown>,
     signal?: AbortSignal,
-    bind?: () => typeof fetch | undefined,
+    bind?: () => Promise<typeof fetch | undefined>,
   ): Promise<number | undefined> {
     if (this.inputTokenCounting === "unsupported") return undefined;
-    const fetchFn = bind?.();
+    const fetchFn = await bind?.();
+    if (signal?.aborted) return undefined;
     const countBody = { ...createBody };
     delete countBody.stream;
     delete countBody.max_output_tokens;

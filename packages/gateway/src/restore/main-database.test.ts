@@ -565,13 +565,15 @@ test("real encrypted empty current schema has exactly the reviewed ordinary tabl
   ).toMatchObject({ devices: 0, sources: 0, documents: 0 });
 });
 
-test("re-seeds the evidence route counter when restoring a backup from before the counter existed", () => {
+test("re-seeds the route and orientation counters when restoring an earlier backup", () => {
   source.exec(`
     DROP TRIGGER knowledge_route_clock_insert;
     DROP TRIGGER knowledge_route_clock_update;
     DROP TRIGGER knowledge_route_clock_delete;
     DELETE FROM applied_migrations WHERE key='2026-12-29-knowledge-route-revision';
     DELETE FROM knowledge_reconciliation_revisions WHERE collection='owner_routes';
+    DELETE FROM applied_migrations WHERE key='2027-01-01-owner-orientation-version';
+    DELETE FROM knowledge_reconciliation_revisions WHERE collection='owner_orientation';
   `);
   reconcile();
   const restored = result();
@@ -582,6 +584,8 @@ test("re-seeds the evidence route counter when restoring a backup from before th
     expect(initial).toBeDefined();
     db.exec("CREATE TEMP TABLE tally(v); INSERT INTO tally VALUES(1)");
     expect(stamp()).toEqual(initial);
+    db.exec("UPDATE documents SET metadata='{}' WHERE id='doc-invented'");
+    expect(stamp()).not.toEqual(initial);
     saveKnowledgeNode(
       db,
       {

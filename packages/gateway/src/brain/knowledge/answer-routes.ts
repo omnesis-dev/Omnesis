@@ -29,12 +29,18 @@ export function answerRouteGuard(
   offlineProjection?: ReturnType<typeof restoringRouteOutcomes>,
   sourceInScope?: (id: string) => boolean | "unknown",
 ) {
-  const leads = knowledgeLookup<
-    { node: string; claim: string; revision: number; limit: number },
-    Lead
-  >(
+  // Most observations have no unresolved leads. Probe the same partial
+  // index in the same snapshot before preparing or running the recursive
+  // walk. Never cache the result, even between siblings.
+  const pending = knowledgeLookup<[string, string]>(
     db,
-    `
+    `SELECT 1 FROM knowledge_routing_hints
+         WHERE node_id=? AND claim_id=? AND ${unresolvedAnswerRoute} LIMIT 1`,
+  );
+  const prepareLeads = () =>
+    knowledgeLookup<{ node: string; claim: string; revision: number; limit: number }, Lead>(
+      db,
+      `
     ${routedSourcesSql("answer")}
     SELECT s.id AS source_id,h.source_revision,h.reason,coalesce(h.result_revision,h.node_revision) revision
     FROM sources s
@@ -45,7 +51,8 @@ export function answerRouteGuard(
       AND h.node_id=@node AND h.claim_id=@claim AND coalesce(r.deleted,0)=0
       AND coalesce(h.result_revision,h.node_revision)<=@revision
     WHERE s.id IS NOT NULL`,
-  );
+    );
+  let leads: ReturnType<typeof prepareLeads> | undefined;
   // Bound aggregate work across nested proofs as well as each lookup.
   let sourcesRemaining = 128;
   let checksRemaining = 64;
@@ -56,6 +63,8 @@ export function answerRouteGuard(
     supports: readonly Pick<KnowledgeDependency, "targetId" | "targetKind" | "inputVersion">[],
     onChallenge?: (reason: AnswerChallenge, sourceId: string) => void,
   ): boolean => {
+    if (db.inTransaction && !pending.get(claim.nodeId, claim.id)) return true;
+    leads ??= prepareLeads();
     const limit = Math.min(sourcesRemaining, 64);
     const rows = leads.all({ node: claim.nodeId, claim: claim.id, revision, limit: limit + 1 });
     sourcesRemaining = Math.max(0, sourcesRemaining - rows.length);

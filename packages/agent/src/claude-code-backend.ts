@@ -49,6 +49,7 @@ import {
 
 import {
   childEventHooks,
+  bindFreshContext,
   dispatchContext,
   notifyDispatch,
   DEFAULT_MAX_TOOL_ITERATIONS,
@@ -528,7 +529,16 @@ export class ClaudeCodeRuntime implements ClaudeCodeTurnRunner {
     }
     const context = input[dispatchContext];
     // The lane and workspace are ready. A CLI cannot rebind a prompt once initialized.
-    if (context?.refresh && !signal?.aborted) await context.refresh();
+    let binding: Awaited<ReturnType<typeof bindFreshContext>> | undefined;
+    try {
+      if (context?.refresh && !signal?.aborted) await context.refresh();
+      if (context && !signal?.aborted) binding = await bindFreshContext(context, signal);
+    } catch {
+      if (!signal?.aborted) {
+        yield* failedTurn(input, model, new Error("Request context unavailable."));
+        return;
+      }
+    }
     if (signal?.aborted) {
       yield wrapEvent("agent.message.end", {
         sessionId,
@@ -578,8 +588,7 @@ export class ClaudeCodeRuntime implements ClaudeCodeTurnRunner {
       try {
         // Resolve only after lane admission. Once the user message is
         // accepted the CLI owns any further model requests in this turn.
-        const allowed = context?.guardStart?.();
-        const prompt = context?.read() ?? input;
+        const prompt = binding?.prompt ?? input;
         const initialized = await session.request({
           subtype: "initialize",
           ...(input.tools.length > 0 ? { sdkMcpServers: [CLAUDE_CODE_TOOL_SERVER] } : {}),
@@ -591,7 +600,14 @@ export class ClaudeCodeRuntime implements ClaudeCodeTurnRunner {
         });
         // Nothing of the conversation leaves Omnesis until the CLI has shown
         // it built a session without agents or commands of its own.
-        if (allowed?.() === false) turn.cancel();
+        let allowed: boolean;
+        try {
+          allowed = !binding?.guard || binding.guard() || (await binding.recheck())();
+        } catch {
+          // A failed host check is a denial. Its error is not CLI output.
+          allowed = false;
+        }
+        if (signal?.aborted || !allowed) turn.cancel();
         else if (turn.acceptInitialize(asRecord(initialized))) {
           session.send({
             type: "user",
@@ -601,7 +617,7 @@ export class ClaudeCodeRuntime implements ClaudeCodeTurnRunner {
             },
             parent_tool_use_id: null,
           });
-          notifyDispatch(allowed);
+          notifyDispatch(binding?.guard);
         }
       } catch (err) {
         turn.fail(claudeCodeErrorCode(conciseError(err)), friendlyClaudeCodeError(err));

@@ -293,14 +293,20 @@ export async function openOriginals(
   const section = highlights ?? heading + JSON.stringify(passages);
   if (!highlights && section.length > heading.length + 1500) return;
   let withdrawn = false;
-  const valid = () => {
-    if (!withdrawn && (signal.aborted || !current(selected))) withdrawn = true;
-    return !withdrawn;
+  let staged = false;
+  const valid = (probe?: "binding") => {
+    if (withdrawn) return false;
+    if (!signal.aborted && current(selected)) return true;
+    // Before the first packet a raced view can still be rechecked.
+    // Once staging starts, a failed check always revokes the receipt.
+    if (probe !== "binding" || staged || !view || signal.aborted) withdrawn = true;
+    return false;
   };
   return {
     valid,
     canContinue: () => !signal.aborted && current(selected, "inherited"),
     packet(displayed?: HighlightContext, inspect = false) {
+      staged = true;
       if (!valid()) return;
       const commits: Array<() => void> = [];
       const ctx = {

@@ -396,14 +396,8 @@ export class AgentSession {
     return this.history;
   }
 
-  private turnPrompt(message: string, section?: string, omitSessionSection = false): string {
-    return [
-      this.systemPrompt,
-      section,
-      omitSessionSection ? "" : this.systemPromptSection?.(message),
-    ]
-      .filter(Boolean)
-      .join("\n\n");
+  private turnPrompt(section?: string, sessionSection?: string): string {
+    return [this.systemPrompt, section, sessionSection].filter(Boolean).join("\n\n");
   }
 
   /** Bind the guard to the same history snapshot that the backend sees.
@@ -459,7 +453,7 @@ export class AgentSession {
   ): Pick<TurnInput, "systemPrompt" | "history" | "tools" | "timeZone" | "caller"> {
     const history = this.historyView ? this.historyView(this.history) : [...this.history];
     return {
-      systemPrompt: this.turnPrompt("", section),
+      systemPrompt: this.turnPrompt(section, this.systemPromptSection?.("")),
       history,
       tools: this.toolsForHistory(history),
       timeZone: this.zone,
@@ -687,14 +681,14 @@ export class AgentSession {
         if (turn.offeredOriginals) turn.recallCheck?.offered();
         const read = (guard?: DispatchGuard, mode?: "compare") => {
           const sections = guard?.readSections?.(mode) ?? context;
-          const systemPrompt = this.turnPrompt(
-            text,
-            sections?.systemPromptSection,
-            context?.omitSessionSection,
-          );
+          const sessionSection = context?.omitSessionSection
+            ? undefined
+            : this.systemPromptSection?.(text);
+          const systemPrompt = this.turnPrompt(sections?.systemPromptSection, sessionSection);
           const modelNote = [note, sections?.modelNote].filter(Boolean).join("\n\n");
           return {
             systemPrompt,
+            ...(guard && sessionSection ? { sessionSection } : {}),
             userMessage: modelNote ? `${text}\n\n${modelNote}` : text,
             ...(modelNote ? { modelNote } : {}),
           };

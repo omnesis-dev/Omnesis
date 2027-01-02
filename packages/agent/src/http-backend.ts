@@ -33,6 +33,7 @@ import {
 } from "./prompt-truncation.js";
 import { modelReasoningRequestFields } from "./model-reasoning-wire.js";
 import {
+  bindFreshContext,
   childEventHooks,
   dispatchContext,
   guardedTransport,
@@ -400,16 +401,18 @@ export class HttpChatBackend implements ChatBackend {
     );
     const user = messages.at(-1)!;
     const context = input[dispatchContext];
-    const bind = () => {
-      if (!context) return;
-      const guard = context.guardStart?.();
-      const { systemPrompt, userMessage } = context.read(guard);
+    const send = async (post: (transport?: typeof fetch) => Promise<Response>) => {
+      if (!context) return post();
+      const { guard, prompt } = await bindFreshContext(context, signal);
+      signal?.throwIfAborted();
+      const { systemPrompt, userMessage } = prompt;
       const bound = passages.bind(systemPrompt, "generate");
       messages[0]!.content = bound;
       user.content = userMessage;
       // The session can also attach a live task, note or brief outside
       // the overview. Compare both strings without staging another read.
-      return guardedTransport(
+      let withheld = false;
+      const transport = guardedTransport(
         guard,
         !passages.enabled
           ? () => {
@@ -418,7 +421,29 @@ export class HttpChatBackend implements ChatBackend {
             }
           : undefined,
         passages.observer(guard),
+        () => {
+          withheld = true;
+        },
       );
+      try {
+        return await post(transport);
+      } catch (error) {
+        // No fetch was made. Start again above URL policy and serialization,
+        // with the same deadline. Never retry a network error, redirect,
+        // edited attachment or a request carrying a source receipt.
+        if (!withheld || passages.enabled || signal?.aborted) throw error;
+        const reduced = guard?.withoutOptional?.();
+        if (!reduced) throw error;
+        const next = context.read(reduced);
+        if (next.sessionSection !== prompt.sessionSection) throw error;
+        messages[0]!.content = next.systemPrompt;
+        user.content = next.userMessage;
+        // Policy checks and redirects can delay this smaller body, too.
+        // Even an unrelated journal update cannot authorize an edited attachment.
+        const current = () =>
+          context.read(reduced, "compare").sessionSection === prompt.sessionSection && reduced();
+        return post(guardedTransport(current, undefined, passages.observer(reduced)));
+      }
     };
 
     const totalUsage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 };
@@ -496,10 +521,10 @@ export class HttpChatBackend implements ChatBackend {
           outputTokenBudget > initialHttpOutputBudget(false, undefined)
           ? this.extendedOutputTimeoutMs
           : this.timeoutMs,
+        send,
         input.reasoning,
         input.rateLimitPatience,
         input.requestHeaders,
-        bind,
         context?.refresh,
       );
       // Include only what the final attempt actually sent, after any waits.
@@ -1239,10 +1264,10 @@ export class HttpChatBackend implements ChatBackend {
     signal: AbortSignal | undefined,
     outputTokenBudget: number,
     timeoutMs: number,
+    send: (post: (transport?: typeof fetch) => Promise<Response>) => Promise<Response>,
     reasoning?: ReasoningBound,
     rateLimitPatience?: RateLimitPatience,
     requestHeaders?: Record<string, string>,
-    bind?: () => typeof fetch | undefined,
     refresh?: () => Promise<void>,
   ): Promise<CompletionAttempt> {
     let selectedFields: Record<string, unknown>;
@@ -1349,7 +1374,12 @@ export class HttpChatBackend implements ChatBackend {
                 signal?.throwIfAborted();
               }
               if (attempt > 1) deadline = AbortSignal.timeout(timeoutMs);
-              return this.post(body, signal, deadline, requestHeaders, bind?.());
+              const post = (transport?: typeof fetch) => {
+                signal?.throwIfAborted();
+                deadline.throwIfAborted();
+                return this.post(body, signal, deadline, requestHeaders, transport);
+              };
+              return send(post);
             },
             {
               ...rateLimitPatience,

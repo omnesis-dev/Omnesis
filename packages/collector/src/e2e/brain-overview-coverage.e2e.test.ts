@@ -196,6 +196,23 @@ async function installOverview(
   await bench.drainUntilQuiet({ includeUpcoming: false });
 }
 
+async function overviewTurn(text: string) {
+  const start = bench.conversationCalls.length;
+  const { session, events } = await runAgentTurn(bench.harness, text);
+  const calls = bench.conversationCalls.slice(start);
+  const turns = calls.filter((c) => c.context.message.includes(text));
+  // A turn can end before the first model request. Report only the outcome
+  // and counts, never the prompts or the streamed event bodies.
+  const { stopReason, failure } = events.at(-1)!.payload;
+  const code = z.object({ code: z.string() }).optional().parse(failure)?.code;
+  const errors = events.filter((e) => e.type === "agent.error").map((e) => e.payload.code);
+  expect(
+    { stopReason, code, errors, delivered: turns.length > 0 },
+    `${turns.length} matching requests in ${calls.length} model calls`,
+  ).toEqual({ stopReason: "end_turn", code: undefined, errors: [], delivered: true });
+  return { session, events, turns };
+}
+
 it("starts a broad question from two projects, follows both links and loses an outdated project", async () => {
   const collection = note({
     externalId: "albums",
@@ -220,11 +237,7 @@ it("starts a broad question from two projects, follows both links and loses an o
   ]);
 
   async function ask() {
-    const start = bench.conversationCalls.length;
-    const { session, events } = await runAgentTurn(bench.harness, question);
-    const turns = bench.conversationCalls
-      .slice(start)
-      .filter((c) => c.context.message.includes(question));
+    const { session, events, turns } = await overviewTurn(question);
     return {
       session,
       first: overview(turns[0]!.context.systemPrompt),
@@ -298,11 +311,7 @@ it("reaches the ninth subject from a whole overview and drops its route on corre
   await installOverview(chapters);
 
   const ask = async () => {
-    const start = bench.conversationCalls.length;
-    const { events } = await runAgentTurn(bench.harness, placement);
-    const turns = bench.conversationCalls
-      .slice(start)
-      .filter((c) => c.context.message.includes(placement));
+    const { events, turns } = await overviewTurn(placement);
     return {
       view: overview(turns[0]!.context.systemPrompt),
       tools: collectToolSteps(turns.at(-1)!.context.history).map((t) => t.name),
