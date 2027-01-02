@@ -20,6 +20,9 @@ type Db = Database.Database;
 /** `YYYY-MM-DD` (local) of the last daily-rhythm boundary acted on. */
 export const COGNITION_DAILY_LAST_RUN_DAY_KEY = "daily_last_run_day";
 
+/** Sequence in the three-entry synthesis admission history, never a run or source ID. */
+export const RECENT_SOURCE_ADMISSION_KEY = "recent_source_admission";
+
 /** Local day (`YYYY-MM-DD`) the morning digest last fired for. */
 export const COGNITION_DIGEST_LAST_RUN_DAY_KEY = "digest_last_run_day";
 /** Monotonic counter bumped by every open-loop mutation. */

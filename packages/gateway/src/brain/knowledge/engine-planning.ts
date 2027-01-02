@@ -36,12 +36,19 @@ interface PlanningContext {
   initialRoot: () => string | null;
   deps: KnowledgeEngineDeps;
   id: (prefix: string) => string;
-  frontier: (id: string, depth: number) => KnowledgeFrontierInput | null;
+  frontier: (
+    id: string,
+    depth: number,
+  ) => {
+    input: KnowledgeFrontierInput;
+    sourceDates?: readonly (string | null)[];
+  } | null;
   /** Dependents for one synchronous planning pass, with `inputs` read up front. */
   adjacency: (inputs: Iterable<string>) => Promise<MaintenanceAdjacency>;
   roots: () => Set<string>;
 }
 const sourceKey = (id: string) => `source:${id}`;
+const RECENT_SOURCE_WINDOW_MS = 7 * 86_400_000;
 /** The graph input a work item's subject is. */
 const target = (item: KnowledgeWork) =>
   item.subjectKind === "source" ? sourceKey(item.subjectId) : item.subjectId;
@@ -274,12 +281,35 @@ export class KnowledgeBatchPlanner {
       if (seed.lastError)
         await this.context.deps.writeGate["knowledge.enqueue"](seed, this.context.deps.clock());
     const frontier: KnowledgeFrontierInput[] = [];
+    // Use only the admitted seeds and the dates on their authorized revisions.
+    // A new local receipt can describe an old import. An old record can have a
+    // current edit. Dates are a scheduling hint, never evidence of urgency.
+    const at = this.context.deps.clock();
+    const since =
+      at -
+      Math.min(RECENT_SOURCE_WINDOW_MS, this.context.deps.getSettings().knowledge.recentWindowMs);
+    let recentSourceWorkId: string | undefined;
     for (const seed of seeds) {
       const item = this.context.frontier(
         seed.subjectKind === "source" ? sourceKey(seed.subjectId) : seed.subjectId,
         0,
       );
-      if (item) frontier.push(item);
+      if (!item) continue;
+      frontier.push(item.input);
+      if (
+        !recentSourceWorkId &&
+        group.tier === "routine" &&
+        seed.subjectKind === "source" &&
+        seed.reason === "change" &&
+        seed.failures === 0 &&
+        seed.dueAt <= at &&
+        item.input.inputVersions[item.input.nodeId] === seed.inputRevision &&
+        item.sourceDates?.some((stamp) => {
+          const time = stamp ? Date.parse(stamp) : NaN;
+          return time >= since && time <= at;
+        })
+      )
+        recentSourceWorkId = seed.id;
     }
     if (!frontier.length) return false;
     const batchId = this.context.id("kb");
@@ -328,6 +358,7 @@ export class KnowledgeBatchPlanner {
           payload: {
             focus: "knowledge-maintenance",
             batchId,
+            ...(recentSourceWorkId ? { recentSourceWorkId } : {}),
             ...(initialRoot &&
             seeds.some((seed) => seed.subjectKind === "node" && seed.subjectId === initialRoot)
               ? { schedulingClass: "initial-root" }
@@ -424,7 +455,7 @@ export class KnowledgeBatchPlanner {
         item.subjectKind === "source" ? sourceKey(item.subjectId) : item.subjectId,
         0,
       );
-      return next ? [next] : [];
+      return next ? [next.input] : [];
     });
     try {
       await this.context.deps.writeGate["knowledge.adoptWork"](

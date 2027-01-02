@@ -214,7 +214,7 @@ export class KnowledgeEngine {
       deps,
       initialRoot: () => this.initialRoot(),
       id: (prefix) => this.id(prefix),
-      frontier: (id, depth) => this.frontier(id, depth),
+      frontier: (id, depth) => this.readFrontier(id, depth),
       adjacency: async (inputs) => {
         const wanted = [...inputs];
         return this.graph.adjacency(
@@ -387,13 +387,18 @@ export class KnowledgeEngine {
     let orientation: OrientationHint[] | undefined;
     const versions: Record<string, string | number> = {};
     let publishedFingerprint: string | undefined;
+    let sourceDates: (string | null)[] | undefined;
     if (id.startsWith("source:")) {
-      const source = this.readSource<{ sourceRevision: string }>(
+      const source = this.readSource<
+        Pick<SourceInput, "sourceRevision" | "sourceCreatedAt" | "sourceUpdatedAt">
+      >(
         id.slice(7),
-        `${joinedKnowledgeSourceRevisionSql()} AS sourceRevision`,
+        `${joinedKnowledgeSourceRevisionSql()} AS sourceRevision,
+         d.source_created_at AS sourceCreatedAt, d.source_updated_at AS sourceUpdatedAt`,
       );
       if (!source) return null;
       versions[id] = source.sourceRevision;
+      sourceDates = [source.sourceCreatedAt, source.sourceUpdatedAt];
       publishedFingerprint = publishedRetrievalFingerprint(
         this.deps.db,
         id.slice(7),
@@ -490,6 +495,7 @@ export class KnowledgeEngine {
     }
     return {
       isDiscoveryTarget: arrivals.length > 0,
+      sourceDates,
       orientation,
       arrivals,
       input: {

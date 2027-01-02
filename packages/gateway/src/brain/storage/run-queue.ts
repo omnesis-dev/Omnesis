@@ -43,6 +43,11 @@ import {
   SCHEDULED_INSTRUCTION_MAX_CHARS,
 } from "../run-payloads.js";
 import { policyRepairAdmissionSql } from "./policy-repair-admission.js";
+import {
+  getCognitionEngineState,
+  RECENT_SOURCE_ADMISSION_KEY,
+  setCognitionEngineState,
+} from "./engine-state.js";
 import { recordCognitionSpend } from "./spend.js";
 import { recordRunAttribution } from "./run-attribution.js";
 import type { CognitiveWorkflowId } from "../cognition/workflows.js";
@@ -721,6 +726,22 @@ const INITIAL_ROOT_SQL = `json_extract(payload_json,'$.focus')='knowledge-mainte
 const ORGANIZATION_MARKER_SQL = `json_extract(payload_json,'$.focus')='knowledge-maintenance'
   AND json_extract(payload_json,'$.organizationCohortId') IS NOT NULL`;
 
+// The planner reads provider dates. Here, check the binding and the still-open
+// source work by index. Never read document bodies or join the corpus on a claim.
+const RECENT_SOURCE_SQL = `kind='synthesis'
+  AND json_type(payload_json,'$.recentSourceWorkId')='text'
+  AND json_extract(payload_json,'$.focus')='knowledge-maintenance'
+  AND json_extract(payload_json,'$.continuedFromRunId') IS NULL
+  AND EXISTS(SELECT 1 FROM knowledge_batches b WHERE ${BOUND_MAINTENANCE_BATCH_SQL}
+    AND b.tier='routine' AND b.created_at BETWEEN @now-86400000 AND @now
+    AND EXISTS(SELECT 1 FROM knowledge_work w
+      WHERE w.id=json_extract(cognition_runs.payload_json,'$.recentSourceWorkId')
+        AND w.batch_id=b.id AND w.reason='change' AND w.subject_kind='source' AND w.status='batched' AND w.due_at<=@now
+        AND EXISTS(SELECT 1 FROM knowledge_frontier f WHERE f.batch_id=b.id
+          AND f.node_id='source:'||w.subject_id AND f.status IN ('pending','offered')
+          AND EXISTS(SELECT 1 FROM json_each(f.input_versions_json) v
+            WHERE v.key=f.node_id AND v.value=w.input_revision))))`;
+
 /** Completed batches have no remaining mutation authority; their run may still need settlement. */
 const COMPLETED_KNOWLEDGE_RUN_SQL = `kind='synthesis'
   AND json_extract(payload_json,'$.focus')='knowledge-maintenance'
@@ -768,23 +789,33 @@ export function claimDueCognitionRuns(db: Db, opts: ClaimCognitionRunsOpts): Cla
   // consume reservations sequentially, including repeated attempts of one run.
   return db
     .transaction(() => {
+      // Minimal queue-only stores have no knowledge schema. Share a single
+      // table check across the ranking rules and all admissions in this transaction.
+      const tables = new Set(
+        db
+          .prepare<[], { name: string }>("SELECT name FROM sqlite_master WHERE type='table'")
+          .all()
+          .map((row) => row.name),
+      );
       const claimed: ClaimedCognitionRun[] = [];
       for (let i = 0; i < (opts.limit ?? DEFAULT_COGNITION_RUN_CLAIM_LIMIT); i++) {
-        const next = claimOneCognitionRun(db, {
+        const next = claimOneCognitionRun(db, tables, {
           ...opts,
-          limit: 1,
           excludeIds: [...(opts.excludeIds ?? []), ...claimed.map((run) => run.id)],
         });
-        if (!next.length) break;
-        claimed.push(...next);
+        if (!next) break;
+        claimed.push(next);
       }
       return claimed;
     })
     .immediate();
 }
 
-function claimOneCognitionRun(db: Db, opts: ClaimCognitionRunsOpts): ClaimedCognitionRun[] {
-  const limit = opts.limit ?? DEFAULT_COGNITION_RUN_CLAIM_LIMIT;
+function claimOneCognitionRun(
+  db: Db,
+  tables: ReadonlySet<string>,
+  opts: ClaimCognitionRunsOpts,
+): ClaimedCognitionRun | undefined {
   const maxAttempts = opts.maxAttempts ?? DEFAULT_COGNITION_RUN_MAX_ATTEMPTS;
   const excluded = JSON.stringify(opts.excludeIds ?? []);
   // `last_attempt_at` IS the claim time: a claim is the only thing that
@@ -798,25 +829,18 @@ function claimOneCognitionRun(db: Db, opts: ClaimCognitionRunsOpts): ClaimedCogn
   // outside the queue entirely. Those rows carry no dedupe key, so they never
   // appear in the prefix reads the predicate is built on. Any OTHER writer of
   // this column would break it.
-  // Minimal queue-only databases have no knowledge schema. Keep their historical
-  // ordering, and leave the shared backlog-rank predicate independent of it.
-  const hasKnowledge = db
-    .prepare(
-      `SELECT SUM(name IN ('knowledge_batches','knowledge_organization_cohorts')) AS n,
-        SUM(name IN ('knowledge_batch_regions','knowledge_nodes')) AS rootTables FROM sqlite_master
-    WHERE type='table' AND name IN ('knowledge_batches','knowledge_organization_cohorts','knowledge_batch_regions','knowledge_nodes')`,
-    )
-    .get() as { n: number; rootTables: number };
+  const hasKnowledge =
+    tables.has("knowledge_batches") && tables.has("knowledge_organization_cohorts");
   // Reservations outlive completion and paid continuation. History must not
   // require the predecessor to remain the batch's current run owner.
   const reservedRoot =
-    hasKnowledge.rootTables === 2
+    tables.has("knowledge_batch_regions") && tables.has("knowledge_nodes")
       ? `(json_extract(payload_json,'$.focus')='knowledge-maintenance' AND EXISTS(
         SELECT 1 FROM knowledge_batch_regions rr JOIN knowledge_nodes rn ON rn.id=rr.node_id
         WHERE rr.batch_id=json_extract(payload_json,'$.batchId') AND rn.kind='root'))`
       : "0";
   const preferredMarker = `(${INITIAL_ROOT_SQL}) OR (${ORGANIZATION_MARKER_SQL}) OR (${reservedRoot})`;
-  const policyMarker = policyRepairAdmissionSql(db);
+  const policyMarker = policyRepairAdmissionSql(tables);
   // Seed upgrades from existing claims once; thereafter admission history also
   // counts retries of a single run. No record identity survives in this window.
   if (!db.prepare("SELECT 1 FROM cognition_synthesis_admissions LIMIT 1").get()) {
@@ -833,27 +857,38 @@ function claimOneCognitionRun(db: Db, opts: ClaimCognitionRunsOpts): ClaimedCogn
     );
     for (const row of history) insert.run(row.joint);
   }
+  // A rolling window avoids a permanent collision with the joint or repair
+  // slot. Those two and the recent change can each take at most one preference
+  // in four. When a class has nothing due, its slot stays available to others.
+  const canPreferRecent =
+    hasKnowledge &&
+    tables.has("knowledge_work") &&
+    tables.has("knowledge_frontier") &&
+    tables.has("cognition_engine_state");
+  const recentMarker = canPreferRecent ? RECENT_SOURCE_SQL : "0";
+  const lastRecent = canPreferRecent
+    ? getCognitionEngineState(db, RECENT_SOURCE_ADMISSION_KEY)
+    : null;
   const history = db
-    .prepare<[], { joint: number; repair: number }>(
-      "SELECT COALESCE(MAX(joint_work),0) AS joint,COALESCE(MAX(policy_repair),0) AS repair FROM cognition_synthesis_admissions",
+    .prepare<[number], { joint: number; repair: number; recent: number }>(
+      `SELECT COALESCE(MAX(joint_work),0) AS joint,COALESCE(MAX(policy_repair),0) AS repair,
+        COALESCE(MAX(sequence=?),0) AS recent FROM cognition_synthesis_admissions`,
     )
-    .get()!;
+    .get(Number(lastRecent))!;
   const preferJointWork = history.joint === 0;
   const preferPolicyRepair = history.repair === 0;
-  const eligibleOrganization =
-    hasKnowledge.n === 2
-      ? ` OR (
+  const eligibleOrganization = hasKnowledge
+    ? ` OR (
     (${ORGANIZATION_MARKER_SQL}) AND EXISTS(
       SELECT 1 FROM knowledge_batches b JOIN knowledge_organization_cohorts c ON c.batch_id=b.id
       WHERE ${BOUND_MAINTENANCE_BATCH_SQL}
         AND c.id=json_extract(cognition_runs.payload_json,'$.organizationCohortId')
         AND c.status IN ('pending','completed')))`
-      : "";
-  const eligibleRoot =
-    hasKnowledge.n === 2
-      ? ` OR ((${reservedRoot}) AND EXISTS(SELECT 1 FROM knowledge_batches b
+    : "";
+  const eligibleRoot = hasKnowledge
+    ? ` OR ((${reservedRoot}) AND EXISTS(SELECT 1 FROM knowledge_batches b
         WHERE ${BOUND_MAINTENANCE_BATCH_SQL}))`
-      : "";
+    : "";
   const preferredId = preferJointWork
     ? (db
         .prepare<[number, number, string], { id: string }>(
@@ -876,9 +911,8 @@ function claimOneCognitionRun(db: Db, opts: ClaimCognitionRunsOpts): ClaimedCogn
         )
         .get(opts.now, maxAttempts, excluded)?.id ?? null)
     : null;
-  const tierRank =
-    hasKnowledge.n === 2
-      ? `WHEN kind='synthesis'
+  const tierRank = hasKnowledge
+    ? `WHEN kind='synthesis'
     AND json_extract(payload_json,'$.focus')='knowledge-maintenance'
     AND COALESCE(json_extract(payload_json,'$.schedulingClass'),'')!='initial-root'
     AND NOT (${reservedRoot})
@@ -886,74 +920,61 @@ function claimOneCognitionRun(db: Db, opts: ClaimCognitionRunsOpts): ClaimedCogn
       AND b.tier IN ('immediate','soon'))
     THEN (SELECT CASE b.tier WHEN 'immediate' THEN 1.2 ELSE 1.3 END
       FROM knowledge_batches b WHERE ${BOUND_MAINTENANCE_BATCH_SQL})`
-      : "";
+    : "";
   // The day's morning brief is what the owner reads; urgent or soon
   // maintenance (1.2/1.3) can be a backlog of thousands of runs, and must
   // not hold it back for days. It still follows the reactions (0 and 1).
+  const recentRank = canPreferRecent && !history.recent ? `WHEN ${recentMarker} THEN 1.4` : "";
   const rankSql = CLAIM_KIND_RANK_SQL.replace(
     "ELSE 2",
-    `WHEN ${MORNING_BRIEF_RUN_SQL} THEN 1.05 WHEN id=? THEN 1.1 WHEN id=? THEN 1.15 WHEN (${policyMarker}) OR (${INITIAL_ROOT_SQL})${eligibleOrganization}${eligibleRoot} THEN 2.1 ${tierRank} ELSE 2`,
+    `WHEN ${MORNING_BRIEF_RUN_SQL} THEN 1.05 WHEN id=@preferredId THEN 1.1 WHEN id=@repairId THEN 1.15 WHEN (${policyMarker}) OR (${INITIAL_ROOT_SQL})${eligibleOrganization}${eligibleRoot} THEN 2.1 ${tierRank} ${recentRank} ELSE 2`,
   );
-  const rows = db
-    .prepare<
-      [number, number, number, string, string | null, string | null, number],
-      CognitionRunDbRow
-    >(
+  const params = { now: opts.now, maxAttempts, excluded, preferredId, repairId };
+  const row = db
+    .prepare<typeof params, CognitionRunDbRow>(
       `UPDATE cognition_runs
          SET attempts = attempts + 1,
-             last_attempt_at = ?
+             last_attempt_at = @now
        WHERE rowid IN (
          SELECT rowid FROM cognition_runs
          WHERE status = 'pending'
-           AND next_attempt_at <= ?
-           AND attempts < ?
-           AND id NOT IN (SELECT value FROM json_each(?))
+           AND next_attempt_at <= @now
+           AND attempts < @maxAttempts
+           AND id NOT IN (SELECT value FROM json_each(@excluded))
            ${opts.morningBriefOnly ? `AND ${MORNING_BRIEF_RUN_SQL}` : ""}
          ORDER BY ${rankSql}, next_attempt_at ASC
-         LIMIT ?
+         LIMIT 1
        )
        ${opts.parallelOnly ? `AND (${PARALLEL_KNOWLEDGE_RUN_SQL})` : ""}
        RETURNING *`,
     )
-    .all(opts.now, opts.now, maxAttempts, excluded, preferredId, repairId, limit);
-  if (rows.length === 0) return [];
-  // RETURNING yields rows in scan order, not the subquery's ORDER BY —
-  // re-sort to the same reactive-first, then oldest-due order so the caller
-  // both CLAIMS and PROCESSES latency-sensitive reactive runs ahead of a
-  // generative/periodic burst.
-  const ranks = new Map(
-    db
-      .prepare<[string | null, string | null, string], { id: string; rank: number }>(
-        `SELECT id,${rankSql.replace(" ASC", "")} AS rank FROM cognition_runs
-     WHERE id IN (SELECT value FROM json_each(?))`,
-      )
-      .all(preferredId, repairId, JSON.stringify(rows.map((row) => row.id)))
-      .map((row) => [row.id, row.rank]),
-  );
-  rows.sort((a, b) => ranks.get(a.id)! - ranks.get(b.id)! || a.next_attempt_at - b.next_attempt_at);
-  for (const row of rows) {
-    if (row.kind !== "synthesis") continue;
+    .get(params);
+  if (!row) return;
+  if (row.kind === "synthesis") {
     const flags = db
-      .prepare<[string], { joint: number; repair: number }>(
+      .prepare<{ id: string; now: number }, { joint: number; repair: number; recent: number }>(
         `
       SELECT CASE WHEN ${preferredMarker} THEN 1 ELSE 0 END AS joint,
-        CASE WHEN ${policyMarker} THEN 1 ELSE 0 END AS repair FROM cognition_runs WHERE id=?`,
+        CASE WHEN ${policyMarker} THEN 1 ELSE 0 END AS repair,
+        CASE WHEN ${recentMarker} THEN 1 ELSE 0 END AS recent FROM cognition_runs WHERE id=@id`,
       )
-      .get(row.id)!;
-    db.prepare(
-      "INSERT INTO cognition_synthesis_admissions(joint_work,policy_repair) VALUES(?,?)",
-    ).run(flags.joint, flags.repair);
+      .get({ id: row.id, now: opts.now })!;
+    const admission = db
+      .prepare("INSERT INTO cognition_synthesis_admissions(joint_work,policy_repair) VALUES(?,?)")
+      .run(flags.joint, flags.repair);
+    if (flags.recent && !flags.joint && !flags.repair)
+      setCognitionEngineState(db, RECENT_SOURCE_ADMISSION_KEY, String(admission.lastInsertRowid));
     db.prepare(
       "DELETE FROM cognition_synthesis_admissions WHERE sequence NOT IN (SELECT sequence FROM cognition_synthesis_admissions ORDER BY sequence DESC LIMIT 3)",
     ).run();
   }
-  return rows.map((r) => ({
-    id: r.id,
-    kind: r.kind as CognitionRunKind,
-    payload: JSON.parse(r.payload_json) as unknown,
-    payloadJson: r.payload_json,
-    attempts: r.attempts,
-  }));
+  return {
+    id: row.id,
+    kind: row.kind as CognitionRunKind,
+    payload: JSON.parse(row.payload_json) as unknown,
+    payloadJson: row.payload_json,
+    attempts: row.attempts,
+  };
 }
 
 /**

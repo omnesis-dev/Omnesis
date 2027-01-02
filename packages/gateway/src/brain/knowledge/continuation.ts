@@ -114,11 +114,12 @@ export function continueKnowledgeRun(
       usage: settlement.usage ?? { promptTokens: 0, completionTokens: 0 },
       outcome: { kind: "completed" },
     });
-    // The stall count is the successor's own; the predecessor's is replaced.
-    const { stalledHandoffs: _stalled, ...inherited } = JSON.parse(run.payload_json) as Record<
-      string,
-      unknown
-    >;
+    // A successor owns its stall count and cannot reuse a seed's admission preference.
+    const {
+      stalledHandoffs: _stalled,
+      recentSourceWorkId: _recent,
+      ...inherited
+    } = JSON.parse(run.payload_json) as Record<string, unknown>;
     enqueueCognitionRun(
       db,
       {
