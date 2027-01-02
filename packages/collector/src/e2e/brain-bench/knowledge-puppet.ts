@@ -18,6 +18,12 @@ const itemSchema = z
     id: z.string(),
     inputFingerprint: z.string(),
     inputVersions: z.record(z.string(), z.union([z.string(), z.number()])),
+    inputReview: z
+      .object({
+        unchangedSources: z.number().int().positive(),
+        remaining: z.record(z.string(), z.union([z.string(), z.number()])),
+      })
+      .optional(),
     pendingClaimIds: z.array(z.string()).optional(),
     completionRequirements: z
       .object({

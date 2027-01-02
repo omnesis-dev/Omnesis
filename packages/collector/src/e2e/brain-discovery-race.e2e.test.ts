@@ -35,6 +35,15 @@ async function verifyReply(timing: "worth verdict" | "source review", edited = f
   const proposal = "The ceramics workshop booking HLC482 is pending.";
   const answer = "The ceramics workshop booking HLC482 is confirmed.";
   const title = "Notice HLC482";
+  // The page published mid-review already cites more than one input page.
+  const editions = Array.from({ length: timing === "source review" ? 32 : 0 }, (_, i) => ({
+    id: "glaze-" + i,
+    text: `Glaze sample ${i} has a matte finish.`,
+  }));
+  const samples = editions.map(
+    ({ id, text }) => `<claim id="${id}" refs="source:${id}">${text}</claim>`,
+  );
+  let review: { runId: string; attempt: number; unchanged?: number; sources: string[] } | undefined;
   let judgments = 0;
   let publications = 0;
   function publish() {
@@ -47,8 +56,16 @@ async function verifyReply(timing: "worth verdict" | "source review", edited = f
           kind: "wiki",
           title: "Ceramics workshop",
           expectedRevision: 0,
-          markdown: `<claim id="booking" refs="source:${prior}">${proposal}</claim>`,
-          inputVersions: { [`source:${prior}`]: readKnowledgeSourceRevision(db, prior)! },
+          markdown: [
+            `<claim id="booking" refs="source:${prior}">${proposal}</claim>`,
+            ...samples,
+          ].join("\n"),
+          inputVersions: Object.fromEntries(
+            [prior, ...editions.map(({ id }) => id)].map((id) => [
+              "source:" + id,
+              readKnowledgeSourceRevision(db, id)!,
+            ]),
+          ),
         },
         Date.now(),
       );
@@ -64,7 +81,7 @@ async function verifyReply(timing: "worth verdict" | "source review", edited = f
       bootstrap: { enabled: false },
       derivationBarrier: "0s",
       workerConcurrency: 1,
-      knowledge: { soonDelay: "0s", routineDelay: "0s", maxSeeds: 1 },
+      knowledge: { soonDelay: "0s", routineDelay: "0s", maxSeeds: 1, maxFrontierChars: 4096 },
     },
     decision: {
       policy: (request) =>
@@ -99,11 +116,24 @@ async function verifyReply(timing: "worth verdict" | "source review", edited = f
           const lead = z
             .array(z.object({ sourceId: z.string(), claimId: z.literal("booking") }))
             .parse(item.reconciliation)[0]!;
+          let reply = "source:" + lead.sourceId;
+          if (editions.length) {
+            const sources = Object.keys(item.inputReview?.remaining ?? {}).filter((key) =>
+              key.startsWith("source:"),
+            );
+            review = {
+              runId: context.runId,
+              attempt: context.attempt,
+              unchanged: item.inputReview?.unchangedSources,
+              sources,
+            };
+            if (sources.length === 1) reply = sources[0]!;
+          }
           return {
             calls: [
               call("knowledge_list", { kind: "wiki" }),
               call("knowledge_reference", { ref: "source:" + prior }),
-              call("knowledge_reference", { ref: "source:" + lead.sourceId }),
+              call("knowledge_reference", { ref: reply }),
               call("knowledge_edit", {
                 inputFingerprint: item.inputFingerprint,
                 placementAssessment: { status: "standalone", reason: "Only workshop page." },
@@ -132,6 +162,14 @@ async function verifyReply(timing: "worth verdict" | "source review", edited = f
     title: "Workshop request",
     content: proposal,
   });
+  for (const { id, text } of editions)
+    seedHistory(bench, {
+      id,
+      at: Date.now() - 120_000,
+      sourceId: "synthetic:studio@example.com",
+      title: "Sample " + id,
+      content: text,
+    });
   // A replacement must be routed at its current generation even when
   // this document has already settled as an unrelated arrival.
   let previous: string | undefined;
@@ -159,9 +197,42 @@ async function verifyReply(timing: "worth verdict" | "source review", edited = f
       { timeout: 90_000 },
     )
     .toBe("revise");
-  expect(
-    bench.sql.prepare("SELECT markdown FROM knowledge_nodes WHERE id=?").pluck().get(page),
-  ).toContain(answer);
+  const markdown = bench.sql
+    .prepare("SELECT markdown FROM knowledge_nodes WHERE id=?")
+    .pluck()
+    .get(page);
+  expect(markdown).toContain(answer);
+  if (editions.length) {
+    for (const sample of samples) expect(markdown).toContain(sample);
+    await bench.drainUntilQuiet({ includeUpcoming: false, timeoutMs: 90_000 });
+    expect(review).toMatchObject({ unchanged: editions.length + 1, sources: ["source:" + id] });
+    const calls = await bench.obs.executedTools(review!.runId, review!.attempt);
+    const edit = calls.findIndex(
+      (step) =>
+        step.tool === "knowledge_edit" &&
+        step.result.kind === "structured" &&
+        z.object({ id: z.literal(page) }).safeParse(step.args.node).success,
+    );
+    expect(edit).toBeGreaterThan(0);
+    const start = calls
+      .slice(0, edit)
+      .findLastIndex((step) => step.tool === "knowledge_next_frontier");
+    expect(start).toBeGreaterThanOrEqual(0);
+    const reads = calls.slice(start, edit);
+    expect(reads.filter((step) => step.result.kind === "structured")).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          tool: "knowledge_fetch",
+          args: expect.objectContaining({ id: page, editing: true }),
+        }),
+        expect.objectContaining({
+          tool: "knowledge_reference",
+          args: expect.objectContaining({ ref: "source:" + id }),
+        }),
+      ]),
+    );
+    expect(reads.map((step) => step.tool)).not.toContain("knowledge_maintenance_inputs");
+  }
   expect(
     bench.sql
       .prepare(

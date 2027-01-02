@@ -105,6 +105,27 @@ describe("progressive policy continuation context", () => {
     });
   });
 
+  it("combines the large wiki directory with cited sources for a whole-page rewrite", () => {
+    const page = item();
+    const offered = {
+      ...page,
+      inputVersions: {},
+      inputVersionsOmitted: true,
+      node: {
+        ...page.node!,
+        markdown: '<claim id="place" refs="source:previous">In the hall.</claim>',
+      },
+      inputReview: {
+        unchangedSources: 32,
+        remaining: { "node:demo-gathering": 1, "source:selected": "v1" },
+      },
+    };
+    expect(nextGenPolicy.plan(offered, context, []).calls).toEqual([
+      { tool: "knowledge_reference", args: { ref: "source:previous" } },
+      { tool: "knowledge_reference", args: { ref: "source:selected" } },
+    ]);
+  });
+
   it("recovers every omitted input page before reading newly selected evidence", () => {
     const offered = { ...item(), inputVersions: {}, inputVersionsOmitted: true };
     const first = nextGenPolicy.plan(offered, context, []);

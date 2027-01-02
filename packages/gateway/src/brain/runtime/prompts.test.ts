@@ -1656,6 +1656,8 @@ describe("Brain run prompts", () => {
     expect(prompt).toContain("Claim tags and asserted status alone do not establish verification");
     expect(prompt).toContain("reviewedClaimIds");
     expect(prompt).toContain("pendingClaimIdsOmitted");
+    expect(prompt).toContain("inputReview.remaining");
+    expect(prompt).toContain("without inputReview");
     expect(prompt).toContain("does not settle untouched claims");
     expect(prompt).toContain("Your notes file is currently empty.");
     expect(prompt).toContain("How an observation is written.");

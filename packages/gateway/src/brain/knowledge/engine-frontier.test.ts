@@ -7,8 +7,112 @@ import {
   fitKnowledgeFrontierItem,
   guideFrontier,
   knowledgeFrontierPreflight,
+  wikiInputReview,
+  withWikiInputReview,
 } from "./engine-frontier.js";
 import { ROOT_NAVIGATION_RECOVERY_TASK } from "./navigation-recovery.js";
+
+it("keeps previous citations that return as leads or use a different version or selector", () => {
+  const item = {
+    id: "ceramics",
+    depth: 1,
+    pendingClaimIds: ["opening"],
+    inputFingerprint: "current",
+    inputVersions: {},
+    reconciliation: [{ sourceId: "route", claimId: "opening", reason: "review" }],
+  };
+  const source = (id: string) => ({
+    nodeId: item.id,
+    claimId: "opening",
+    ref: "source:" + id,
+    targetKind: "source" as const,
+    targetId: id,
+    relation: "supports" as const,
+    inputVersion: "v1",
+  });
+  const unchanged = Array.from({ length: 32 }, (_, i) => source("glaze-" + i));
+  const folded = Object.fromEntries(unchanged.map((dep) => [dep.ref, "v1"]));
+  const remaining = {
+    "node:ceramics": 7,
+    "source:reply": "v1",
+    "source:route": "v1",
+    "source:changed": "v2",
+    "source:arrival": "v1",
+    "source:origin#evidence:part": "v1",
+    "wiki:hours": 4,
+  };
+  const dependencies = [
+    ...unchanged,
+    source("route"),
+    source("arrival"),
+    source("changed"),
+    { ...source("changed"), claimId: "later", inputVersion: "v2" },
+    { ...source("origin"), ref: "source:origin#evidence:part" },
+    { ...source("hours"), targetKind: "node" as const, ref: "wiki:hours", inputVersion: 4 },
+  ];
+  const versions = { ...folded, ...remaining };
+  for (const deps of [dependencies, [...dependencies].reverse()]) {
+    expect(wikiInputReview(item, versions, deps, ["arrival"])).toEqual({
+      unchangedSources: 32,
+      remaining,
+    });
+    expect(wikiInputReview(item, versions, deps, ["arrival", "glaze-0"])).toBeUndefined();
+    expect(
+      wikiInputReview(item, { ...versions, "source:reply": "missing" }, deps, ["arrival"]),
+    ).toBeUndefined();
+  }
+});
+
+it("adds the entire wiki input directory only within the final delivery budget", () => {
+  const item = {
+    id: "editions",
+    inputFingerprint: "current",
+    depth: 0,
+    pendingClaimIds: ["print"],
+    inputVersions: {},
+    inputVersionsOmitted: true,
+    fetchRequired: {
+      id: "editions",
+      kind: "wiki",
+      revision: 1,
+      title: "Editions",
+      instruction: "Read",
+    },
+  };
+  const packet = { batchId: "b", done: false, items: [item], nextAction: "Read the current wiki" };
+  const read = () => ({
+    unchangedSources: 34,
+    remaining: { "node:editions": 1, "source:reply": "v1" },
+  });
+  const data = { ...packet, items: [{ ...item, inputReview: read() }] };
+  const limit = JSON.stringify({
+    kind: "structured",
+    resultType: "knowledge_next_frontier",
+    data,
+  }).length;
+  expect(withWikiInputReview(packet, limit, read)).toEqual(data);
+  expect(
+    withWikiInputReview(packet, limit - 100, () => {
+      throw new Error("No space");
+    }),
+  ).toBe(packet);
+  expect(withWikiInputReview(packet, limit - 1, read)).toBe(packet);
+  expect(withWikiInputReview(packet, limit, () => undefined)).toBe(packet);
+  expect(item).not.toHaveProperty("inputReview");
+  for (const items of [
+    [],
+    [item, item],
+    [{ ...item, inputVersionsOmitted: false }],
+    [{ ...item, fetchRequired: { ...item.fetchRequired, kind: "root" } }],
+  ]) {
+    const skip = { ...packet, items };
+    expect(
+      withWikiInputReview(skip, limit, () => {
+        throw new Error("Unexpected read");
+      }),
+    ).toBe(skip);
+  }
+});
 
 it("keeps action hints within spare space and out of handoff and completed frontiers", () => {
   const packet = {

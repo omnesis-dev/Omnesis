@@ -3999,6 +3999,109 @@ describe("knowledge coordinator", () => {
     ]);
   });
 
+  it("keeps new and changed input versions in a large wiki offer without paging unchanged citations", async () => {
+    settings.knowledge.maxFrontierChars = 4096;
+    const refs = Array.from({ length: 42 }, (_, i) => "source:folio-" + i);
+    for (const ref of refs) source(ref.slice(7));
+    const id = "printing";
+    await service.save({
+      id,
+      kind: "wiki",
+      title: "Print editions",
+      markdown: [
+        ...refs.map(
+          (ref, i) => `<claim id="copy-${i}" refs="${ref}">Edition ${i} starts on Friday.</claim>`,
+        ),
+        '<claim id="second" refs="source:folio-0">The first edition opens on Friday.</claim>',
+      ].join("\n"),
+      expectedRevision: 0,
+      inputVersions: Object.fromEntries(refs.map((ref) => [ref, "v1"])),
+    });
+    // Even one older use of a repeated reference keeps it in view.
+    db.prepare(
+      "UPDATE knowledge_dependencies SET input_version_json=? WHERE node_id=? AND claim_id=?",
+    ).run(JSON.stringify("previous"), id, "second");
+    db.exec("DELETE FROM knowledge_changes");
+    source("new-edition", "edition-v1", "The new edition starts on Wednesday.");
+    await engine.tick();
+    const batch = batchFor("new-edition");
+    const next = () => engine.next(batch.id, batch.runId);
+    const first = (await next()).items[0]!;
+    await engine.completeSource(
+      batch.id,
+      batch.runId,
+      first.id,
+      first.inputFingerprint,
+      false,
+      undefined,
+      [id],
+    );
+    const review = await next();
+    const entry = review.items.find((item) => item.id === id)!;
+    expect(entry).toMatchObject({
+      inputVersionsOmitted: true,
+      fetchRequired: { id, kind: "wiki" },
+      inputReview: {
+        unchangedSources: 41,
+        remaining: {
+          "source:new-edition": "edition-v1",
+          "source:folio-0": "v1",
+          "node:printing": 1,
+        },
+      },
+    });
+    expect(JSON.stringify(review).length).toBeLessThanOrEqual(4096);
+    const one = engine.maintenanceInputs(batch.id, batch.runId, id);
+    const two = engine.maintenanceInputs(batch.id, batch.runId, id, one.nextAfter);
+    expect(one.nextAfter).toBeTruthy();
+    expect(two.nextAfter).toBeUndefined();
+    expect(two.inputFingerprint).toBe(entry.inputFingerprint);
+    const all = { ...one.inputVersions, ...two.inputVersions };
+    expect(all).toMatchObject(Object.fromEntries(refs.map((ref) => [ref, "v1"])));
+    for (const ref of refs.slice(1)) delete all[ref];
+    expect(entry.inputReview!.remaining).toEqual(all);
+    const prepared = vi.spyOn(db, "prepare");
+    expect(engine.inputReview(batch.id, batch.runId, entry)).toEqual(entry.inputReview);
+    const schemaReads = prepared.mock.calls.filter(([sql]) =>
+      sql.startsWith("PRAGMA table_info(documents)"),
+    ).length;
+    prepared.mockRestore();
+    // Resolving the page must not rediscover the document schema per citation.
+    expect(schemaReads).toBeLessThan(5);
+    const offers = buildKnowledgeTools(service, { runId: batch.runId, batchId: batch.id, engine });
+    const tool = offers.find((t) => t.name === "knowledge_next_frontier")!;
+    expect(await tool.invoke({}, { sessionId: "test", messageId: "offer" })).toMatchObject({
+      data: { items: [{ id, inputReview: entry.inputReview }] },
+    });
+    // The same offered row can survive a transfer or abandonment while
+    // a caller is waiting for presentation. It no longer belongs to this run.
+    const original = db
+      .prepare("SELECT status FROM knowledge_batches WHERE id=?")
+      .pluck()
+      .get(batch.id);
+    const update = db.prepare("UPDATE knowledge_batches SET run_id=?, status=? WHERE id=?");
+    update.run("successor", "running", batch.id);
+    expect(engine.inputReview(batch.id, batch.runId, entry)).toBeUndefined();
+    update.run(batch.runId, "abandoned", batch.id);
+    expect(engine.inputReview(batch.id, batch.runId, entry)).toBeUndefined();
+    update.run(batch.runId, original, batch.id);
+    // A changed input still invalidates the same offer, including a source
+    // that was only counted as unchanged.
+    const count = engine.countOffers.bind(engine);
+    const counted = vi.spyOn(engine, "countOffers").mockImplementationOnce(async (...args) => {
+      await count(...args);
+      source("folio-3", "v2", "The third edition is delayed.");
+    });
+    const drift = await next();
+    expect(counted).toHaveBeenCalledTimes(1);
+    expect(drift.items[0]?.id).toBe(id);
+    expect(drift.items[0]?.inputReview).toBeUndefined();
+    expect(() => engine.maintenanceInputs(batch.id, batch.runId, id)).toThrow(/changed/);
+    expect(() =>
+      engine.preflightSaveNode(batch.id, batch.runId, id, entry.inputFingerprint),
+    ).toThrow(/changed/);
+  });
+
   it("discovers new evidence for an existing page without requiring a pre-existing edge", async () => {
     source("original");
     await wiki("project", "source:original");

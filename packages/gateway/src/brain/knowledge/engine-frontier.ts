@@ -3,9 +3,12 @@
 
 import { hintText } from "./root-inputs.js";
 import type { KnowledgeFrontierView } from "./engine.js";
+import type { KnowledgeDependency } from "./types.js";
+
 // Eight complete reads plus individual settlements leave room for synthesis and repair
 // within the background tool budget. This caps presentation, not batch membership.
 export const MAX_SOURCE_FRONTIER_ITEMS = 8;
+export const MAINTENANCE_INPUT_PAGE_SIZE = 32;
 // Reserved for the run-local sourceRead status and a MAX_SAFE_INTEGER offset.
 export const SOURCE_READ_PROGRESS_CHARS = 96;
 
@@ -28,6 +31,74 @@ export function knowledgeFrontierPreflight(
 }
 
 type Item = KnowledgeFrontierView["items"][number];
+
+// Adding a field to an existing object replaces two braces with one comma.
+const reviewSize = (inputReview: NonNullable<Item["inputReview"]>) =>
+  JSON.stringify({ inputReview }).length - 1;
+const minReviewSize = reviewSize({ unchangedSources: MAINTENANCE_INPUT_PAGE_SIZE, remaining: {} });
+
+// Wait for all asynchronous work, including the presentation receipt, before
+// rereading the inputs. Never spend the space of evidence or split the directory.
+export function withWikiInputReview<T extends KnowledgeFrontierView>(
+  packet: T,
+  limit: number,
+  read: (item: Item) => Item["inputReview"],
+): T {
+  const [item] = packet.items;
+  if (
+    packet.items.length !== 1 ||
+    !item?.inputVersionsOmitted ||
+    item.fetchRequired?.kind !== "wiki" ||
+    item.fetchRequired.id !== item.id
+  )
+    return packet;
+  // Pending claims may already have consumed the budget. Avoid rereading
+  // a large dependency set when even an empty directory cannot fit.
+  const room =
+    limit -
+    JSON.stringify({
+      kind: "structured",
+      resultType: "knowledge_next_frontier",
+      data: packet,
+    }).length;
+  if (room < minReviewSize) return packet;
+  const inputReview = read(item);
+  if (!inputReview || reviewSize(inputReview) > room) return packet;
+  return { ...packet, items: [{ ...item, inputReview }] };
+}
+
+/** Editing reads build claim.refs from these same dependencies, each bound
+ * to a stored claim by foreign key. Only fold a direct citation at the same
+ * version on every use. Routed evidence stays visible. Never grant a read. */
+export function wikiInputReview(
+  item: Item,
+  versions: Item["inputVersions"],
+  dependencies: readonly KnowledgeDependency[],
+  arrivals: readonly string[],
+): Item["inputReview"] {
+  const entries = Object.entries(versions);
+  if (entries.some(([, v]) => v === "missing")) return;
+  const keep = new Set(arrivals.map((id) => "source:" + id));
+  for (const hint of item.reconciliation ?? []) keep.add("source:" + hint.sourceId);
+  const unchanged = new Set<string>();
+  for (const dep of dependencies) {
+    if (dep.nodeId !== item.id) return;
+    const { ref } = dep;
+    if (keep.has(ref)) continue;
+    if (
+      dep.targetKind !== "source" ||
+      ref !== "source:" + dep.targetId ||
+      typeof dep.inputVersion !== "string" ||
+      versions[ref] !== dep.inputVersion
+    ) {
+      keep.add(ref);
+      unchanged.delete(ref);
+    } else unchanged.add(ref);
+  }
+  if (unchanged.size < MAINTENANCE_INPUT_PAGE_SIZE) return;
+  const remaining = Object.fromEntries(entries.filter(([ref]) => !unchanged.has(ref)));
+  return { unchangedSources: unchanged.size, remaining };
+}
 
 /** Navigation only. Never claim an item is ready to settle, repeat private
  * text, change the offer, or displace a source, dependency or receipt. */
@@ -173,7 +244,7 @@ export function fitKnowledgeFrontierItem(
       title: (item.node?.title ?? item.source?.title ?? "").slice(0, 200),
       revision: item.node?.revision ?? item.source?.sourceRevision ?? "",
       instruction:
-        "Fetch the full node with knowledge_fetch(editing=true), or the source with fetch_many. Page knowledge_maintenance_inputs for this offered id to recover omitted input versions, including newly discovered sources; fetch their content before saving. Use knowledge_list for root orientation. Read the whole page for orientation or curation; settle only the listed pending claims when their list is bounded. Later frontier calls expose the remainder, and the maintenance goal never expands mutation authority.",
+        "Fetch the full node with knowledge_fetch(editing=true), or the source with fetch_many. Use inputReview.remaining when present. Otherwise page knowledge_maintenance_inputs for this offered id. Read new evidence before saving. Use knowledge_list for root orientation. Read the whole page for orientation or curation; settle only the listed pending claims when their list is bounded. Later frontier calls expose the remainder, and the maintenance goal never expands mutation authority.",
     },
     ...(item.source
       ? {
