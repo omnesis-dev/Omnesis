@@ -107,6 +107,13 @@ discarded. A receiving library with a recognized earlier schema needs an
 upgrade first. A backup missing a column its own migrations say it added
 fails the schema check, including during preview.
 
+When the owner explicitly requests a summary from memory alone or forbids
+tools, Ask can describe the supplied context as a partial view. The instructions
+distinguish overview excerpts and short-term highlights from page titles, which
+only suggest possible topics. A request to rely only on the current message
+still withholds optional context. Ordinary factual questions keep the independent
+search and original-record checks. This distinction changes no read permissions.
+
 In Ask, `knowledge_recall` shows one temporary activity with a brain outline.
 The card cycles through returned passages, or through search hits in survey
 mode. Unopened alternatives and retry identifiers stay off the card. Reopening
