@@ -82,6 +82,9 @@ export class WikiPublicationReads {
     if (initial) this.candidates = true;
     for (const id of ids) this.candidateIds.add(id);
   }
+  hasWikiRead(id: string, revision: number): boolean {
+    return this.nodes.get(id) === revision;
+  }
   nodeRead(node: { id: string; kind: string; revision: number } | null): void {
     if (node?.kind === "wiki") this.nodes.set(node.id, node.revision);
   }

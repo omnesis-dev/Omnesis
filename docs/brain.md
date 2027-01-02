@@ -823,6 +823,20 @@ result, even if it reports usage for several parts together. Every part must
 still pass the ordered delivery checks before a page counts as read. A missing
 confirmation in the middle also withholds the editing snapshot. The writer
 still checks the revision and references when committing.
+
+If a maintenance run asks for the same paged editing read again, the gateway
+can return `alreadyRead` with the revision and a few claim IDs to review.
+This requires a confirmed complete read after a matching offer, the same
+audience, and an unchanged snapshot including dependencies and verification.
+A pending cursor, lost receipt or changed assignment requires a fresh read.
+With `editing:true`, `focusClaimId` can show the exact enclosing top-level
+claim and its `claimId`, including all descendants if the whole tree fits.
+Use the returned ID for `replace_claim` on that tree. Use `replay:true`
+to start over and read every part. A reminder or excerpt earns no new read
+credit. For a changed claim tree, check all its evidence, including reused
+references on parents and siblings. Use `knowledge_reference` for the
+originals and finish any deferred reads before retrying the edit.
+
 For a long original, `fetch_many` can cover it in parts at one revision.
 A source excerpt can ground a brief item. It cannot settle whole-source
 discovery, an unchanged reconciliation or a bootstrap skip. When the backend
@@ -2258,7 +2272,8 @@ On a fresh HTTP maintenance turn with a narrowed menu, `knowledge_edit`
 appears once a page offer and a possible editing read share an id. Either
 order can work with an explicit page fingerprint. The menu cannot distinguish
 all ordinary reads from editing reads. The save checks still decide whether
-an edit is valid. Retirement needs a wiki read but no assignment.
+an edit is valid. Retirement requires a complete `editing: true` read at the
+exact wiki revision. It does not require an assignment.
 
 On the first HTTP maintenance attempt the gateway keeps the existing tool
 selection for a single group rejected before any write, a missing action,
@@ -2412,7 +2427,9 @@ A joint organization decision still needs its own explicit stamp.
 
 A maintenance save may omit `inputFingerprint` only after this run received that
 node’s frontier offer and then a complete `knowledge_fetch(editing:true)` at the
-proposed revision. The bounded read receipt retains the offered authority; it never
+proposed revision. The same offer must hold from the first part through
+delivery of the last. An earlier read can still supply the page for an
+explicit fingerprint. The bounded read receipt retains the offered authority; it never
 refreshes it from database state. Explicit wrong or blank values still fail. A
 changed offer, privacy generation or owner revision requires fresh frontier and
 editing reads; preflight and atomic writer checks remain in force.

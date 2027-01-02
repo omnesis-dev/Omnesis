@@ -3,6 +3,7 @@
 
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { z } from "zod";
 import { createLogger } from "@omnesis/core";
 import { serializeToolResultForModel, type ToolHandle } from "@omnesis/agent";
 import { resolveBrainSettings } from "../config.js";
@@ -15,6 +16,8 @@ import { KnowledgeService } from "./service.js";
 import { directKnowledgeGate } from "./writer.js";
 import { buildKnowledgeTools } from "./tools.js";
 import { KnowledgeDependencyReceipts } from "./dependency-receipts.js";
+import { editingReminder } from "./editing-reminder.js";
+import { applyWikiEdits } from "./wiki-edit.js";
 
 let db: Database.Database;
 let service: KnowledgeService;
@@ -235,6 +238,70 @@ it("does not trust guessed node revisions or privacy-hidden baselines", async ()
     kind: "error",
     code: "reference_invalid",
   });
+});
+
+it("retains an otherwise fitting editing read at the exact snapshot byte limit", () => {
+  const snapshot = service.editingSnapshot("cabinet")!;
+  const receipts = new KnowledgeDependencyReceipts({
+    snapshots: 1,
+    snapshotBytes: Buffer.byteLength(JSON.stringify(snapshot)),
+    references: 1,
+  });
+  receipts.rememberEditing(snapshot, "reader");
+  expect(receipts.editingRead("cabinet")).toEqual(snapshot.node);
+  expect(receipts.complete(proposal).inputVersions).toEqual({ "source:manual": "v1" });
+});
+
+it("ties a paged reminder to the retained snapshot and original audience", () => {
+  const snapshot = service.editingSnapshot("cabinet")!;
+  const receipts = new KnowledgeDependencyReceipts({
+    snapshots: 1,
+    snapshotBytes: 100_000,
+    references: 2,
+  });
+  const matches = () => receipts.matchesPagedEditing(snapshot, "reader");
+  receipts.rememberEditing(snapshot);
+  expect(matches()).toBe(false);
+  receipts.rememberEditing(snapshot, "reader");
+  expect(matches()).toBe(true);
+  expect(receipts.matchesPagedEditing(snapshot, "other")).toBe(false);
+  expect(receipts.matchesPagedEditing({ ...snapshot, dependencies: [] }, "reader")).toBe(false);
+  receipts.rememberEditing({ ...snapshot, node: { ...snapshot.node, id: "other" } }, "reader");
+  expect(matches()).toBe(false);
+});
+
+it("replays a whole qualified tree or no markup within the serialized budget", () => {
+  const { node } = service.editingSnapshot("cabinet")!;
+  const outer =
+    '<claim id="plan" refs="">If approved, ' +
+    markup +
+    '<claim id="key" refs="source:manual">Use the blue key.</claim></claim>';
+  node.markdown = "Archive\n" + outer + "\nFurther notes.";
+  const result = z
+    .object({ claimId: z.string(), taggedClaim: z.string() })
+    .parse(editingReminder(node, "shelves", 1200));
+  expect(result).toEqual({ claimId: "plan", taggedClaim: outer });
+  const changed = applyWikiEdits(node.markdown, [
+    {
+      op: "replace_claim",
+      claimId: result.claimId,
+      markdown: result.taggedClaim.replace("three shelves", "four shelves"),
+    },
+  ]);
+  expect(changed.markdown).toBe(node.markdown.replace("three shelves", "four shelves"));
+  expect(editingReminder(node, "absent", 1200)).toMatchObject({
+    focus: expect.stringContaining("not found"),
+  });
+  expect(editingReminder(node, "plan", 40)).toBeUndefined();
+  node.markdown = node.markdown
+    .replace("Archive\n", "")
+    .replace("If approved,", '"🌐"\\'.repeat(400));
+  expect(editingReminder(node, "shelves", 1200)).toMatchObject({
+    focus: expect.stringContaining("too large"),
+  });
+  expect(editingReminder(node, "shelves", 1200)).not.toHaveProperty("taggedClaim");
+  node.markdown = '<claim id="plan" refs="">Unclosed';
+  expect(editingReminder(node, "shelves", 1200)).toBeUndefined();
 });
 
 it("evicts bounded receipt data rather than inventing versions", () => {

@@ -47,11 +47,17 @@ it("only remembers delivered page offers within the same privacy generation", ()
   receipts.offered([offer], (commit) => {
     deliver = commit;
   });
-  expect(receipts.hasOffer(offer.id)).toBe(false);
+  expect(receipts.offerToken(offer.id)).toBeUndefined();
   deliver();
-  expect(receipts.hasOffer(offer.id)).toBe(true);
+  const initial = receipts.offerToken(offer.id);
+  expect(initial).toBeDefined();
+  receipts.offered([offer]);
+  expect(receipts.offerToken(offer.id)).toBe(initial);
+  receipts.offered([{ ...offer, inputFingerprint: "changed" }]);
+  receipts.offered([offer]);
+  expect(receipts.offerToken(offer.id)).not.toBe(initial);
   generation++;
-  expect(receipts.hasOffer(offer.id)).toBe(false);
+  expect(receipts.offerToken(offer.id)).toBeUndefined();
 });
 
 it("points to every unoffered explanation before consulting any source receipt", () => {

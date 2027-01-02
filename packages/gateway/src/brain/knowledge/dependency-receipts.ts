@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { isDeepStrictEqual } from "node:util";
 import { ClaimMarkupError, parseClaimMarkup, type ParsedClaim } from "./claims.js";
 import { knowledgeHash } from "./storage-validation.js";
 import type { KnowledgeProposal, KnowledgeReferenceView } from "./service.js";
@@ -23,7 +24,7 @@ export type KnowledgeReceiptProposal = Omit<KnowledgeProposal, "inputVersions"> 
 export class KnowledgeDependencyReceipts {
   private readonly snapshots = new Map<
     string,
-    { snapshot: KnowledgeEditingSnapshot; bytes: number }
+    { snapshot: KnowledgeEditingSnapshot; bytes: number; audienceDigest?: string }
   >();
   private readonly references = new Map<string, KnowledgeRevision>();
   private bytes = 0;
@@ -32,7 +33,18 @@ export class KnowledgeDependencyReceipts {
     private readonly limits = { snapshots: 16, snapshotBytes: 2 * 1024 * 1024, references: 1024 },
   ) {}
 
-  rememberEditing(snapshot: KnowledgeEditingSnapshot): void {
+  /** A short reminder can replace a repeated traversal only while everything
+   * the editor read (including verification and dependency state) still matches. */
+  matchesPagedEditing(snapshot: KnowledgeEditingSnapshot, audience: string): boolean {
+    const prior = this.snapshots.get(snapshot.node.id);
+    return (
+      !!prior?.audienceDigest &&
+      prior.audienceDigest === knowledgeHash(audience) &&
+      isDeepStrictEqual(prior.snapshot, snapshot)
+    );
+  }
+
+  rememberEditing(snapshot: KnowledgeEditingSnapshot, pagedAudience?: string): void {
     const prior = this.snapshots.get(snapshot.node.id);
     if (prior) {
       this.bytes -= prior.bytes;
@@ -50,7 +62,12 @@ export class KnowledgeDependencyReceipts {
       this.bytes -= oldest[1].bytes;
       this.snapshots.delete(oldest[0]);
     }
-    this.snapshots.set(snapshot.node.id, { snapshot: structuredClone(snapshot), bytes });
+    this.snapshots.set(snapshot.node.id, {
+      snapshot: structuredClone(snapshot),
+      bytes,
+      // A fixed-size marker, independent of the snapshot eviction budget.
+      audienceDigest: pagedAudience === undefined ? undefined : knowledgeHash(pagedAudience),
+    });
     this.bytes += bytes;
   }
 

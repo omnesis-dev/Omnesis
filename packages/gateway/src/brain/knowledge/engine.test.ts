@@ -7,6 +7,7 @@ import { join } from "node:path";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createLogger, type DecisionCapability } from "@omnesis/core";
+import { CodexReadDeliveries } from "@omnesis/agent/src/codex-app-server-reads.js";
 import { DecisionHttpError } from "../../inference/decision/transport.js";
 import { createLabTable, setLabFlag } from "../../lab/store.js";
 import { CognitionRunDriver } from "../run-driver.js";
@@ -58,6 +59,7 @@ import { CONTEXTUAL_VERIFIER } from "./claim-context.js";
 import { prepareKnowledgeCues, publishKnowledgeCues } from "./cue-index.js";
 import { KnowledgeService } from "./service.js";
 import { buildKnowledgeTools } from "./tools.js";
+import { KnowledgeDependencyReceipts } from "./dependency-receipts.js";
 import { KnowledgeEngine, type KnowledgeEngineDeps } from "./engine.js";
 import { listDueKnowledgeReviews } from "./review-selection.js";
 import { recordKnowledgeDiscoveryTargets } from "./work-lifecycle.js";
@@ -4709,6 +4711,188 @@ describe("knowledge coordinator", () => {
       });
       expect(node().metadata.quietReviews).toBeUndefined();
       db.exec("DELETE FROM knowledge_changes");
+    });
+
+    it("recognizes an unchanged paged edit only after a matching offer and confirmed delivery", async () => {
+      now += hour;
+      await engine.tick();
+      const batch = batchFor(page);
+      const dependencyReceipts = new KnowledgeDependencyReceipts();
+      const entries = buildKnowledgeTools(service, {
+        batchId: batch.id,
+        runId: batch.runId,
+        engine,
+        parallel: true,
+        dependencyReceipts,
+      });
+      const invocation = { sessionId: "test", messageId: "test" };
+      const fetch = entries.find((entry) => entry.name === "knowledge_fetch")!;
+      const pending: Array<() => void> = [];
+      const read = async (options: Record<string, unknown> = {}) => {
+        const result = await fetch.invoke(
+          { id: page, editing: true, ...options },
+          {
+            ...invocation,
+            structuredReadDelivery: {
+              maxCharacters: 920,
+              stage: (_data, commit) => pending.push(commit),
+            },
+          },
+        );
+        if (result.kind !== "structured") throw Error(JSON.stringify(result));
+        return result.data as { jsonPart?: string; nextCursor?: string | null; offset?: number };
+      };
+      const finish = async (
+        first: Awaited<ReturnType<typeof read>>,
+        afterFirst?: () => Promise<unknown>,
+      ) => {
+        expect(first).toMatchObject({ offset: 0, nextCursor: expect.any(String) });
+        let part = first;
+        for (let i = 0; i < 12; i++) {
+          pending.shift()!();
+          if (i === 0) await afterFirst?.();
+          if (part.nextCursor === null) return;
+          part = await read({ cursor: part.nextCursor });
+        }
+        throw Error("Expected a complete editing read");
+      };
+      await finish(await read());
+      // Finishing a read started before assignment still supplies the
+      // ordinary page, but cannot lend the later offer its fingerprint.
+      await finish(await read(), () =>
+        entries.find((entry) => entry.name === "knowledge_next_frontier")!.invoke({}, invocation),
+      );
+      expect(dependencyReceipts.editingRead(page)?.revision).toBe(1);
+      await finish(await read());
+      const retained = dependencyReceipts.editingRead(page);
+      expect(retained?.revision).toBe(1);
+      expect(await read()).toMatchObject({ alreadyRead: true, revision: 1 });
+      expect(await read({ focusClaimId: "tools" })).toMatchObject({ taggedClaim: materials });
+      expect(pending).toHaveLength(0);
+      expect(dependencyReceipts.editingRead(page)).toBe(retained);
+      expect(dependencyReceipts.hasRead("source:kit")).toBe(false);
+
+      // Restarting a partially delivered replay must still offer all the bytes.
+      const first = await read({ replay: true });
+      expect(first.offset).toBe(0);
+      pending.shift()!();
+      await finish(await read());
+      expect(await read()).toMatchObject({ alreadyRead: true });
+      expect(await read({ editing: false })).not.toHaveProperty("alreadyRead");
+      pending.shift()!();
+      // A refreshed library can expire publication reads independently of edits.
+      const library = () =>
+        entries
+          .find((entry) => entry.name === "knowledge_list")!
+          .invoke({ kind: "wiki" }, invocation);
+      await library();
+      await wiki("additional-directory-entry");
+      await library();
+      await finish(await read());
+      expect(await read()).toMatchObject({ alreadyRead: true });
+      // Verification may change without a new page revision.
+      db.prepare("UPDATE knowledge_claims SET verification='stale' WHERE node_id=?").run(page);
+      expect(node().revision).toBe(1);
+      expect(await read()).toMatchObject({ offset: 0 });
+    });
+
+    it("repairs a long page after a missing source version without replaying the page", async () => {
+      const text = Array.from(
+        { length: 2250 },
+        (_, i) => `Station ${i}: place the charcoal sample beside the numbered sketch.`,
+      ).join("\n");
+      await service.save({
+        id: page,
+        kind: "wiki",
+        title: "Workshop",
+        expectedRevision: 1,
+        inputVersions: versions(),
+        markdown:
+          node().markdown + '\n<claim id="instructions" refs="source:input">' + text + "</claim>",
+        metadata: { importance: 0.9 },
+      });
+      db.exec("DELETE FROM knowledge_changes");
+      now += hour;
+      await engine.tick();
+      const batch = batchFor(page);
+      const entries = buildKnowledgeTools(service, {
+        batchId: batch.id,
+        runId: batch.runId,
+        engine,
+        parallel: true,
+      });
+      const invocation = { sessionId: "test", messageId: "test" };
+      const call = (name: string, args: unknown = {}) =>
+        entries.find((entry) => entry.name === name)!.invoke(args, invocation);
+      await call("knowledge_next_frontier");
+      await call("knowledge_list", { kind: "wiki" });
+      const fetch = entries.find((entry) => entry.name === "knowledge_fetch")!;
+      const deliveries = new CodexReadDeliveries();
+      let calls = 0;
+      const read = async (options: Record<string, unknown> = {}, echo = true) => {
+        const id = String(++calls);
+        const attempt = deliveries.begin(id, fetch.name);
+        const reply = await fetch.invoke(
+          { id: page, editing: true, ...options },
+          { ...invocation, ...attempt.hooks },
+        );
+        if (reply.kind !== "structured") throw Error(JSON.stringify(reply));
+        const sent = attempt.serialize(reply, "Asia/Tokyo");
+        expect(sent.text.length).toBeLessThanOrEqual(12_000);
+        if (echo)
+          deliveries.acknowledge(id, {
+            tool: fetch.name,
+            success: true,
+            status: "completed",
+            contentItems: [{ type: "inputText", text: sent.text }],
+          });
+        return reply.data as { nextCursor?: string | null; jsonPart?: string };
+      };
+      let part = await read();
+      let joined = part.jsonPart!;
+      let count = 1;
+      while (part.nextCursor && count++ < 30) {
+        part = await read({ cursor: part.nextCursor });
+        joined += part.jsonPart;
+      }
+      expect(count).toBeGreaterThan(10);
+      expect(JSON.parse(joined).markdown).toBe(node().markdown);
+      // Even a complete echo is not a read until usage advances.
+      expect(await read({}, false)).toMatchObject({ offset: 0 });
+      deliveries.advance(true);
+      const revise = () =>
+        call("knowledge_edit", {
+          node: {
+            id: page,
+            edits: [
+              {
+                op: "replace_claim",
+                claimId: "tools",
+                markdown: materials.replace("Bring", "Pack"),
+              },
+            ],
+          },
+          placementAssessment: {
+            status: "standalone",
+            reason: "Workshop preparation and stations.",
+          },
+        });
+      expect(await revise()).toMatchObject({
+        code: "revision_conflict",
+        message: expect.stringMatching(
+          /^Nothing was saved.*without fetching the page again.*Missing dependency version for "source:kit"/s,
+        ),
+      });
+      const reminder = await read();
+      expect(reminder).toMatchObject({ alreadyRead: true, revision: 2 });
+      expect(JSON.stringify(reminder).length).toBeLessThan(1000);
+      expect(await read({ focusClaimId: "tools" })).toMatchObject({ taggedClaim: materials });
+      expect(await revise()).toMatchObject({ code: "revision_conflict" });
+      await call("knowledge_reference", { ref: "source:kit" });
+      expect(await revise()).toMatchObject({ kind: "structured", data: { node: { revision: 3 } } });
+      expect(node().markdown).toContain("Pack charcoal");
+      expect(node().markdown).toContain(text);
+      expect(await read()).toMatchObject({ offset: 0, revision: 3 });
     });
 
     async function pass(partial = false) {

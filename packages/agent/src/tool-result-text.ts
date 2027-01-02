@@ -93,7 +93,9 @@ export function serializeToolResultForModel(
     result.data &&
     typeof result.data === "object" &&
     ((result.resultType === "knowledge_fetch" &&
-      ("jsonPart" in result.data || ("markdown" in result.data && "readOnly" in result.data))) ||
+      ("jsonPart" in result.data ||
+        ("alreadyRead" in result.data && result.data.alreadyRead === true) ||
+        ("markdown" in result.data && "readOnly" in result.data))) ||
       (result.resultType === "knowledge_reference" &&
         ("contentRange" in result.data || "jsonPart" in result.data)))
   )
