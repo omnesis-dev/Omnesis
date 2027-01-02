@@ -1543,6 +1543,9 @@ describe("Brain run prompts", () => {
         { ...deps(), tasksEnabled },
       );
       expect(prompt.match(/Treat routed evidence as a lead/g)).toHaveLength(1);
+      expect(prompt).toContain("reuse the editing read only if the error confirms");
+      expect(prompt).not.toContain("On a revision conflict, request a fresh frontier");
+      expect(prompt).not.toContain("Refresh after progress or a conflict");
       expect(prompt).toContain("Set review on its knowledge_discovery_complete call");
       expect(prompt).toContain(
         "use for an independently useful fact, unchanged for information already covered by another record, wait for missing context or unrelated for noise",

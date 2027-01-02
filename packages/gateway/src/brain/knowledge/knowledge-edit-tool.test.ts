@@ -550,12 +550,8 @@ describe("knowledge_edit", () => {
   });
 
   it("works under a maintenance run fence and its wiki read receipts", async () => {
-    db.prepare(
-      "INSERT INTO knowledge_batches(id,run_id,creation_fingerprint,tier,status,created_at,updated_at) VALUES('batch','batch','batch','routine','running',1,1)",
-    ).run();
     const entries = buildKnowledgeTools(service, {
-      runId: "batch",
-      batchId: "batch",
+      ...activeBatch(),
       parallel: true,
     });
     await editingRead(entries);
@@ -702,6 +698,47 @@ it("binds a replacement to the editing read, scopes a question to its subject an
     await edit({ edits: [], claims: [{ id: "costs", validFrom: 3000, validUntil: null }] }),
   ).toMatchObject({ kind: "structured" });
 });
+
+function activeBatch() {
+  db.prepare(
+    "INSERT INTO knowledge_batches(id,run_id,creation_fingerprint,tier,status,created_at,updated_at) VALUES('batch','batch','batch','routine','running',1,1)",
+  ).run();
+  return { runId: "batch", batchId: "batch" };
+}
+
+it.each(["unchanged", "eviction", "visibility", "abandonment"])(
+  "checks whether the editing read can still be reused after verification (%s)",
+  async (change) => {
+    seed("orchard");
+    const dependencyReceipts = new KnowledgeDependencyReceipts({
+      snapshots: 1,
+      snapshotBytes: 65536,
+      references: 32,
+    });
+    const entries = buildKnowledgeTools(service, { ...activeBatch(), dependencyReceipts });
+    await editingRead(entries);
+    let checked = false;
+    service.deps.getEntailmentVerifier = async () => ({
+      dispose() {},
+      async verify() {
+        checked = true;
+        if (change === "eviction") await editingRead(entries, "orchard");
+        if (change === "visibility") service.deps.tasksEnabled = () => false;
+        if (change === "abandonment")
+          db.prepare("UPDATE knowledge_batches SET status='abandoned' WHERE id='batch'").run();
+        return { label: "neutral" as const };
+      },
+    });
+    const result = await call(entries, "knowledge_edit", { node: { id: "garden", edits: [] } });
+    expect(checked).toBe(true);
+    expect(result).toMatchObject({
+      kind: "error",
+      code: change === "visibility" ? "revision_conflict" : "claim_invalid",
+    });
+    expect(JSON.stringify(result).includes("still the current page")).toBe(change === "unchanged");
+    expect(getKnowledgeNode(db, "garden")!.revision).toBe(1);
+  },
+);
 
 it("reuses exact checks across retries without replaying raw verdicts or crossing a tool run", async () => {
   const checked: string[] = [];

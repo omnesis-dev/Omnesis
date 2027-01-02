@@ -17,7 +17,11 @@ import { FrontierEditingReceipts, FrontierReceiptMissing } from "./frontier-edit
 import { assertCurationDeferral } from "./curation-deferral.js";
 import { PersonEditorialReview } from "./person-review.js";
 import { readKnowledgeReferenceBatch } from "./reference-batch.js";
-import { REFERENCE_BATCH_BYTES, REFERENCE_BATCH_REFS } from "./storage-validation.js";
+import {
+  DependencyVersionConflict,
+  REFERENCE_BATCH_BYTES,
+  REFERENCE_BATCH_REFS,
+} from "./storage-validation.js";
 import { referenceProofFeedback, savedProofFeedback } from "./proof-feedback.js";
 import { KnowledgeDependencyReceipts } from "./dependency-receipts.js";
 import { fitWikiInventory } from "./wiki-inventory.js";
@@ -54,7 +58,7 @@ import { claimInstant as epochMs } from "./evidence-chronology.js";
 import { assertKnowledgeSavePreflight } from "./save-preflight.js";
 import { applyWikiEdits, WikiEditError } from "./wiki-edit.js";
 import { WIKI_RETIREMENT_REASON_MAX } from "./wiki-retirement.js";
-import { getKnowledgeNode } from "./storage.js";
+import { getKnowledgeNode, getKnowledgeNodeContent } from "./storage.js";
 import { ClaimMarkupError, parseClaimMarkup } from "./claims.js";
 import { assertKnowledgeClaimPreservation } from "./claim-preservation.js";
 import { knowledgePageRefForDocument } from "./document-context.js";
@@ -376,32 +380,43 @@ const knowledgeEditArgs = knowledgeSaveArgs
 function groupWriteFields(fields: object) {
   return (input: unknown) => {
     if (!input || typeof input !== "object" || Array.isArray(input)) return input;
+    let node: Record<string, unknown>;
+    let keys: string[];
     if ("node" in input) {
-      const { node } = input;
-      if (
-        !node ||
-        typeof node !== "object" ||
-        Array.isArray(node) ||
-        !("expectedRevision" in input) ||
-        !Object.hasOwn(input, "expectedRevision") ||
-        "expectedRevision" in node
-      )
-        return input;
-      // An explicitly supplied revision must never be ignored, even when
-      // the edit would otherwise bind to the last complete editing read.
-      const { expectedRevision, ...outer } = input;
-      return { ...outer, node: { ...node, expectedRevision } };
+      const page = input.node;
+      if (!page || typeof page !== "object" || Array.isArray(page)) return input;
+      // Move version fields intact. Never merge maps or let a duplicate
+      // override a stale version or fall back to this run's read receipts.
+      keys = ["expectedRevision", "inputVersions"].filter((key) => Object.hasOwn(input, key));
+      if (!keys.length || keys.some((key) => key in page)) return input;
+      node = { ...page };
+    } else {
+      if (!Object.hasOwn(input, "id")) return input;
+      keys = Object.keys(fields);
+      node = {};
     }
-    if (!Object.hasOwn(input, "id")) return input;
     const outer: Record<string, unknown> = { ...input };
-    const node: Record<string, unknown> = {};
-    for (const key of Object.keys(fields)) {
+    for (const key of keys) {
       if (!Object.hasOwn(outer, key)) continue;
       node[key] = outer[key];
       delete outer[key];
     }
     return { ...outer, node };
   };
+}
+
+/** Only conflicts in cited evidence can reuse a page across revision_conflict. */
+function correctableEdit(error: unknown): boolean {
+  if (error instanceof FrontierReceiptMissing) return false;
+  return (
+    error instanceof WikiEditError ||
+    error instanceof ClaimMarkupError ||
+    error instanceof DependencyVersionConflict ||
+    (error instanceof KnowledgeStorageError &&
+      (error.code === "claim_invalid" ||
+        error.code === "reconciliation_not_offered" ||
+        error.code === "reconciliation_read_required"))
+  );
 }
 
 function tool<S extends z.ZodType>(
@@ -912,6 +927,36 @@ export function buildKnowledgeTools(
     const { edits, ...fields } = input.node;
     const ops = edits.map((edit) => edit.op).join(",") || "unchanged";
     const base = dependencyReceipts.editingRead(fields.id);
+    const scope = base && readScope();
+    // A splice can fail before saveNode checks the frontier. A later check
+    // can also fail after an await invalidated the offer or evicted the read.
+    // Verify both before suggesting reuse, preserving the original refusal.
+    const stillCurrent = () => {
+      if (
+        !base ||
+        (base.kind !== "wiki" && base.kind !== "root") ||
+        (base.kind === "root" && context.parallel) ||
+        (fields.expectedRevision !== undefined && base.revision !== fields.expectedRevision) ||
+        dependencyReceipts.editingRead(fields.id) !== base ||
+        scope !== readScope() ||
+        getKnowledgeNodeContent(service.deps.db, fields.id)?.revision !== base.revision
+      )
+        return false;
+      try {
+        assertKnowledgeRunFence(service.deps.db, runFence);
+        if (context.batchId && context.engine) {
+          const fingerprint = frontierEditing.resolve(
+            { id: fields.id, kind: base.kind, expectedRevision: base.revision },
+            input.inputFingerprint,
+          );
+          context.engine.preflightSaveNode(context.batchId, context.runId, fields.id, fingerprint);
+        }
+      } catch (error) {
+        if (error instanceof KnowledgeStorageError) return false;
+        throw error;
+      }
+      return true;
+    };
     try {
       if (
         !base ||
@@ -964,16 +1009,7 @@ export function buildKnowledgeTools(
         wikiWrites.info(
           `Wiki edit refused on ${fields.id} (${error instanceof KnowledgeOutcomeRejected ? "not_saved" : error.code}): ${ops}`,
         );
-        // A refusal saves nothing, so the read it was made against usually
-        // still is the page. Saying so spares a full refetch before each retry.
-        // A missing fingerprint receipt is the exception: it needs a new read.
-        if (
-          !(error instanceof KnowledgeOutcomeRejected) &&
-          !(error instanceof FrontierReceiptMissing) &&
-          base &&
-          (fields.expectedRevision === undefined || base.revision === fields.expectedRevision) &&
-          getKnowledgeNode(service.deps.db, fields.id)?.revision === base.revision
-        )
+        if (base && correctableEdit(error) && stillCurrent())
           error.message += ` Nothing was saved, and this run's editing read of revision ${base.revision} is still the current page: any retry edits it at the same expectedRevision without fetching the page again.`;
       }
       throw error;
@@ -1469,7 +1505,7 @@ export function buildKnowledgeTools(
     tools.push(
       tool(
         "knowledge_next_frontier",
-        "Call with {} only: this tool is already bound to the current run and batch. Read the next bounded maintenance frontier. Copy offered IDs verbatim. Omit inputFingerprint on ordinary source completions. Copy any required fingerprints verbatim; request a fresh frontier after revision conflicts. Follow fetchRequired to retrieve complete nodes or sources; inputVersionsOmitted requires paging knowledge_maintenance_inputs for the offered id, then fetching the actual references. If source.contentTruncated is true, fetch the complete source before synthesizing claims. If temporal.contextOmitted is true, call knowledge_temporal_context before completing the source. Process the offers before asking for more work. Only done=true signals completion.",
+        "Call with {} only: this tool is already bound to the current run and batch. Read the next bounded maintenance frontier. Copy offered IDs verbatim. Omit inputFingerprint on ordinary source completions. Copy any required fingerprints verbatim; request a fresh frontier if the offer or page changed. Follow fetchRequired to retrieve complete nodes or sources; inputVersionsOmitted requires paging knowledge_maintenance_inputs for the offered id, then fetching the actual references. If source.contentTruncated is true, fetch the complete source before synthesizing claims. If temporal.contextOmitted is true, call knowledge_temporal_context before completing the source. Process the offers before asking for more work. Only done=true signals completion.",
         z.object({}).strict(),
         true,
         async (_input, { abortSignal: _signal, structuredReadDelivery: delivery }) => {

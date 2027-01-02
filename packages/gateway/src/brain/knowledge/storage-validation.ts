@@ -280,6 +280,14 @@ function referenceBatches(refs: readonly string[]): string[][] {
   return batches;
 }
 
+/** The conflicting version belongs to cited evidence. A page or frontier
+ * conflict needs a different retry even though both use revision_conflict. */
+export class DependencyVersionConflict extends KnowledgeStorageError {
+  constructor(message: string) {
+    super("revision_conflict", message);
+  }
+}
+
 /**
  * Collects every missing or stale dependency version of a proposal so it is
  * refused once, naming all of them, instead of once per unread ref. The same
@@ -350,8 +358,7 @@ export class KnowledgeDependencyVersions {
       (batch) =>
         `knowledge_reference ${JSON.stringify({ ref: batch.length === 1 ? batch[0] : batch })}`,
     );
-    return new KnowledgeStorageError(
-      "revision_conflict",
+    return new DependencyVersionConflict(
       [
         `Dependency versions are missing or stale for ${conflicts.length} reference${conflicts.length === 1 ? "" : "s"}; nothing was saved.`,
         listedMissing.length
@@ -375,7 +382,7 @@ export class KnowledgeDependencyVersions {
           ? `Read ${subjects} and review the returned evidence in ${calls.length === 1 ? "one call" : `${calls.length} calls`}: ${calls.join(" ; ")}. Retry deferredRefs from a batch result in another call.`
           : "",
         calls.length
-          ? "For knowledge_save, those reads record the exact versions in this run: omit their node.inputVersions entries (or the whole map) to use the read receipts. Explicit overrides are never refreshed silently; remove a stale override or copy the exact returned revision. Scoped owner synthesis tools still require explicit inputVersions. Reconcile affected claims if evidence changed; unchanged claims can retain their editing-read versions. Refreshing the frontier alone does not read these dependencies."
+          ? "For knowledge_save and knowledge_edit, those reads record the exact versions in this run: omit their node.inputVersions entries (or the whole map) to use the read receipts. Explicit overrides are never refreshed silently; remove a stale override or copy the exact returned revision. Scoped owner synthesis tools still require explicit inputVersions. Reconcile affected claims if evidence changed; unchanged claims can retain their editing-read versions. Refreshing the frontier alone does not read these dependencies."
           : "Scoped owner synthesis tools still require explicit inputVersions.",
       ]
         .filter(Boolean)

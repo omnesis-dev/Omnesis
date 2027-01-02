@@ -90,35 +90,57 @@ export class FrontierEditingReceipts {
     read: (sourceId: string) => string | number | undefined,
   ): RouteRead[] {
     this.refreshPrivacy();
-    return notes.map((note) => {
-      const pair = JSON.stringify([note.sourceId, note.claimId]);
-      const routes = this.routes.get(id);
-      if (!fingerprint || fingerprint !== this.offers.get(id))
-        throw new KnowledgeStorageError(
-          "revision_conflict",
-          "No matching offered revision. Request knowledge_next_frontier before explaining a reconciliation.",
-        );
-      if (!routes?.has(pair))
-        throw new KnowledgeStorageError(
-          "reconciliation_not_offered",
-          "No such pair was offered for this node. Use only its reconciliation entries. Omit other reconciliationReasons. Reading a source or copying inputVersions cannot add a pair.",
-        );
+    if (!notes.length) return [];
+    if (!fingerprint || fingerprint !== this.offers.get(id))
+      throw new KnowledgeStorageError(
+        "revision_conflict",
+        "No matching offered revision. Request knowledge_next_frontier before explaining a reconciliation.",
+      );
+    // Validate the entire bounded list before consulting any reads. Report
+    // positions in the caller's list, never source IDs or unseen alternatives.
+    const routes = this.routes.get(id);
+    const pairs = notes.map((note) => JSON.stringify([note.sourceId, note.claimId]));
+    const field = (index: number) => `reconciliationReasons[${index}]`;
+    const unknown = pairs.flatMap((pair, i) => (routes?.has(pair) ? [] : [field(i)]));
+    if (unknown.length)
+      throw new KnowledgeStorageError(
+        "reconciliation_not_offered",
+        (routes
+          ? `Pairs at ${unknown.join(", ")} were not offered for this node. Use only its reconciliation entries. Omit other pairs.`
+          : "No pairs were offered for this node. Omit reconciliationReasons.") +
+          " Reading a source or copying inputVersions cannot add a pair.",
+      );
+    const duplicates = pairs.flatMap((pair, i) => (pairs.indexOf(pair) === i ? [] : [field(i)]));
+    if (duplicates.length)
+      throw new KnowledgeStorageError(
+        "claim_invalid",
+        `Repeated pairs at ${duplicates.join(", ")}. Use at most one explanation per offered pair, only for unchanged, undisputed claims without that source as support.`,
+      );
+    const reads: RouteRead[] = [];
+    const missing: string[] = [];
+    for (const [index, note] of notes.entries()) {
+      const pair = pairs[index]!;
       const sourceRevision = read(note.sourceId);
-      if (typeof sourceRevision !== "string")
-        throw new KnowledgeStorageError(
-          "reconciliation_read_required",
-          "Read this offered pair's current original with knowledge_reference or all pages of fetch_many before explaining the unchanged claim.",
-        );
+      if (typeof sourceRevision !== "string") {
+        missing.push(field(index));
+        continue;
+      }
       // A compact descriptor can omit versions. The writer always compares
       // against the durable frontier, including for those descriptors.
-      const expected = routes.get(pair);
+      const expected = routes?.get(pair);
       if (expected !== undefined && expected !== sourceRevision)
         throw new KnowledgeStorageError(
           "revision_conflict",
           "The routed source changed. Request knowledge_next_frontier again.",
         );
-      return { ...note, sourceRevision };
-    });
+      reads.push({ ...note, sourceRevision });
+    }
+    if (missing.length)
+      throw new KnowledgeStorageError(
+        "reconciliation_read_required",
+        `Read the current originals for ${missing.join(", ")} with knowledge_reference or all pages of fetch_many before explaining unchanged claims.`,
+      );
+    return reads;
   }
 
   editing(snapshot: KnowledgeEditingSnapshot, assertCurrent: (fingerprint: string) => void): void {
@@ -142,7 +164,10 @@ export class FrontierEditingReceipts {
     });
   }
 
-  resolve(node: KnowledgeReceiptProposal, explicit: string | undefined): string {
+  resolve(
+    node: Pick<KnowledgeReceiptProposal, "id" | "kind" | "ownerId" | "expectedRevision">,
+    explicit: string | undefined,
+  ): string {
     this.refreshPrivacy();
     if (explicit !== undefined) {
       if (explicit.trim()) return explicit;

@@ -132,6 +132,6 @@ export function assertKnowledgeClaimPreservation(
   if (omitted.length)
     throw new KnowledgeStorageError(
       "claim_invalid",
-      `This replacement omits existing claims without explicit removal intent: ${JSON.stringify(omitted)}. Preserve their full claim spans by default. For a deliberately retired claim, add node.claimRemovals:[{id,reason}]; reviewedClaimIds does not authorize deletion. A validation refusal is not permission to drop unrelated context: reread the page and exact references, repair the proposal, or leave the work pending.`,
+      `This replacement omits existing claims without explicit removal intent: ${JSON.stringify(omitted)}. Preserve their full claim spans by default. For a deliberately retired claim, add node.claimRemovals:[{id,reason}]; reviewedClaimIds does not authorize deletion. Preserve unrelated context. Check the exact references, repair the proposal, or leave the work pending.`,
     );
 }

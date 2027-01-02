@@ -57,7 +57,7 @@ export function guideFrontier<T extends KnowledgeFrontierView>(
       .join(" ");
   } else if (first?.node || first?.fetchRequired) {
     nextAction =
-      "Inspect the offered record and its evidence. Resolve any required changes before saving the review. Refresh after progress or a conflict.";
+      "Inspect the offered record and its evidence. Resolve any required changes before saving the review. Refresh after progress or a changed offer.";
   } else if (packet.candidateDecisions?.length) {
     nextAction =
       "Read the offered candidates with knowledge_candidates. Resolve each current revision before requesting more work.";

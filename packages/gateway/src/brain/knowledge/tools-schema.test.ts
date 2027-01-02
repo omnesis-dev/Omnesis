@@ -106,6 +106,7 @@ it.each(["knowledge_save", "knowledge_edit"])(
     expect(schema.required).toEqual(["node"]);
     expect(schema.additionalProperties).toBe(false);
     expect(schema.properties).not.toHaveProperty("expectedRevision");
+    expect(schema.properties).not.toHaveProperty("inputVersions");
     expect(convertToolsToResponses([handle])[0]!.parameters).toEqual(schema);
     expect(convertToolsToCodexDynamicTools([handle])[0]!.inputSchema).toEqual(schema);
     const page =
@@ -117,13 +118,27 @@ it.each(["knowledge_save", "knowledge_edit"])(
     const canonical = { node, ...review };
     const flat = Object.freeze({ ...node, ...review });
     const { expectedRevision, ...rest } = node;
-    for (const input of [flat, { node: rest, expectedRevision, ...review }, canonical]) {
+    const { inputVersions } = node;
+    const split = Object.freeze({
+      node: Object.freeze({ ...page, expectedRevision }),
+      inputVersions,
+      ...review,
+    });
+    for (const input of [
+      flat,
+      { node: rest, expectedRevision, ...review },
+      split,
+      { node: page, expectedRevision, inputVersions, ...review },
+      canonical,
+    ]) {
       const parsed = handle.schema.parse(input);
       expect(parsed).toEqual(canonical);
       expect(handle.schema.parse(parsed)).toEqual(canonical);
       expect(handle.summarize?.(input)).toEqual(handle.summarize?.(canonical));
     }
     expect(ordinary.schema.safeParse(flat).success).toBe(false);
+    expect(ordinary.schema.safeParse(split).success).toBe(false);
+    expect(split.node).not.toHaveProperty("inputVersions");
     expect(handle.schema.safeParse({ ...flat, kind: "loop" }).success).toBe(false);
     expect(
       handle.schema.safeParse({
@@ -138,6 +153,14 @@ it.each(["knowledge_save", "knowledge_edit"])(
     for (const invalid of [
       { ...canonical, expectedRevision: 4 },
       { ...canonical, expectedRevision: 5 },
+      { ...canonical, inputVersions },
+      { ...canonical, inputVersions: { "source:manual": "v5" } },
+      { ...canonical, inputVersions: {}, expectedRevision },
+      { ...split, inputVersions: { "source:manual": null } },
+      { ...split, inputVersions: "v4" },
+      { ...split, readOnly: {} },
+      { ...split, id: "other" },
+      { ...split, node: { ...page, inputVersions }, expectedRevision },
       { ...canonical, id: node.id },
       { ...canonical, node: { ...node, ...review } },
       { ...flat, node: null },

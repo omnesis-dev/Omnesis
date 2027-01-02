@@ -149,7 +149,8 @@ const maintain = knowledgePuppet({
         return {
           calls: [
             call("knowledge_list", { kind: "wiki" }),
-            // Both edited claims cite their evidence again, so both are read.
+            // The puppet counts calls by name. Keep the two reference
+            // reads already made by refusalArm in the plan.
             call("knowledge_reference", { ref: `source:${sourceId}` }),
             call("knowledge_reference", { ref: `source:${supportId}` }),
             call("knowledge_edit", {
@@ -215,10 +216,10 @@ function refusalArm(item: PuppetKnowledgeItem, steps: readonly ToolStep[]) {
     reviewedClaimIds: item.pendingClaimIds ?? [],
     placementAssessment: { status: "standalone", reason: "Self-contained cabinet reference." },
   };
-  const edit = (edits: unknown[], extra: Record<string, unknown> = {}) => ({
+  const edit = (edits: unknown[]) => ({
     kind: "tool" as const,
     name: "knowledge_edit",
-    args: { ...base, id: pageId, expectedRevision: 1, edits, ...extra },
+    args: { ...base, id: pageId, expectedRevision: 1, edits },
   });
   // The HTTP offer grows after a page read. A normal read exposes the edit
   // tool but confers no editing receipt. Reach the real writer refusal.
@@ -245,17 +246,33 @@ function refusalArm(item: PuppetKnowledgeItem, steps: readonly ToolStep[]) {
   if (refused.length === 1)
     return edit([{ op: "replace_section", heading: "Paint", markdown: "## Paint\n\nx" }]);
   if (refused.length === 2) return edit([{ op: "delete_section", heading: "Tools" }]);
-  if (refused.length === 3)
-    return edit(
-      [
-        {
-          op: "replace_text",
-          old: `<claim id="labels" refs="source:${sourceId}">`,
-          new: `<claim id="labels" refs="source:${sourceId} source:${supportId}">`,
+  if (refused.length === 3) {
+    for (const ref of [`source:${sourceId}`, `source:${supportId}`]) {
+      if (!since.some((step) => step.name === "knowledge_reference" && step.args?.ref === ref))
+        return { kind: "tool" as const, name: "knowledge_reference", args: { ref } };
+    }
+    // Even beside a nested node, the explicit version must reach the
+    // dependency check and override any more recent read.
+    return {
+      kind: "tool" as const,
+      name: "knowledge_edit",
+      args: {
+        ...base,
+        inputVersions: { [`source:${supportId}`]: "not-the-read-version" },
+        node: {
+          id: pageId,
+          expectedRevision: 1,
+          edits: [
+            {
+              op: "replace_text",
+              old: `<claim id="labels" refs="source:${sourceId}">`,
+              new: `<claim id="labels" refs="source:${sourceId} source:${supportId}">`,
+            },
+          ],
         },
-      ],
-      { inputVersions: { [`source:${supportId}`]: "not-the-read-version" } },
-    );
+      },
+    };
+  }
   if (refused.length === 4)
     return edit([{ op: "replace_claim", claimId: "labels", markdown: NEW_LABEL }]);
   return null;
@@ -447,10 +464,23 @@ it("enriches an existing page with targeted edits and refuses each unsafe edit",
       'omits existing claims without explicit removal intent: ["tools"]',
     ),
   });
+  const fresh = tools.slice(tools.indexOf(edits[2]!) + 1, tools.indexOf(edits[3]!));
+  for (const id of [sourceId, supportId])
+    expect(
+      fresh.find((step) => step.tool === "knowledge_reference" && step.args.ref === `source:${id}`)
+        ?.result,
+    ).toMatchObject({ kind: "structured" });
+  expect(edits[3]!.args).toMatchObject({
+    node: { id: pageId },
+    inputVersions: { [`source:${supportId}`]: "not-the-read-version" },
+  });
   expect(edits[3]!.result).toMatchObject({
     code: "revision_conflict",
     // Missing reads alone would not prove the explicit override survived.
     message: expect.stringContaining(`Stale dependency version for "source:${supportId}"`),
+  });
+  expect(edits[3]!.result).toMatchObject({
+    message: expect.stringContaining("without fetching the page again"),
   });
   expect(edits[4]!.result).toMatchObject({
     message: expect.stringMatching(/<claim id="labels" refs=.*without fetching the page again/),

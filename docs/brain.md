@@ -738,11 +738,15 @@ cache hits and the model's choice of tools need separate measurements.
 
 The model puts page fields inside `node` and review fields beside it.
 On maintenance runs only, if a save or edit has an ID but no `node`,
-the tool groups the page fields defined for that operation. If the only
-misplaced field is `expectedRevision`, it can move inside an existing
-`node`. Unknown fields, duplicate revisions and other mixed forms fail.
+the tool groups the page fields defined for that operation. It can move
+`expectedRevision` and `inputVersions` inside an existing `node` if each
+appears in just one place. It never merges two maps or replaces explicit
+versions with read receipts. Unknown fields and other mixed forms fail.
 The same source, editing-read, version and evidence checks still apply.
-Only pairs offered in that node’s `reconciliation` accept reasons.
+Only pairs offered in that node’s `reconciliation` accept reasons. A refusal
+points to the zero-based positions in the submitted `reconciliationReasons`
+that were not offered, were repeated or still need original reads. Pair
+membership is checked before any read receipts and again before saving.
 
 When parallel maintenance requires reconciliation reads, the corresponding
 write tools appear after their lookup. Fetching a loop exposes changes to
@@ -1572,7 +1576,11 @@ For changes to part of a wiki or root page, `knowledge_edit` applies an ordered
 list of edits to the tagged Markdown returned by the latest complete
 `knowledge_fetch({id, editing:true})` in this run. Omit `node.expectedRevision`
 to use that exact read. An explicit revision must match, and a concurrent
-change requires a new read. For one claim, `replace_claim` takes `claimId` and
+change requires a new read. A refused edit may confirm that the editing read
+is still current. In that case fix the proposal and check the affected
+evidence without downloading the same page again. A changed offer requires
+a fresh frontier and editing read even if the page revision stayed the same.
+For one claim, `replace_claim` takes `claimId` and
 `markdown` containing the entire tagged replacement with the same ID. Keep
 nested claims or account for their removal. A malformed replacement gets
 an `edit_invalid` error identifying the operation and expected claim tags.
