@@ -3,8 +3,8 @@
 
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
-import { beforeAll, expect, it, onTestFinished, vi } from "vitest";
+import { homedir, tmpdir } from "node:os";
+import { beforeEach, beforeAll, expect, it, onTestFinished, vi } from "vitest";
 import { replay } from "../../../brain-life/awareness/replay.mts";
 import { measure, report } from "../../../brain-life/awareness/score.mts";
 import { records, story } from "../../../brain-life/awareness/story.mts";
@@ -19,6 +19,11 @@ import {
   pressureStatus,
 } from "../../../brain-life/awareness/pressure.mts";
 import { pressureKey } from "../../../brain-life/awareness/pressure-key.mts";
+
+// The quota guard's profile needs an absolute HOME, which Windows does not set.
+beforeEach(() => {
+  if (!process.env.HOME) vi.stubEnv("HOME", homedir());
+});
 
 let samples;
 beforeAll(() => {

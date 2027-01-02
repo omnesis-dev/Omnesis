@@ -12,9 +12,9 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { expect, it, onTestFinished, vi } from "vitest";
+import { beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import {
   admission,
   assertCleanRevision,
@@ -36,6 +36,11 @@ import {
   verifyImage,
 } from "../../../brain-life/qualification-plan.mts";
 import { aggregate } from "../../../brain-life/qualification-report.mts";
+
+// The quota guard's profile needs an absolute HOME, which Windows does not set.
+beforeEach(() => {
+  if (!process.env.HOME) vi.stubEnv("HOME", homedir());
+});
 
 const head = "a".repeat(40);
 // Canonical absolute paths on this platform: a bare "/x" is not one on Windows.

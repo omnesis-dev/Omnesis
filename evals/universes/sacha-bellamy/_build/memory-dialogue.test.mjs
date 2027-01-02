@@ -82,7 +82,7 @@ vi.mock("../../../watch/codex.ts", async (load) => {
     }),
   };
 });
-// The quota guard requires an absolute HOME, which Windows does not set.
+// The quota guard's profile needs an absolute HOME, which Windows does not set.
 beforeEach(() => {
   if (!process.env.HOME) vi.stubEnv("HOME", homedir());
 });

@@ -3,8 +3,8 @@
 
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
-import { beforeAll, expect, it, onTestFinished, vi } from "vitest";
+import { homedir, tmpdir } from "node:os";
+import { beforeEach, beforeAll, expect, it, onTestFinished, vi } from "vitest";
 import {
   passivePlan,
   packet,
@@ -15,6 +15,11 @@ import { gradePassive, passiveReport } from "../../../brain-life/awareness/passi
 import { command, manual } from "../../../brain-life/awareness/passive-ledger.mts";
 import { passiveKey } from "../../../brain-life/awareness/passive-key.mts";
 import { routeDelta, routeTotals } from "../../../brain-life/awareness/route-deltas.mts";
+
+// The quota guard's profile needs an absolute HOME, which Windows does not set.
+beforeEach(() => {
+  if (!process.env.HOME) vi.stubEnv("HOME", homedir());
+});
 
 const phases = [];
 const controls = [];
