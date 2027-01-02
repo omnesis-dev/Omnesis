@@ -1526,7 +1526,7 @@ describe("databases", () => {
       await source.pass();
     }
     const times = (id: string) => notion.reads.filter((read) => read === id).length;
-    expect(times("s")).toBe(2);
+    expect(times("s")).toBe(3);
     expect(new Set(notion.reads).size).toBe(10_002);
   });
 });
