@@ -206,6 +206,33 @@ test("EOF while waiting cancels the bridge without reclaiming another process le
   }
 });
 
+test("a lease that fails while its release pipe is open exits at once with the error", async () => {
+  const { root, bridge } = fixture();
+  // No such directory: taking the lease fails on its first attempt. The
+  // caller keeps the release pipe open, as Python does while it waits for
+  // ready, so the failure must end the bridge on its own.
+  const path = join(root, "absent-directory", "credentials.json");
+  const child = spawn(process.execPath, [bridge, "lease", path], {
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+  const stderr: Buffer[] = [];
+  child.stderr.on("data", (chunk: Buffer) => stderr.push(chunk));
+  const exited = once(child, "exit");
+  try {
+    const outcome = await Promise.race([
+      exited,
+      new Promise((resolve) => setTimeout(() => resolve("still running"), 10_000)),
+    ]);
+    expect(outcome).toEqual([1, null]);
+    expect(JSON.parse(Buffer.concat(stderr).toString())).toMatchObject({ code: "ENOENT" });
+  } finally {
+    if (child.exitCode === null) {
+      child.kill();
+      await exited;
+    }
+  }
+}, 20_000);
+
 test("state preparation secures the directory before existing DB/sidecars and permits missing files", () => {
   const { root, bridge } = fixture();
   const path = join(root, "state.sqlite");

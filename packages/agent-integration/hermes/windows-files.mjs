@@ -126,16 +126,22 @@ try {
         });
         process.stdin.resume();
       });
-      await withCredentialRefreshLock(
-        path,
-        undefined,
-        () => undefined,
-        async () => {
-          process.stdout.write('{"ready":true}\n');
-          await released;
-        },
-        { signal: controller.signal },
-      );
+      try {
+        await withCredentialRefreshLock(
+          path,
+          undefined,
+          () => undefined,
+          async () => {
+            process.stdout.write('{"ready":true}\n');
+            await released;
+          },
+          { signal: controller.signal },
+        );
+      } finally {
+        // The open release pipe would keep this process alive after a failed
+        // acquisition, and the caller would see silence instead of the error.
+        process.stdin.destroy();
+      }
     } else throw new Error("Unknown Windows persistence operation");
   }
 } catch (error) {
