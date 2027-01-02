@@ -20,7 +20,13 @@ function offer(item) {
       case "partial":
         if (count(read.nextOffset)) return { name, status: read.status, offset: read.nextOffset };
         break;
-      case "complete":
+      case "complete": {
+        const lead = item.compareEarlier;
+        const offered = record(lead) && !item.source.contentTruncated &&
+          /^wiki:[^#\s]+#claim:[^#\s]+$/.test(title(lead.ref)) &&
+          title(lead.statement) && title(lead.topic) && title(lead.check);
+        return { name, status: offered ? "comparison" : read.status };
+      }
       case "unavailable":
         return { name, status: read.status };
     }

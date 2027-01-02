@@ -464,7 +464,7 @@ it("withholds a response cancelled by a scope change during optional selection",
   const batch = activeBatch("ticket")!;
   const reads = directKnowledgeSelectionReads(db);
   engine.deps.selectionReads = reads;
-  const find = vi.spyOn(reads, "knowledgeLaterEvidence").mockImplementationOnce(async () => {
+  const find = vi.spyOn(reads, "knowledgeFrontierComparison").mockImplementationOnce(async () => {
     service.deps.tasksEnabled = () => false;
     return null;
   });

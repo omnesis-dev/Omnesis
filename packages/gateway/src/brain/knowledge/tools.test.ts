@@ -1468,7 +1468,7 @@ it.each([true, false])(
     service.deps.getSettings = () => settings;
     const log = createLogger("knowledge-frontier-test");
     const selectionReads = directKnowledgeSelectionReads(db);
-    const find = vi.spyOn(selectionReads, "knowledgeLaterEvidence").mockResolvedValue(null);
+    const find = vi.spyOn(selectionReads, "knowledgeFrontierComparison").mockResolvedValue(null);
     if (outage) find.mockRejectedValue(new Error("Reader not available"));
     const engine = new KnowledgeEngine({
       db,
@@ -1496,7 +1496,7 @@ it.each([true, false])(
             content: "Workshop Friday",
             contentHash: "v1",
             sourceRevision: "v1",
-            sourceCreatedAt: null,
+            sourceCreatedAt: new Date(0).toISOString(),
             sourceUpdatedAt: null,
           },
         },
@@ -1512,5 +1512,9 @@ it.each([true, false])(
     for (const result of [...replies, await next.invoke({}, context)])
       expect(result.kind).toBe("structured");
     expect(find).toHaveBeenCalledTimes(1);
+    const offered = [{ id: "evidence", revision: "v1" }];
+    expect(find).toHaveBeenCalledWith(
+      expect.objectContaining({ originals: offered, parents: offered }),
+    );
   },
 );

@@ -491,6 +491,7 @@ export const zh = {
   "brain.reading.call": "调用 {number}",
   "brain.reading.required": "需要阅读 · 从位置 {offset} 开始",
   "brain.reading.partial": "已读部分内容 · 首处未读位置 {offset}",
+  "brain.reading.comparison": "已收到全文，并提供了一条较早的维基陈述以供比较。",
   "brain.reading.complete": "已收到全文",
   "brain.reading.unavailable": "此步骤中不可用",
   "brain.reading.paged": "逐页检查输入版本",

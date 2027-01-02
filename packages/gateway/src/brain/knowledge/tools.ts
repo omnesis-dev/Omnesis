@@ -28,6 +28,7 @@ import { fitWikiInventory } from "./wiki-inventory.js";
 import { WikiToolReconciliation } from "./wiki-tool-reconciliation.js";
 import { assertKnowledgeRunFence } from "./run-fence.js";
 import { evidencePairs } from "./evidence-pairs.js";
+import { comparisonOriginals, withEarlierFact } from "./earlier-fact.js";
 import { comparisonParents, laterEvidenceCurrent, withLaterEvidence } from "./later-evidence.js";
 import { withReplyComparison } from "./reply-follow-up.js";
 import { knowledgeSelectionReads } from "./selection-reads.js";
@@ -1451,6 +1452,7 @@ export function buildKnowledgeTools(
   if (context.engine && context.batchId) {
     const engine = context.engine;
     let lookedForUpdate = false;
+    let lookedForPrior = false;
     const batchId = context.batchId;
     const sourceReviews = service.deps.log.child("source-review");
     const temporalContext = async (documentId: string, present = true) => {
@@ -1602,27 +1604,53 @@ export function buildKnowledgeTools(
           // read its subject. Offer a pointer in unused space. The worker
           // never schedules a review and the hint earns no read receipt.
           let decorate: (() => typeof packet) | undefined;
-          if (!lookedForUpdate && records.length && !packet.done && !packet.interrupted) {
-            const originals = comparisonParents(records);
-            if (originals.length && requestedScope === readScope()) {
+          let earlier: (() => typeof packet) | undefined;
+          if (
+            records.length &&
+            !packet.done &&
+            !packet.interrupted &&
+            requestedScope === readScope()
+          ) {
+            const parents = lookedForUpdate ? [] : comparisonParents(records);
+            const originals = lookedForPrior ? [] : comparisonOriginals(packet);
+            if (parents.length || originals.length) {
               const excluded = [
                 ...(context.sourceFence?.entries() ?? service.deps.getSettings().excludedSources),
               ];
               const tasks = builtWithTasks && service.tasksEnabled();
-              // Reserve before awaiting, including for overlapping tool
-              // calls. Only delivery of originals can earn read receipts.
-              lookedForUpdate = true;
+              // Reserve before awaiting, including for overlapping tool calls.
+              // A packet without a keyed subject leaves the later-reply check
+              // available for the first packet with one.
+              if (parents.length) lookedForUpdate = true;
+              if (originals.length) lookedForPrior = true;
               try {
-                const pair = await knowledgeSelectionReads(engine.deps).knowledgeLaterEvidence({
+                const choice = await knowledgeSelectionReads(
+                  engine.deps,
+                ).knowledgeFrontierComparison({
+                  parents,
                   originals,
                   excluded,
                   tasks,
+                  now: service.deps.clock(),
                 });
+                const pair = choice?.pair;
+                const lead = choice?.lead;
                 if (pair)
                   decorate = () =>
                     laterEvidenceCurrent(service.deps.db, pair, excluded, tasks)
                       ? withLaterEvidence(packet, pair, limit)
                       : packet;
+                if (lead)
+                  earlier = () =>
+                    withEarlierFact(
+                      service.deps.db,
+                      packet,
+                      lead,
+                      excluded,
+                      tasks,
+                      service.deps.clock(),
+                      limit,
+                    );
               } catch {
                 _signal?.throwIfAborted();
                 service.deps.log.warn("Optional comparison unavailable for knowledge frontier");
@@ -1660,6 +1688,15 @@ export function buildKnowledgeTools(
           packet = withWikiInputReview(packet, limit, (item) =>
             engine.inputReview(batchId, context.runId, item),
           );
+          // Resolve the one selected fact against current proof and access
+          // after counting offers. Let every other decoration fit first.
+          if (earlier) {
+            try {
+              packet = earlier();
+            } catch {
+              service.deps.log.warn("Earlier wiki comparison unavailable for knowledge frontier");
+            }
+          }
           frontierEditing.offered(
             items,
             delivery ? (commit) => delivery.stage(packet, commit) : undefined,

@@ -474,6 +474,7 @@ export const it = {
   "brain.reading.call": "Chiamata {number}",
   "brain.reading.required": "Lettura necessaria · Inizio a {offset}",
   "brain.reading.partial": "Lettura parziale · Prima lacuna a {offset}",
+  "brain.reading.comparison": "Testo completo ricevuto. Per il confronto è stata proposta un’affermazione precedente del wiki.",
   "brain.reading.complete": "Testo completo ricevuto",
   "brain.reading.unavailable": "Non disponibile in questo passaggio",
   "brain.reading.paged": "Controllare le versioni degli input pagina per pagina",

@@ -476,6 +476,7 @@ export const en = {
   "brain.reading.call": "Call {number}",
   "brain.reading.required": "Read required · Start at {offset}",
   "brain.reading.partial": "Partial read · First gap at {offset}",
+  "brain.reading.comparison": "Full text received. An earlier wiki statement was offered for comparison.",
   "brain.reading.complete": "Full text received",
   "brain.reading.unavailable": "Unavailable at this step",
   "brain.reading.paged": "Check input versions page by page",
