@@ -27,6 +27,7 @@ import {
   addCycleGaps,
   openReadCycle,
   readCycleFrontier,
+  pastEdge,
   tableWrites,
 } from "@omnesis/source-sdk";
 import {
@@ -395,21 +396,30 @@ export class OutlookCalendarSource {
    * snapshot: an advancing past edge would drop older events out of it while
    * their documents stayed indexed, and the gateway deletes whatever a snapshot
    * omits. Anchored, the enumerated range only ever grows, so it stays a
-   * superset of what has been ingested.
+   * superset of what has been ingested. `earlier` is the edge used before the
+   * cursor was reset in place: the events read from there are still stored.
    */
-  private window(anchored?: string): { startDateTime: string; endDateTime: string } {
+  private window(
+    anchored?: string,
+    earlier?: string,
+  ): { startDateTime: string; endDateTime: string } {
     let start: Date;
     if (anchored) {
       start = new Date(anchored);
     } else if (this.dataCutoff) {
       start = new Date(this.dataCutoff);
     } else {
-      start = new Date();
-      start.setUTCFullYear(start.getUTCFullYear() - WINDOW_PAST_YEARS);
+      start = pastEdge(WINDOW_PAST_YEARS, earlier);
     }
     const end = new Date();
     end.setUTCFullYear(end.getUTCFullYear() + WINDOW_FUTURE_YEARS);
     return { startDateTime: start.toISOString(), endDateTime: end.toISOString() };
+  }
+
+  /** The past edge of a source whose cursor holds none yet. */
+  private async openWindowStart(): Promise<string> {
+    const earlier = this.dataCutoff ? undefined : await this.options.earlierWindowStart?.();
+    return this.window(undefined, earlier).startDateTime;
   }
 
   private nextWindowRefresh(now = new Date()): string {
@@ -519,7 +529,7 @@ export class OutlookCalendarSource {
     files: EventFiles,
   ): Promise<CalendarPage> {
     let cycle = openReadCycle(state.cycle, state.pendingCalendars !== undefined);
-    const windowStart = state.windowStart ?? this.window().startDateTime;
+    const windowStart = state.windowStart ?? (await this.openWindowStart());
     let windowRefreshAfter = state.windowRefreshAfter ?? this.nextWindowRefresh();
 
     // Resolved every call — cheap, and it is what notices a calendar added or

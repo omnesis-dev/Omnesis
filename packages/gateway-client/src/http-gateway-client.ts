@@ -21,6 +21,7 @@ import {
   DEFAULT_PAGE_DOCUMENT_BYTES,
   encodedJsonBytes,
   isMembershipInventoryContext,
+  RetainedStateUnsupportedError,
 } from "@omnesis/source-sdk";
 import { DEFAULT_OCR_REQUEST_TIMEOUT_SECONDS, type OmnesisConfig } from "@omnesis/config";
 import {
@@ -1095,7 +1096,7 @@ export class HttpGatewayClient implements GatewayClient {
           )
             return null;
         }
-        throw new Error(
+        throw new RetainedStateUnsupportedError(
           "Gateway cannot retain source identities across a reset. Update the gateway before initializing this source.",
           { cause: error },
         );

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { afterEach, expect, test, vi } from "vitest";
+import { RetainedStateUnsupportedError } from "@omnesis/source-sdk";
 import { SourceId } from "@omnesis/types";
 import { HttpGatewayClient } from "./http-gateway-client.js";
 
@@ -71,7 +72,9 @@ test.each([
       .mockResolvedValueOnce(new Response("missing", { status: 404 }))
       .mockResolvedValueOnce(json(state)),
   );
-  await expect(client().getSourceBootstrapState(source)).rejects.toThrow("Update the gateway");
+  const refusal = client().getSourceBootstrapState(source);
+  await expect(refusal).rejects.toThrow("Update the gateway");
+  await expect(refusal).rejects.toBeInstanceOf(RetainedStateUnsupportedError);
 });
 
 test("an older gateway without a checkpoint refuses an ambiguous identity bootstrap", async () => {

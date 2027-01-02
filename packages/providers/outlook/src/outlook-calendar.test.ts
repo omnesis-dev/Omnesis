@@ -1500,6 +1500,48 @@ describe("OutlookCalendarSource — a deleted series", () => {
     expect((enumerate![1] as { startDateTime: string }).startDateTime).toBe(anchored);
   });
 
+  describe("a source starting over after an in-place reset", () => {
+    const anchored = "2020-06-01T00:00:00.000Z";
+    const start = async (
+      earlierWindowStart: () => Promise<string | undefined>,
+      dataCutoff?: string,
+    ) => {
+      const graph = makeMockGraph();
+      const source = new OutlookCalendarSource(
+        async () => "mock-token",
+        "outlook-calendar:user@example.com",
+        "microsoft:user@example.com",
+        dataCutoff,
+        { graph: graph as unknown as CalendarGraphClientLike, earlierWindowStart },
+      );
+      const pages = await runCycle(source);
+      const listing = graph.get.mock.calls.find((call) => call[0] === viewPath());
+      const from = (listing![1] as { startDateTime: string }).startDateTime;
+      expect((pages.at(-1)!.cursor as OutlookCalendarCursor).windowStart).toBe(from);
+      return from;
+    };
+
+    test("lists from where it had read before, so older events stay in the snapshot", async () => {
+      expect(await start(async () => anchored)).toBe(anchored);
+    });
+
+    test("lists the last year when nothing was kept", async () => {
+      const from = Date.parse(await start(async () => undefined));
+      expect(from).toBeGreaterThan(Date.now() - 367 * 86_400_000);
+    });
+
+    test("keeps to the import limit the owner set", async () => {
+      const cutoff = "2025-01-01T00:00:00.000Z";
+      expect(await start(async () => anchored, cutoff)).toBe(cutoff);
+    });
+
+    test("waits for the next sync when what was kept cannot be read", async () => {
+      await expect(start(() => Promise.reject(new Error("unreachable")))).rejects.toThrow(
+        "unreachable",
+      );
+    });
+  });
+
   test("tombstoning an ordinary event does not force a re-enumeration", async () => {
     const graph = makeMockGraph();
     graph

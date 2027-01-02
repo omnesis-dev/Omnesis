@@ -280,6 +280,8 @@ export interface OutlookCalendarSourceOptions {
   extractAttachment?: AttachmentExtractFn;
   /** Where pictures are handed for their small copies; see `SourcePictures`. */
   pictures?: SourcePictures;
+  /** Where the window started before the cursor was reset in place, when it was. */
+  earlierWindowStart?: () => Promise<string | undefined>;
   now?: () => number;
 }
 
