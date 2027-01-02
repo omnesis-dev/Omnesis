@@ -187,7 +187,12 @@ function describeAttachment(
         : {}),
     };
   }
-  if (SCAN.test(uti)) return { ...base, name: row.title ?? row.filename ?? "Scan", rows: [row] };
+  if (SCAN.test(uti)) {
+    // A PDF without a name of its own carries this placeholder as its title.
+    const title = row.title === "(untitled)" ? null : row.title;
+    const kind = uti.endsWith(".pdf") ? "PDF" : "Scan";
+    return { ...base, name: title ?? row.filename ?? kind, rows: [row] };
+  }
   if (DRAWING.test(uti)) return { ...base, name: row.title ?? "Drawing", rows: [row] };
   if (row.mediaId === null && mimeTypeForUti(uti) === "") return null;
   return { ...base, name: row.filename ?? row.title ?? "Attachment", rows: [row] };

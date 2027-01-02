@@ -7,7 +7,8 @@ import { tmpdir } from "node:os";
 import Database from "better-sqlite3";
 import { describe, test, expect, beforeEach, afterEach, vi } from "vitest";
 import { setAppleFixtureReadable } from "../testing/apple-read-denial.test.fixture.js";
-import { RemindersDbHelper } from "./reminders-db.js";
+import { AppleAccountResolver } from "../account-resolver.js";
+import { RemindersDbHelper, chooseRemindersStore } from "./reminders-db.js";
 
 function seedStore(path: string, titles: string[]): void {
   rmSync(path, { force: true });
@@ -177,5 +178,84 @@ describe("RemindersDbHelper — the reason nothing could be read", () => {
       helper.close();
       rmSync(empty, { recursive: true, force: true });
     }
+  });
+});
+
+describe("RemindersDbHelper — which store is the account's", () => {
+  const ACCOUNT = "tester@example.com";
+  const UUID = "0A1B2C3D-0000-4000-8000-00000000AAAA";
+  let dir: string;
+  let helper: RemindersDbHelper;
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "omnesis-reminders-choice-test-"));
+    helper = new RemindersDbHelper(dir);
+  });
+  afterEach(() => {
+    helper.close();
+    rmSync(dir, { recursive: true, force: true });
+    vi.restoreAllMocks();
+  });
+
+  /** A store whose account row states `type`, as macOS writes it. */
+  function store(name: string, type: number | null, uuid: string, titles: string[]): void {
+    const path = join(dir, `Data-${name}.sqlite`);
+    seedStore(path, titles);
+    const db = new Database(path);
+    db.exec(`
+      CREATE TABLE ZREMCDACCOUNTLISTDATA (Z_PK INTEGER PRIMARY KEY, ZACCOUNTID BLOB);
+      CREATE TABLE Z_PRIMARYKEY (Z_ENT INTEGER PRIMARY KEY, Z_NAME TEXT);
+      CREATE TABLE ZREMCDOBJECT (Z_PK INTEGER PRIMARY KEY, Z_ENT INTEGER, ZTYPE INTEGER);
+      INSERT INTO Z_PRIMARYKEY VALUES (14, 'REMCDAccount'), (25, 'REMCDImageAttachment');
+      INSERT INTO ZREMCDOBJECT VALUES (1, 25, 9);
+    `);
+    db.prepare("INSERT INTO ZREMCDACCOUNTLISTDATA VALUES (1, ?)").run(
+      Buffer.from(uuid.replaceAll("-", ""), "hex"),
+    );
+    if (type !== null) db.prepare("INSERT INTO ZREMCDOBJECT VALUES (2, 14, ?)").run(type);
+    db.close();
+  }
+
+  function choose(accounts: [string, string][] = [[UUID, ACCOUNT]]): string | undefined {
+    const resolver = new AppleAccountResolver();
+    vi.spyOn(resolver, "resolveAllICloudAccounts").mockReturnValue(new Map(accounts));
+    return chooseRemindersStore(helper.getStoresWithAccounts(resolver), ACCOUNT)?.filename;
+  }
+
+  const other = (n: number) => `0000000${n}-0000-4000-8000-00000000BBBB`;
+
+  test("a store macOS keeps for Siri is passed over, though it sorts first", () => {
+    store("0", 5, other(1), ["Suggested by Siri"]);
+    store("9", 2, UUID, ["Water the plants"]);
+    expect(choose()).toBe("Data-9.sqlite");
+    expect(choose([])).toBe("Data-9.sqlite");
+  });
+
+  test("a store macOS keeps for Siri is not read even when it is the only one", () => {
+    store("0", 5, other(1), ["Suggested by Siri"]);
+    expect(choose()).toBeUndefined();
+  });
+
+  test("the store of the source's account wins over another iCloud account's", () => {
+    store("0", 2, other(1), ["One", "Two", "Three"]);
+    store("9", 2, UUID, ["Water the plants"]);
+    expect(
+      choose([
+        [other(1), "someone@example.com"],
+        [UUID, ACCOUNT],
+      ]),
+    ).toBe("Data-9.sqlite");
+  });
+
+  test("an iCloud store wins over a local one that holds more", () => {
+    store("0", 1, other(1), ["One", "Two", "Three"]);
+    store("9", 2, other(2), ["Water the plants"]);
+    expect(choose()).toBe("Data-9.sqlite");
+  });
+
+  test("stores that do not state their kind are still read, the fullest first", () => {
+    store("0", null, other(1), ["One"]);
+    store("9", null, other(2), ["One", "Two"]);
+    expect(choose([])).toBe("Data-9.sqlite");
   });
 });

@@ -17,6 +17,7 @@ import type { SyncResult } from "@omnesis/source-sdk";
 const HOUR = 60 * 60_000;
 const DAY = 24 * HOUR;
 const PDF = { pk: 200, id: "media-1", filename: "plan.pdf", generation: "1_gen" };
+const UUID_PDF = "AAAAAAAA-0000-4000-8000-000000000009";
 const PDF_PATH = "Media/media-1/1_gen/plan.pdf";
 
 describe("files in Apple Notes", () => {
@@ -74,6 +75,24 @@ describe("files in Apple Notes", () => {
     store.attach({ pk: 100, id: "att-1", uti: "com.adobe.pdf", note: 1, media: PDF });
     if (content !== null) store.file(PDF_PATH, content);
   }
+
+  test.each([
+    ["(untitled)", "PDF"],
+    ["Lease", "Lease"],
+  ])("a PDF Notes titles %s is named %s", async (title, name) => {
+    store.note(1, "note-1", 1000, [UUID_PDF]);
+    store.attach({
+      pk: 100,
+      id: UUID_PDF,
+      uti: "com.apple.paper.doc.pdf",
+      note: 1,
+      pdfGeneration: "1_gen",
+      title,
+    });
+    store.file(`FallbackPDFs/${UUID_PDF}/1_gen/FallbackPDF.pdf`, "The lease.");
+    const result = await source().sync(null);
+    expect(child(result, UUID_PDF)).toMatchObject({ title: name, content: "The lease." });
+  });
 
   test("a file becomes a document of its note, and the note names it", async () => {
     notePdf();

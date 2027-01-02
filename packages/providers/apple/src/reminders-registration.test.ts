@@ -133,12 +133,57 @@ describe("apple-reminders registration", () => {
     const path = join(dir, "Data-11111111-1111-1111-1111-111111111111.sqlite");
     db = seedStore(path);
     provider.failure = null;
-    provider.stores = [{ filename: "Data-11111111-1111-1111-1111-111111111111.sqlite", db }];
+    provider.stores = [
+      {
+        filename: "Data-11111111-1111-1111-1111-111111111111.sqlite",
+        db,
+        accountKind: "unknown",
+        liveReminders: 0,
+      },
+    ];
 
     const result = await instance.sync(null);
     expect(result.documents).toEqual([]);
     expect(result.hasMore).toBe(false);
     expect(result.issues).toEqual([]);
+  });
+
+  test("the account's store replaces another one the source read until it appeared", async () => {
+    const reminder = (store: Database.Database, hex: string, modified: number) =>
+      store
+        .prepare(
+          `INSERT INTO ZREMCDREMINDER (Z_PK, ZIDENTIFIER, ZTITLE, ZCREATIONDATE, ZLASTMODIFIEDDATE)
+           VALUES (1, ?, ?, ?, ?)`,
+        )
+        .run(Buffer.from(hex.repeat(16), "hex"), `Reminder ${hex}`, modified, modified);
+    const provider = fakeProvider(dir);
+    db = seedStore(join(dir, "Data-1.sqlite"));
+    reminder(db, "AA", 2000);
+    const local: RemindersStoreInfo = {
+      filename: "Data-1.sqlite",
+      db,
+      accountKind: "other",
+      liveReminders: 1,
+    };
+    provider.stores = [local];
+    const instance = await REMINDERS.create(OPTIONS, { provider } as never);
+    const first = await instance.sync(null);
+    expect(first.documents.map((d) => d.title)).toEqual(["Reminder AA"]);
+
+    const icloud = seedStore(join(dir, "Data-2.sqlite"));
+    try {
+      reminder(icloud, "BB", 1000);
+      provider.stores = [
+        local,
+        { filename: "Data-2.sqlite", db: icloud, accountKind: "icloud", liveReminders: 1 },
+      ];
+      // Older than the position reached in the first store, and still read.
+      const second = await instance.sync(first.cursor);
+      expect(second.documents.map((d) => d.title)).toEqual(["Reminder BB"]);
+      expect((await instance.sync(second.cursor)).documents).toEqual([]);
+    } finally {
+      icloud.close();
+    }
   });
 
   // The watch set is read once, at registration, so it cannot depend on a

@@ -132,7 +132,17 @@ export interface RemindersStoreInfo {
   accountEmail?: string;
   /** Account UUID from the store's ZACCOUNTID blob */
   accountUuid?: string;
+  /** What kind of account the store belongs to; "unknown" when it does not say. */
+  accountKind: RemindersAccountKind;
+  /** Reminders in the store that are not deleted */
+  liveReminders: number;
 }
+
+/**
+ * `internal` is a store macOS keeps for itself, such as the one holding the
+ * reminders Siri suggests from other apps.
+ */
+export type RemindersAccountKind = "icloud" | "internal" | "other" | "unknown";
 
 /**
  * Sync cursor for Apple Contacts source.
@@ -299,6 +309,12 @@ export interface AppleRemindersSyncCursor extends Record<string, unknown> {
   cycleProcessed?: number;
   /** What was read of each attachment; absent until the first was. */
   attachments?: AttachmentLedger;
+  /**
+   * File name of the store this position belongs to. A position says nothing
+   * about another store, so a cursor that names a different one, or none, has
+   * the store read again from its start.
+   */
+  store?: string;
 }
 
 export function isAppleRemindersSyncCursor(v: unknown): v is AppleRemindersSyncCursor {
@@ -309,6 +325,7 @@ export function isAppleRemindersSyncCursor(v: unknown): v is AppleRemindersSyncC
   if (c.cycleQueueTotal !== undefined && typeof c.cycleQueueTotal !== "number") return false;
   // `cycleProcessed` is deliberately unchecked: a malformed one reads as 0.
   if (c.attachments !== undefined && !isAttachmentLedger(c.attachments)) return false;
+  // `store` is deliberately unchecked: a malformed one names no store.
   return true;
 }
 
