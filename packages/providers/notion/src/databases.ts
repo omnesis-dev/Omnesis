@@ -171,6 +171,8 @@ export class NotionDatabasesSource {
   private now: () => number;
   private files?: NotionFileReader;
   private readonly movedIn: Set<string>;
+  private readonly fullListingRows: number;
+  private readonly rereadsPerPass: number;
   /** Titles of the rows seen so far, by id, to name what a relation points at. */
   private readonly titles = new Map<string, string>();
 
@@ -187,6 +189,10 @@ export class NotionDatabasesSource {
       files?: NotionFileReader;
       /** Data sources the pages source has seen a page move into. */
       movedIn?: Set<string>;
+      /** Instead of `FULL_LISTING_ROWS`, for tests. */
+      fullListingRows?: number;
+      /** Instead of `REREADS_PER_PASS`, for tests. */
+      rereadsPerPass?: number;
     } = {},
   ) {
     this.client = client;
@@ -198,6 +204,8 @@ export class NotionDatabasesSource {
     this.now = opts.nowFn ?? Date.now;
     this.files = opts.files;
     this.movedIn = opts.movedIn ?? new Set();
+    this.fullListingRows = opts.fullListingRows ?? FULL_LISTING_ROWS;
+    this.rereadsPerPass = opts.rereadsPerPass ?? REREADS_PER_PASS;
   }
 
   /** Read every row's files again from the next sync on. */
@@ -571,7 +579,7 @@ export class NotionDatabasesSource {
       summaryHashes: everythingIsDue ? undefined : trimmedSummaryHashes,
       lastSnapshotAt: currentCursor.lastSnapshotAt,
       lastReadAt: everythingIsDue ? new Date(now).toISOString() : currentCursor.lastReadAt,
-      rereadsLeft: REREADS_PER_PASS,
+      rereadsLeft: this.rereadsPerPass,
       relist: [
         ...new Set([
           ...(currentCursor.relist ?? []).filter((id) => known.has(id)),
@@ -803,7 +811,7 @@ export class NotionDatabasesSource {
         skipEntry !== undefined ||
         cursor.rows?.[schema.tableName] === undefined ||
         cursor.relist?.includes(db.id) === true ||
-        Object.keys(ledger).length <= FULL_LISTING_ROWS;
+        Object.keys(ledger).length <= this.fullListingRows;
     }
 
     // The rows of one page of the listing; none are left to list once what the
