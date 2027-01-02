@@ -87,10 +87,19 @@ export async function removeStaleRefreshLock(lockPath: string): Promise<void> {
     const current = await stat(lockPath, { bigint: true });
     if (inspected.dev === current.dev && inspected.ino === current.ino) await unlink(lockPath);
   } catch (error) {
-    if (!isMissing(error)) throw error;
+    if (!isMissing(error) && !isWindowsLeaseInTransition(error)) throw error;
   } finally {
     await handle?.close();
   }
+}
+
+/**
+ * Windows refuses to open a lease file for inspection with `EPERM` for a
+ * moment while its holder creates or removes it. That lease is live or gone,
+ * so there is nothing to reclaim now; the waiter retries on its next pass.
+ */
+function isWindowsLeaseInTransition(error: unknown): boolean {
+  return process.platform === "win32" && isNodeError(error) && error.code === "EPERM";
 }
 
 function processIsAlive(pid: number): boolean {
