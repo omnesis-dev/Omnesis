@@ -23,6 +23,8 @@ import type { NotionDatabasesCursor, NotionPagesCursor, UserMap } from "./types.
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
+/** Rows of a database too large to be listed in full on every pass, under `lowerLimits`. */
+const LARGE = 201;
 const START = Date.parse("2026-06-01T08:00:10.000Z");
 
 const error = (code: APIErrorCode, status: number) =>
@@ -243,6 +245,9 @@ class Workspace {
 }
 
 let notion: Workspace;
+/** The databases source's limits, where a test makes a small database a large one. */
+let limits: { fullListingRows?: number; rereadsPerPass?: number };
+const lowerLimits = () => (limits = { fullListingRows: LARGE - 1, rereadsPerPass: 10 });
 /** What a gateway would hold after the passes so far. */
 let stored: Map<string, DocumentInput>;
 let tables: Map<string, Map<string, Record<string, unknown>>>;
@@ -251,6 +256,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(START);
   notion = new Workspace();
+  limits = {};
   stored = new Map();
   tables = new Map();
 });
@@ -338,7 +344,7 @@ const databases = (
     providerId,
     undefined,
     users,
-    { files, movedIn },
+    { files, movedIn, ...limits },
   );
   return runner<NotionDatabasesCursor, StructuredSyncResult>(
     (cursor) => source.syncStructured(cursor),
@@ -1106,8 +1112,9 @@ describe("databases", () => {
   });
 
   it("asks a large database only for what was edited, and lists it once a day", async () => {
+    lowerLimits();
     notion.database("tasks");
-    for (let n = 0; n < 10_001; n++) {
+    for (let n = 0; n < LARGE; n++) {
       notion.page(`t${n}`, { parent: "tasksds", body: "", created: START - n * 1_000 });
     }
     later(HOUR);
@@ -1297,9 +1304,10 @@ describe("databases", () => {
   });
 
   it("keeps the document of a row that left a large database before it was trashed", async () => {
+    lowerLimits();
     notion.database("big");
     notion.database("small");
-    for (let n = 0; n < 10_001; n++) {
+    for (let n = 0; n < LARGE; n++) {
       notion.page(`t${n}`, { parent: "bigds", body: "", created: START - n * 1_000 });
     }
     notion.page("x", { parent: "bigds" });
@@ -1316,9 +1324,10 @@ describe("databases", () => {
   });
 
   it("lists a large database in full when a row moves into it or it gains a property", async () => {
+    lowerLimits();
     notion.database("small");
     const big = notion.database("big");
-    for (let n = 0; n < 10_001; n++) {
+    for (let n = 0; n < LARGE; n++) {
       notion.page(`t${n}`, { parent: "bigds", body: "", created: START - n * 1_000 });
     }
     notion.page("x", { parent: "smallds" });
@@ -1336,7 +1345,7 @@ describe("databases", () => {
     later(HOUR);
     await source.pass();
     const titles = [...stored.values()].filter(({ title }) => title.startsWith("Renamed >"));
-    expect(titles).toHaveLength(10_002);
+    expect(titles).toHaveLength(LARGE + 1);
   });
 
   it("brings the only database back whole after the trash, and reports nothing meanwhile", async () => {
@@ -1545,8 +1554,9 @@ describe("databases", () => {
   });
 
   it("does not delete a large database's row for one answer that it is not there", async () => {
+    lowerLimits();
     notion.database("big");
-    for (let n = 0; n < 10_002; n++) {
+    for (let n = 0; n < LARGE + 1; n++) {
       const created = START - n * 1000;
       notion.page(`t${n}`, { parent: "bigds", body: "", created, edited: START - DAY });
     }
@@ -1565,7 +1575,7 @@ describe("databases", () => {
       expect((await source.pass()).deletedExternalIds ?? []).toEqual([]);
     }
     expect(refused).toBeGreaterThan(0);
-    expect(rowsOf("notion_big")).toHaveLength(10_002);
+    expect(rowsOf("notion_big")).toHaveLength(LARGE + 1);
   });
 
   it("keeps reading the rest daily while one database is out of reach", async () => {
@@ -1590,10 +1600,11 @@ describe("databases", () => {
   });
 
   it("reads a large database's rows again within days, and a small one's daily", async () => {
+    lowerLimits();
     notion.database("big");
     notion.database("small");
     const old = { body: "", edited: START - DAY };
-    for (let n = 0; n < 10_001; n++) {
+    for (let n = 0; n < LARGE; n++) {
       notion.page(`t${n}`, { ...old, parent: "bigds", created: START - n * 1000 });
     }
     notion.page("s", { parent: "smallds" });
@@ -1607,14 +1618,15 @@ describe("databases", () => {
     }
     const times = (id: string) => notion.reads.filter((read) => read === id).length;
     expect(times("s")).toBe(3);
-    expect(new Set(notion.reads).size).toBe(10_002);
+    expect(new Set(notion.reads).size).toBe(LARGE + 1);
   });
 });
 
 describe("both sources", () => {
   it("find a page that moved into a large database at the next pass", async () => {
+    lowerLimits();
     notion.database("big");
-    for (let n = 0; n < 10_001; n++) {
+    for (let n = 0; n < LARGE; n++) {
       notion.page(`t${n}`, { parent: "bigds", body: "", created: START - n * 1000 });
     }
     notion.page("x");
