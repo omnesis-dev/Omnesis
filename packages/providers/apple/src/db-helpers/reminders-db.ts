@@ -27,7 +27,7 @@ import {
   type Db,
 } from "./internal.js";
 import type { SnapshotGap } from "@omnesis/source-sdk";
-import type { RemindersStoreInfo } from "../types.js";
+import type { RemindersAccountKind, RemindersStoreInfo } from "../types.js";
 import type { AppleAccountResolver } from "../account-resolver.js";
 
 const log = createLogger("provider:apple:reminders-db");
@@ -172,16 +172,7 @@ export class RemindersDbHelper implements AppleDbLifecycle {
   count(): number {
     let total = 0;
     for (const [, db] of this.dbs) {
-      try {
-        const row = db
-          .prepare(
-            "SELECT COUNT(*) as count FROM ZREMCDREMINDER WHERE ZMARKEDFORDELETION != 1 OR ZMARKEDFORDELETION IS NULL",
-          )
-          .get() as { count: number };
-        total += row.count;
-      } catch {
-        // skip
-      }
+      total += countLive(db);
     }
     return total;
   }
@@ -208,9 +199,15 @@ export class RemindersDbHelper implements AppleDbLifecycle {
         accountEmail = accounts.get(accountUuid);
       }
 
-      // Fallback: if this is the only iCloud store and we have a
-      // primary account, use it.
-      if (!accountEmail && accountUuid && accounts.size === 1) {
+      // With one account on this Mac, an iCloud store whose UUID is not listed
+      // is still that account's. Stores of any other kind are not.
+      const accountKind = readAccountKind(db);
+      if (
+        !accountEmail &&
+        accountUuid &&
+        accounts.size === 1 &&
+        (accountKind === "icloud" || accountKind === "unknown")
+      ) {
         accountEmail = accounts.values().next().value ?? undefined;
       }
 
@@ -219,6 +216,8 @@ export class RemindersDbHelper implements AppleDbLifecycle {
         db,
         accountEmail: accountEmail ?? undefined,
         accountUuid: accountUuid ?? undefined,
+        accountKind,
+        liveReminders: countLive(db),
       });
 
       log.debug(`Reminders store ${filename}`, {
@@ -229,4 +228,64 @@ export class RemindersDbHelper implements AppleDbLifecycle {
 
     return results;
   }
+}
+
+function countLive(db: Db): number {
+  try {
+    const row = db
+      .prepare(
+        "SELECT COUNT(*) as count FROM ZREMCDREMINDER WHERE ZMARKEDFORDELETION != 1 OR ZMARKEDFORDELETION IS NULL",
+      )
+      .get() as { count: number };
+    return row.count;
+  } catch {
+    return 0;
+  }
+}
+
+/** `ZTYPE` of a store's account row. */
+const ICLOUD_ACCOUNT = 2;
+const INTERNAL_ACCOUNT = 5;
+
+function readAccountKind(db: Db): RemindersAccountKind {
+  try {
+    const row = db
+      .prepare(
+        `SELECT ZTYPE AS type FROM ZREMCDOBJECT
+         WHERE Z_ENT = (SELECT Z_ENT FROM Z_PRIMARYKEY WHERE Z_NAME = 'REMCDAccount')
+           AND ZTYPE IS NOT NULL
+         ORDER BY Z_PK LIMIT 1`,
+      )
+      .get() as { type: number } | undefined;
+    if (!row) return "unknown";
+    if (row.type === ICLOUD_ACCOUNT) return "icloud";
+    return row.type === INTERNAL_ACCOUNT ? "internal" : "other";
+  } catch {
+    return "unknown";
+  }
+}
+
+/**
+ * The store a source reads: the one of its own account, else an iCloud one,
+ * else the one with the most reminders. Never a store macOS keeps for itself,
+ * which can sort first and hold reminders the owner did not write.
+ */
+export function chooseRemindersStore(
+  stores: readonly RemindersStoreInfo[],
+  accountId: string,
+): RemindersStoreInfo | undefined {
+  const rank = (store: RemindersStoreInfo): number =>
+    store.accountEmail?.toLowerCase() === accountId.toLowerCase()
+      ? 2
+      : store.accountKind === "icloud"
+        ? 1
+        : 0;
+  return stores
+    .filter((store) => store.accountKind !== "internal")
+    .sort(
+      (a, b) =>
+        rank(b) - rank(a) ||
+        b.liveReminders - a.liveReminders ||
+        (a.filename < b.filename ? -1 : 1),
+    )[0];
 }

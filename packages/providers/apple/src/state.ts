@@ -73,6 +73,7 @@ export const appleContactsStateSpec: SourceStateSpec<AppleContactsSyncCursor> = 
 
 export const appleRemindersStateSpec: SourceStateSpec<AppleRemindersSyncCursor> = {
   version: 1,
+  minorVersion: 1,
   decode: (value) => (isAppleRemindersSyncCursor(value) ? value : null),
   // Reminders has no corpus-wide snapshot at all — deletion rides entirely on
   // `ZMARKEDFORDELETION`, a flag the store sets on the row itself. A

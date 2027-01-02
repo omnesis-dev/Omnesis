@@ -11,6 +11,8 @@ import {
   resolveAttachmentConfig,
 } from "@omnesis/core";
 import { defineProvider, withFilterLists } from "@omnesis/source-sdk";
+import { SourceId, parseSourceId } from "@omnesis/types";
+import { chooseRemindersStore } from "./db-helpers/reminders-db.js";
 import { appleStorePermissions } from "./permissions.js";
 import { IMESSAGE_CHAT_FIELD } from "./imessage-chat-list.js";
 import { unavailableStorePage } from "./store-unavailable.js";
@@ -368,20 +370,20 @@ export default defineProvider<AppleContext>({
       ],
       async create({ sourceId, providerId, dataCutoff, sourceConfig, host }, ctx) {
         // Reminders is bound to one store's open handle, unlike the sources
-        // that re-read their database each cycle. A store that is locked or
-        // unreadable now may open later, so binding is retried on every sync
-        // rather than settled once at instantiation.
+        // that re-read their database each cycle. macOS keeps a store per
+        // account, and the right one may be locked, empty or absent now and
+        // there later, so the choice is made again on every sync. A store the
+        // scan could not read names itself in the collector's log.
         let boundPath: string | undefined;
+        let source: AppleRemindersSource | null = null;
         const bind = (): AppleRemindersSource | null => {
-          // Reminders uses multiple stores — pick the first non-empty one matching this sourceId,
-          // or fall back to the first store available. A store the scan could
-          // not read names itself in the collector's log as it is skipped.
-          const stores = ctx.provider.getRemindersStoresWithAccounts();
-          if (stores.length === 0) return null;
-
-          // Use the first store for now (multi-store support comes via multiple source instances)
-          const store = stores[0];
+          const store = chooseRemindersStore(
+            ctx.provider.getRemindersStoresWithAccounts(),
+            parseSourceId(SourceId(sourceId)).accountId,
+          );
+          if (!store) return source;
           const fullPath = join(ctx.provider.remindersDirFilePath, store.filename);
+          if (source && boundPath === fullPath) return source;
           boundPath = fullPath;
           log.info(`Registered Reminders source: ${sourceId} (${store.filename})`);
           return new AppleRemindersSource(store.db, {
@@ -393,9 +395,9 @@ export default defineProvider<AppleContext>({
           });
         };
 
-        let source = bind();
+        source = bind();
         const sync = async (cursor: SyncCursor | null, opts?: SyncOptions): Promise<SyncResult> => {
-          source ??= bind();
+          source = bind();
           if (!source) {
             // No store to read. If a denial or a lock is why, that is this
             // source's failure to report — a Mac with no Reminders store at

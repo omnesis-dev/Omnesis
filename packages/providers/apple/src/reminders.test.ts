@@ -206,6 +206,34 @@ describe("AppleRemindersSource", () => {
     expect(doc.sourceCreatedAt).toBe("2024-03-08T00:00:00.000Z");
   });
 
+  test.each([
+    ["names another store", { store: "Data-other.sqlite" }],
+    ["names no store", {}],
+  ])("a position that %s has this store read from its start", async (_, named) => {
+    for (const [pk, deleted] of [
+      [1, 0],
+      [2, 1],
+    ]) {
+      insertReminder(testDb, {
+        pk,
+        identifier: `AABB0011223344556677889900AABB0${pk}`,
+        title: `Reminder ${pk}`,
+        creationDate: TS_2024_03_08,
+        lastModifiedDate: TS_2024_03_08,
+        listPk: 2,
+      });
+      testDb
+        .prepare("UPDATE ZREMCDREMINDER SET ZMARKEDFORDELETION = ? WHERE Z_PK = ?")
+        .run(deleted, pk);
+    }
+
+    const result = await source.sync({ lastModifiedTimestamp: TS_2024_03_09, ...named });
+    expect(result.documents.map((d) => d.title)).toEqual(["Reminder 1"]);
+    expect(result.deletedExternalIds).toEqual(["AABB0011223344556677889900AABB02"]);
+    expect(result.cursor).toMatchObject({ store: "Data-test.sqlite" });
+    expect((await source.sync(result.cursor)).documents).toEqual([]);
+  });
+
   test("two Mac stores converge on cloud reminder identity despite different local row ids", async () => {
     const identifier = "AABB0011223344556677889900AABB77";
     insertReminder(testDb, {

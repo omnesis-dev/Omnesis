@@ -20,7 +20,7 @@ import {
   type ReminderAttachment,
 } from "./reminder-attachments.js";
 import { release } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 
 const log = createLogger("source:apple-reminders");
 
@@ -93,6 +93,8 @@ export class AppleRemindersSource {
   private hashtagSchema: { fkColumn: string } | null | undefined = undefined;
 
   private readonly attachments: AttachmentReading | undefined;
+  /** File name of the store, which a cursor names as the one it belongs to. */
+  private readonly store: string;
   /** Where Reminders keeps attached files: beside the folder of its stores. */
   private readonly filesDir: string;
 
@@ -112,6 +114,7 @@ export class AppleRemindersSource {
     this.watchPaths = [opts.dbPath, `${opts.dbPath}-wal`];
     this.dataCutoff = opts.dataCutoff;
     this.attachments = opts.attachments;
+    this.store = basename(opts.dbPath);
     this.filesDir = join(dirname(opts.dbPath), "..", "Files");
 
     const { accountId } = parseSourceId(this.id);
@@ -228,7 +231,12 @@ export class AppleRemindersSource {
   }
 
   async sync(cursor: SyncCursor | null, opts?: SyncOptions): Promise<SyncResult> {
-    const state = validateAppleRemindersSyncCursor(cursor);
+    const previous = validateAppleRemindersSyncCursor(cursor);
+    // A position in another store would hide every older change in this one.
+    const restarted = previous !== null && previous.store !== this.store;
+    const state = restarted
+      ? { lastModifiedTimestamp: 0, attachments: previous.attachments }
+      : previous;
     const lastModified = state?.lastModifiedTimestamp ?? 0;
     const lastModifiedPk = state?.lastModifiedPk ?? 0;
 
@@ -303,7 +311,8 @@ export class AppleRemindersSource {
     // - Use `>= cursor` to cover the boundary — `>` lost an entry that
     //   matched the cursor exactly (rare but real on a same-millisecond
     //   modification).
-    // - Skip on bootstrap (`lastModified === 0`): with no cursor every
+    // - Skip on bootstrap (`lastModified === 0`), unless an earlier cursor
+    //   exists but belongs to another store: with no cursor at all, every
     //   trashed reminder matches and gets emitted as a fake delete even
     //   though the gateway has nothing to remove. The snapshot reconcile
     //   path (when wired up) handles real delete
@@ -316,7 +325,7 @@ export class AppleRemindersSource {
     //   remain, the cursor must stay pinned to the keyset frontier, or a
     //   deletion at a higher timestamp would skip not-yet-paged present rows.
     const deletedRows =
-      lastModified === 0
+      lastModified === 0 && !restarted
         ? []
         : (this.db
             .prepare(
@@ -376,6 +385,7 @@ export class AppleRemindersSource {
       cursor: {
         lastModifiedTimestamp: maxModified,
         lastModifiedPk: maxModifiedPk,
+        store: this.store,
         cycleQueueTotal: hasMore ? totalReminders : undefined,
         cycleProcessed: hasMore ? processed : undefined,
         ...(attachments && Object.keys(attachments).length > 0 ? { attachments } : {}),
