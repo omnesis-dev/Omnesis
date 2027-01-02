@@ -31,8 +31,10 @@ import {
   isNoAnswer,
   isTrashed,
   lookUpPage,
+  markStale,
   plainId,
   sameEdit,
+  staleIds,
   standingOf,
   unreadableIssues,
   type Ledger,
@@ -51,6 +53,7 @@ import {
   type PageContent,
 } from "./client.js";
 import { propertyFiles } from "./files.js";
+import { Holders, type Place } from "./holders.js";
 import { StepLimit } from "./step-limit.js";
 import type { AttachedFiles, FileBudget, NotionFileReader } from "./file-reader.js";
 import type {
@@ -171,6 +174,9 @@ export class NotionDatabasesSource {
   private now: () => number;
   private files?: NotionFileReader;
   private readonly movedIn: Set<string>;
+  private readonly holders: Holders;
+  /** The rows the sync under way has taken on to read again. */
+  private claimed: string[] = [];
   private readonly fullListingRows: number;
   private readonly rereadsPerPass: number;
   /** Titles of the rows seen so far, by id, to name what a relation points at. */
@@ -191,6 +197,8 @@ export class NotionDatabasesSource {
       files?: NotionFileReader;
       /** Data sources the pages source has seen a page move into. */
       movedIn?: Set<string>;
+      /** Which page or row shows which; shared with the pages source. */
+      holders?: Holders;
       /** Instead of `FULL_LISTING_ROWS`, for tests. */
       fullListingRows?: number;
       /** Instead of `REREADS_PER_PASS`, for tests. */
@@ -206,6 +214,7 @@ export class NotionDatabasesSource {
     this.now = opts.nowFn ?? Date.now;
     this.files = opts.files;
     this.movedIn = opts.movedIn ?? new Set();
+    this.holders = opts.holders ?? new Holders();
     this.fullListingRows = opts.fullListingRows ?? FULL_LISTING_ROWS;
     this.rereadsPerPass = opts.rereadsPerPass ?? REREADS_PER_PASS;
   }
@@ -224,6 +233,7 @@ export class NotionDatabasesSource {
     cursor: NotionDatabasesCursor | null,
     opts?: SyncOptions,
   ): Promise<StructuredSyncResult<NotionDatabasesCursor>> {
+    this.claimed = [];
     try {
       const budget = await this.files?.begin(opts?.run);
       const result = await this.runSyncStructured(cursor, budget, opts?.signal);
@@ -243,6 +253,7 @@ export class NotionDatabasesSource {
         issues: [...(result.issues ?? []), ...this.files.issues()],
       };
     } catch (err) {
+      this.holders.giveBack(this.claimed);
       if (opts?.signal?.aborted) throw err;
       throw mapNotionApiError(err);
     }
@@ -385,10 +396,8 @@ export class NotionDatabasesSource {
     this.titles.set(id, title);
     if (before === undefined || before === title) return;
     for (const [row, home] of this.relatedFrom.get(id) ?? []) {
-      const entry = home === table ? ledger[row] : others[home]?.[row];
-      if (entry === undefined || entry.startsWith(UNREAD)) continue;
-      if (home === table) ledger[row] = UNREAD;
-      else others[home] = { ...others[home], [row]: UNREAD };
+      if (home === table) markStale(ledger, row);
+      else if (others[home]) markStale((others[home] = { ...others[home] }), row);
     }
   }
 
@@ -511,6 +520,17 @@ export class NotionDatabasesSource {
     const known = new Set(newDatabases.map((d) => d.id));
     const now = this.now();
     const { rows } = gone;
+    // The first pass has the pages read anyway.
+    if (currentCursor.lastSyncTime !== undefined) {
+      await this.touchHolders(currentCursor.previousDatabases ?? [], newDatabases, gone.unsettled);
+    }
+    for (const [table, ledger] of Object.entries(rows)) {
+      const stale = this.holders.claim((id) => ledger[id] !== undefined);
+      if (stale.length === 0) continue;
+      this.claimed.push(...stale);
+      rows[table] = { ...ledger };
+      for (const id of stale) markStale(rows[table], id);
+    }
     const missingSince: Record<string, string> = {};
     for (const id of [...(currentCursor.missingDatabaseIds ?? []), ...gone.missing]) {
       if (known.has(id)) continue;
@@ -689,6 +709,23 @@ export class NotionDatabasesSource {
       }
     }
     return found.map((db) => ({ ...db, id: names.get(db.dataSourceId ?? "") ?? db.id }));
+  }
+
+  /** Have the pages read again that show a database which came, went, moved or was renamed. */
+  private async touchHolders(
+    before: readonly DatabaseMeta[],
+    now: readonly DatabaseMeta[],
+    unsettled: readonly DatabaseMeta[] = [],
+  ): Promise<void> {
+    const old = new Map(before.map((db) => [db.id, db]));
+    for (const db of now) {
+      const was = old.get(db.id);
+      old.delete(db.id);
+      if (was && was.title === db.title && isSamePlace(was.place, db.place)) continue;
+      await this.holders.changed(this.client, db.id, db.place);
+    }
+    for (const { id } of unsettled) old.delete(id);
+    for (const db of old.values()) await this.holders.changed(this.client, db.id, db.place);
   }
 
   /**
@@ -996,6 +1033,7 @@ export class NotionDatabasesSource {
         return;
       }
       limit.succeeded();
+      this.holders.learn(id, content.children);
       const row = await this.renderRow(page, content, { ...db, title }, budget, signal);
       documents.push(row.parent, ...row.documents);
       deletedExternalIds.push(...row.deletedExternalIds);
@@ -1078,12 +1116,16 @@ export class NotionDatabasesSource {
       }
       const all = new Set([...(cursor.listedRows ?? []), ...listedRows]);
       // What a full listing left out. A listing of the edited rows shows
-      // nothing of the others, so those whose turn has come are asked for.
+      // nothing of the others, so those that show an old title and those whose
+      // turn has come are asked for.
       const absent =
         walk.settling ??
         (walk.full
           ? Object.keys(ledger).filter((id) => !all.has(id))
-          : dueIds(ledger).slice(0, Math.max(0, rereadsLeft)));
+          : [
+              ...staleIds(ledger).slice(0, this.rereadsPerPass),
+              ...dueIds(ledger).slice(0, Math.max(0, rereadsLeft)),
+            ]);
       for (const [index, id] of absent.entries()) {
         if (limit.reached) {
           return pause(limit.reached, {
@@ -1512,12 +1554,18 @@ function endOfPass(cursor: NotionDatabasesCursor): Partial<NotionDatabasesCursor
   };
 }
 
+/** Whether two listings put a database in the same place, as far as they say. */
+function isSamePlace(was: Place | undefined, now: Place | undefined): boolean {
+  return !was || !now || (was.page_id === now.page_id && was.block_id === now.block_id);
+}
+
 function metaOf(source: DataSourceObjectResponse): DatabaseMeta {
   return {
     id: source.parent.database_id ?? source.id,
     dataSourceId: source.id,
     title: extractDatabaseTitle(source),
     lastEditedTime: source.last_edited_time,
+    place: source.database_parent,
   };
 }
 

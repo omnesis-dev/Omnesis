@@ -24,6 +24,7 @@ import {
 import { NotionClient } from "./client.js";
 import { NotionPagesSource } from "./pages.js";
 import { NotionDatabasesSource } from "./databases.js";
+import { Holders } from "./holders.js";
 import { skipQuietSteps } from "./quiet-steps.js";
 import { NotionFileReader } from "./file-reader.js";
 import { NotionFileStore } from "./file-store.js";
@@ -113,6 +114,15 @@ function movedInto(accountId: string): Set<string> {
   const moved = movedIntoDatabases.get(accountId) ?? new Set<string>();
   movedIntoDatabases.set(accountId, moved);
   return moved;
+}
+
+/** Which page shows which sub-pages and databases, by workspace. */
+const holders = new Map<string, Holders>();
+
+function holdersOf(accountId: string): Holders {
+  const known = holders.get(accountId) ?? new Holders();
+  holders.set(accountId, known);
+  return known;
 }
 
 // ── Provider Definition ──────────────────────────────────────────────
@@ -275,6 +285,7 @@ export default defineProvider<NotionContext>({
           fileReader("page-files", { host, sourceConfig }),
           () => (databasesSources.get(ctx.accountId) ?? 0) > 0,
           (dataSourceId) => movedInto(ctx.accountId).add(dataSourceId),
+          holdersOf(ctx.accountId),
         );
         // Surface the icon at the runtime instance level too. The
         // collector only ships instance-level icons to the gateway's
@@ -331,6 +342,7 @@ export default defineProvider<NotionContext>({
             selfUserId: ctx.selfUserId,
             files: fileReader("row-files", { host, sourceConfig }),
             movedIn: movedInto(ctx.accountId),
+            holders: holdersOf(ctx.accountId),
           },
         );
         countDatabasesSource(ctx.accountId, 1);

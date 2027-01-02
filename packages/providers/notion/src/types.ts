@@ -4,6 +4,7 @@
 import { isSnapshotLedger, makeCursorValidator } from "@omnesis/source-sdk";
 import type { SnapshotLedger, SyncCursor } from "@omnesis/source-sdk";
 import type { NotionClient } from "./client.js";
+import type { Place } from "./holders.js";
 import type { Ledger } from "./ledger.js";
 
 // ── Provider Context ────────────────────────────────────────────────
@@ -130,6 +131,8 @@ export interface DatabaseMeta {
   dataSourceId?: string;
   title: string;
   lastEditedTime: string;
+  /** Where it was listed; a page shows the databases on it by title. */
+  place?: Place;
 }
 
 /** Backoff state for a database that returned 404/403 transiently. */

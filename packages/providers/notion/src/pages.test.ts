@@ -92,6 +92,7 @@ function buildClient(responses: SearchResponse[]): { client: NotionClient; calls
         links: [],
         mentionedUserIds: [],
         files: [],
+        children: [],
         complete: true,
       };
     },
@@ -473,7 +474,14 @@ describe("NotionPagesSource — a page Notion will not return", () => {
       async getPageContent(id: string) {
         if (id === unreadable) throw err();
         fetched.push(id);
-        return { markdown: `# ${id}`, links: [], mentionedUserIds: [], files: [], complete: true };
+        return {
+          markdown: `# ${id}`,
+          links: [],
+          mentionedUserIds: [],
+          files: [],
+          children: [],
+          complete: true,
+        };
       },
     } as unknown as NotionClient;
     return { client, fetched };

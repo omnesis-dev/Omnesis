@@ -11,6 +11,7 @@
 import { APIErrorCode, APIResponseError, RequestTimeoutError } from "@notionhq/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ProviderId, SourceId } from "@omnesis/types";
+import { Holders } from "./holders.js";
 import { NotionDatabasesSource } from "./databases.js";
 import { NotionPagesSource } from "./pages.js";
 import { skipQuietSteps } from "./quiet-steps.js";
@@ -46,6 +47,8 @@ interface FakePage {
   title: string;
   /** A page's id, a data source's id, or nothing at the top of the workspace. */
   parent?: string;
+  /** It is in a column of that page, which Notion then names as its parent. */
+  inColumn?: boolean;
   body: string;
   created: number;
   edited: number;
@@ -60,6 +63,7 @@ interface FakeSource {
   id: string;
   databaseId: string;
   parent?: string;
+  inColumn?: boolean;
   title: string;
   properties: Record<string, Record<string, unknown>>;
   trashed?: boolean;
@@ -112,6 +116,17 @@ class Workspace {
       ? this.inTrash(this.pages.get(item.parent) ?? this.sources.get(item.parent))
       : false;
   }
+  private placeOn({ parent, inColumn }: FakePage | FakeSource) {
+    return inColumn
+      ? { type: "block_id", block_id: `column:${parent}` }
+      : { type: "page_id", page_id: parent };
+  }
+  private childrenOf(id: string) {
+    return [
+      ...[...this.pages.values()].map((page) => ({ ...page, kind: "page" })),
+      ...[...this.sources.values()].map((db) => ({ ...db, id: db.databaseId, kind: "database" })),
+    ].filter((item) => item.parent === id && !item.gone && !item.trashed);
+  }
   private describePage(page: FakePage) {
     const source = page.parent ? this.sources.get(page.parent) : undefined;
     return {
@@ -127,7 +142,7 @@ class Workspace {
       parent: source
         ? { type: "data_source_id", data_source_id: source.id, database_id: source.databaseId }
         : page.parent
-          ? { type: "page_id", page_id: page.parent }
+          ? this.placeOn(page)
           : { type: "workspace", workspace: true },
       properties: {
         Name: { id: "title", type: "title", title: richText(page.title) },
@@ -153,6 +168,9 @@ class Workspace {
       archived: this.inTrash(source),
       in_trash: this.inTrash(source),
       parent: { type: "database_id", database_id: source.databaseId },
+      database_parent: source.parent
+        ? this.placeOn(source)
+        : { type: "workspace", workspace: true },
       created_by: { object: "user", id: "u1" },
       last_edited_by: { object: "user", id: "u1" },
     };
@@ -205,7 +223,22 @@ class Workspace {
       if (status === 400) throw error(APIErrorCode.ValidationError, status);
       if (status === 403) throw error(APIErrorCode.RestrictedResource, status);
       if (status === 500) throw error(APIErrorCode.InternalServerError, status);
-      return { markdown: page.body, links: [], mentionedUserIds: [], files: [], complete: true };
+      const children = this.childrenOf(id);
+      return {
+        markdown: [page.body, ...children.map((c) => `[child ${c.kind}: ${c.title}]`)].join("\n"),
+        links: [],
+        mentionedUserIds: [],
+        files: [],
+        children: children.map((child) => child.id),
+        complete: true,
+      };
+    },
+    // A column is in a list of columns, and that is on the page.
+    getBlockParent: async (id: string) => {
+      const [kind, page] = id.split(":");
+      return kind === "column"
+        ? { type: "block_id", block_id: `columns:${page}` }
+        : { type: "page_id", page_id: page };
     },
     getDatabase: async (_id: string, dataSourceId: string) => {
       const source = this.sources.get(dataSourceId);
@@ -318,7 +351,11 @@ const pages = (
   initial: NotionPagesCursor | null = null,
   databasesAreRead?: () => boolean,
   files?: NotionFileReader,
-  { dataCutoff, movedIn }: { dataCutoff?: string; movedIn?: Set<string> } = {},
+  {
+    dataCutoff,
+    movedIn,
+    holders,
+  }: { dataCutoff?: string; movedIn?: Set<string>; holders?: Holders } = {},
 ) => {
   const source = new NotionPagesSource(
     notion.client,
@@ -330,6 +367,7 @@ const pages = (
     files,
     databasesAreRead,
     (id) => movedIn?.add(id),
+    holders,
   );
   return runner<NotionPagesCursor, SyncResult>((cursor) => source.sync(cursor), initial);
 };
@@ -337,6 +375,7 @@ const databases = (
   initial: NotionDatabasesCursor | null = null,
   files?: NotionFileReader,
   movedIn?: Set<string>,
+  holders?: Holders,
 ) => {
   const source = new NotionDatabasesSource(
     notion.client,
@@ -344,7 +383,7 @@ const databases = (
     providerId,
     undefined,
     users,
-    { files, movedIn, ...limits },
+    { files, movedIn, holders, ...limits },
   );
   return runner<NotionDatabasesCursor, StructuredSyncResult>(
     (cursor) => source.syncStructured(cursor),
@@ -1220,6 +1259,28 @@ describe("databases", () => {
     expect([...notion.reads].sort()).toEqual(["f1", "p1", "p3", "t1"]);
   });
 
+  it("shows a row's new name in the related rows of a large database", async () => {
+    lowerLimits();
+    notion.database("projects");
+    notion.page("p1", { parent: "projectsds", title: "Alder" });
+    notion.database("tasks");
+    for (let n = 0; n < LARGE; n++) {
+      notion.page(`t${n}`, { parent: "tasksds", body: "", created: START - n * 1000 });
+    }
+    notion.pages.get("t5")!.values = {
+      Project: { id: "Project", type: "relation", relation: [{ id: "p1" }] },
+    };
+    later(HOUR);
+    const source = databases();
+    await source.pass();
+    notion.edit("p1", { title: "Maple" });
+    for (let pass = 0; pass < 2; pass++) {
+      later(HOUR);
+      await source.pass();
+    }
+    expect(stored.get("row-t5")?.content).toContain("| Project | Maple |");
+  });
+
   it("clears the table of a trashed database whose rows it has no record of", async () => {
     notion.database("tasks");
     notion.database("new");
@@ -1672,6 +1733,113 @@ describe("databases", () => {
     const times = (id: string) => notion.reads.filter((read) => read === id).length;
     expect(times("s")).toBe(3);
     expect(new Set(notion.reads).size).toBe(LARGE + 1);
+  });
+});
+
+describe("a page that shows others by title", () => {
+  const body = (id: string) => stored.get(id)?.content;
+  const both = () => {
+    const holders = new Holders();
+    const pageSource = pages(null, undefined, undefined, { holders });
+    const databaseSource = databases(null, undefined, undefined, holders);
+    return async () => {
+      later(30 * MINUTE);
+      await pageSource.pass();
+      await databaseSource.pass();
+    };
+  };
+
+  it.each([false, true])("follows a database on it (in a column: %s)", async (inColumn) => {
+    notion.page("home", { body: "" });
+    notion.page("other", { body: "" });
+    notion.database("ledger", { parent: "home", inColumn });
+    const pass = both();
+    await pass();
+    await pass();
+    expect(body("page-home")).toContain("[child database: ledger]");
+
+    notion.sources.get("ledgerds")!.title = "Accounts";
+    await pass();
+    await pass();
+    expect(body("page-home")).toContain("[child database: Accounts]");
+
+    notion.sources.get("ledgerds")!.parent = "other";
+    await pass();
+    await pass();
+    expect(body("page-home")).not.toContain("Accounts");
+    expect(body("page-other")).toContain("[child database: Accounts]");
+
+    notion.database("late", { parent: "home", inColumn });
+    await pass();
+    await pass();
+    expect(body("page-home")).toContain("[child database: late]");
+
+    notion.sources.get("ledgerds")!.trashed = true;
+    await pass();
+    await pass();
+    expect(body("page-other")).not.toContain("Accounts");
+  });
+
+  it.each([false, true])("follows a page on it (in a column: %s)", async (inColumn) => {
+    notion.page("home", { body: "" });
+    notion.page("other", { body: "" });
+    notion.page("kid", { parent: "home", inColumn });
+    notion.database("tasks");
+    const pass = both();
+    await pass();
+    await pass();
+
+    notion.edit("kid", { title: "Grown" });
+    await pass();
+    await pass();
+    expect(body("page-home")).toContain("[child page: Grown]");
+
+    notion.pages.get("kid")!.parent = "other";
+    await pass();
+    await pass();
+    expect(body("page-home")).not.toContain("Grown");
+    expect(body("page-other")).toContain("[child page: Grown]");
+
+    Object.assign(notion.pages.get("kid")!, { parent: "tasksds", inColumn: false });
+    await pass();
+    await pass();
+    expect(body("page-other")).not.toContain("Grown");
+  });
+
+  it.each([1, LARGE])("follows a page on a row, in a database of %i", async (size) => {
+    lowerLimits();
+    notion.database("tasks");
+    for (let n = 0; n < size; n++) {
+      notion.page(`t${n}`, { parent: "tasksds", body: "", created: START - n * 1000 });
+    }
+    notion.page("kid", { parent: "t0" });
+    const pass = both();
+    await pass();
+    await pass();
+    notion.edit("kid", { title: "Grown" });
+    await pass();
+    await pass();
+    expect(body("row-t0")).toContain("[child page: Grown]");
+  });
+
+  it("is not forgotten by a sync that fails", async () => {
+    notion.page("home", { body: "" });
+    notion.database("ledger", { parent: "home" });
+    const holders = new Holders();
+    const pageSource = pages(null, undefined, undefined, { holders });
+    const databaseSource = databases(null, undefined, undefined, holders);
+    later(HOUR);
+    await pageSource.pass();
+    await databaseSource.pass();
+    notion.sources.get("ledgerds")!.title = "Accounts";
+    later(30 * MINUTE);
+    await databaseSource.pass();
+    const read = notion.client.getPageContent;
+    notion.client.getPageContent = () => Promise.reject(error(APIErrorCode.RateLimited, 429));
+    await expect(pageSource.pass()).rejects.toMatchObject({ kind: "rate-limit" });
+    notion.client.getPageContent = read;
+    await pageSource.pass();
+    expect(body("page-home")).toContain("[child database: Accounts]");
   });
 });
 
