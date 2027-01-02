@@ -322,10 +322,27 @@ it("shares the byte budget across pages but leaves room for a small independent 
   expect(read()).toEqual(first);
 });
 
+it.each(["removed_sources", "removed_documents"])(
+  "declines reads without the keys needed to check %s",
+  (table) => {
+    const store = new Database(":memory:");
+    try {
+      store.exec(`CREATE TABLE documents(id TEXT PRIMARY KEY, content TEXT);
+      INSERT INTO documents VALUES ('tiny','Ready');
+      CREATE TABLE ${table}(id TEXT PRIMARY KEY);`);
+      expect(orientationSourceBudget(store, () => {})("tiny")).toBe(false);
+    } finally {
+      store.close();
+    }
+  },
+);
+
 it("counts titles and metadata and limits the number of tiny reads independently of byte size", () => {
   original("big_title", recent);
   original("big_meta", recent);
   original("removed", recent);
+  original("pending", recent);
+  db.exec("INSERT INTO removed_sources(id,removed_at) VALUES ('fixture:pending',1)");
   original("tiny", recent);
   db.exec(`INSERT INTO removed_documents(provider_id,source_id,external_id,removed_at)
     VALUES ('fixture','fixture:removed','removed',1)`);
@@ -337,6 +354,7 @@ it("counts titles and metadata and limits the number of tiny reads independently
   expect(admit("big_title")).toBe(false);
   expect(admit("big_meta")).toBe(false);
   expect(admit("removed")).toBe(false);
+  expect(admit("pending")).toBe(false);
   expect(admit("missing")).toBe(false);
   for (let i = 0; i < 64; i++) expect(admit("tiny")).toBe(true);
   expect(admit("tiny")).toBe(false);

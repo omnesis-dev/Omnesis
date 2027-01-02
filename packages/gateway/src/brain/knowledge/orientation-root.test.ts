@@ -31,7 +31,7 @@ function seed(
   options: {
     crossLinks?: string[];
     projects?: true | number;
-    directTour?: boolean;
+    rootRefs?: Record<string, string[]>;
     padSources?: boolean;
     nested?: boolean;
   } = {},
@@ -79,7 +79,10 @@ function seed(
     });
     const facts = lines.map((text, i) => ({ id: id + i, refs: ["source:" + source], text }));
     publish(id, facts, "wiki", title);
-    return facts.map((fact) => ({ ...fact, refs: [`wiki:${id}#claim:${fact.id}`] }));
+    return facts.map((fact) => ({
+      ...fact,
+      refs: options.rootRefs?.[fact.id] ?? [`wiki:${id}#claim:${fact.id}`],
+    }));
   }
   const tiles = topic(
     "kiln",
@@ -89,7 +92,6 @@ function seed(
   if (options.nested)
     tiles[0]!.text = 'Tile 0 <claim id="heat" refs="wiki:kiln#claim:kiln0">is cooling.</claim>';
   if (options.crossLinks) tiles[0]!.refs.push(...options.crossLinks);
-  if (options.directTour) tour[0]!.refs = ["source:theatre-note"];
   const projects = options.projects
     ? gallery
         .slice(0, options.projects === true ? undefined : options.projects)
@@ -183,6 +185,77 @@ it("preserves the whole overview when all sixteen observations fit", () => {
   expect(text).not.toContain('"partial"');
   expect(text).toContain("Tile 14 is cooling.\\n\\n" + touring);
   expect(linked).toEqual(new Set(["wiki:kiln", "wiki:theatre"]));
+});
+
+it.each([false, true])(
+  "keeps two subjects under a tight budget (direct original: %s)",
+  (directTour) => {
+    seed(12, [], directTour ? { rootRefs: { theatre0: ["source:theatre-note"] } } : {});
+    const short = overview(430);
+    expect(short.text).toContain("Tile 0 is cooling.");
+    expect(short.text).toContain(touring);
+    expect(short.text.length).toBeLessThanOrEqual(430);
+    const full = overview();
+    expect(full.text).toContain("Tile 11 is cooling.\\n\\n" + touring);
+    expect(full.linked.has("wiki:theatre")).toBe(!directTour);
+  },
+);
+
+it("links the reordered facts under a shared heading without dropping qualifications", () => {
+  seed(7, [{ id: "theatre0", attribution: "The stage manager", validUntil: 30 }]);
+  const view = overview();
+  const section = JSON.parse(view.text.split("\n").at(-1)!);
+  expect(section.topic).toEqual("overview");
+  expect(section.observations[1]).toEqual({
+    text: touring,
+    attribution: "The stage manager",
+    validUntil: 30,
+  });
+  expect(section.relatedPages).toEqual([
+    { ref: "wiki:kiln", title: "kiln", observationNumbers: [1, 3, 4, 5, 6, 7, 8] },
+    { ref: "wiki:theatre", title: "theatre", observationNumbers: [2] },
+  ]);
+  expect(view.validUntil).toEqual(30);
+  expect(overview(8000, 30).text).not.toMatch(/bicycle|theatre|stage manager/);
+});
+
+it("spends its proof budget on available originals when a source is being removed", () => {
+  seed(1, [], { projects: 4, padSources: true });
+  db.exec("INSERT INTO removed_sources(id,removed_at) VALUES('fixture:theatre',15)");
+  const { text, linked } = overview();
+  expect(text).not.toContain(touring);
+  expect(linked.has("wiki:theatre")).toBe(false);
+  expect(text).toContain("Tile 0 is cooling.");
+  for (const [, project] of gallery.slice(0, 4)) expect(text).toContain(project);
+});
+
+it("counts a direct original already supporting a displayed page only once", () => {
+  seed(12, [], { crossLinks: ["source:kiln-note"], rootRefs: { kiln1: ["source:kiln-note"] } });
+  const section = JSON.parse(overview(420).text.split("\n").at(-1)!);
+  expect(section.observations.slice(0, 2)).toMatchObject([
+    { text: "Tile 0 is cooling." },
+    { text: touring },
+  ]);
+});
+
+it("counts a matching page once when a second match also cites its original", () => {
+  seed(2, [], { projects: 14, rootRefs: { kiln1: ["wiki:kiln#claim:kiln1", "source:kiln-note"] } });
+  const view = overview(8000, 20, "Which tile is cooling?");
+  expect(view.text).toContain("Tile 0 is cooling.");
+  expect(view.text).not.toContain("Tile 1 is cooling.");
+  expect(view.text).toContain(gallery[13]![1]);
+});
+
+it("keeps both matching direct originals when more than sixteen subjects compete", () => {
+  seed(1, [], {
+    projects: true,
+    rootRefs: { theatre0: ["source:theatre-note"], project00: ["source:project0-note"] },
+  });
+  const view = overview(8000, 20, "Which puppet theatre and workshop panorama?");
+  expect(view.text).toContain(touring);
+  expect(view.text).toContain(gallery[0]![1]);
+  expect(view.linked.has("wiki:project0")).toBe(false);
+  expect(view.linked.has("wiki:theatre")).toBe(false);
 });
 
 it("keeps a later subject and its route when many earlier observations cite the same page", () => {
@@ -429,7 +502,7 @@ it("previews only the rendered overview and remaining directory, including quali
 });
 
 it("keeps a direct observation answering a question alongside page-backed subjects", () => {
-  seed(1, [], { projects: true, directTour: true });
+  seed(1, [], { projects: true, rootRefs: { theatre0: ["source:theatre-note"] } });
   const view = overview(8000, 20, "How does the puppet theatre tour?");
   expect(view.text).toContain(touring);
   expect(view.linked.has("wiki:kiln")).toBe(true);

@@ -3,8 +3,8 @@
 
 import { z } from "zod";
 import { isBrainExcludedSource } from "../source-exclusion.js";
-import { knowledgeDocumentColumns } from "./read-lookups.js";
-import { originalSizeSql, originalVisibilityClause } from "./storage-source-fence.js";
+import { knowledgeDocumentColumns, knowledgeTablePresent } from "./read-lookups.js";
+import { originalSizeSql, pendingRemovalClause } from "./storage-source-fence.js";
 import type { QualifiedKnowledgeSupport } from "./qualified-support.js";
 import type Database from "better-sqlite3";
 
@@ -22,11 +22,19 @@ export function orientationSourceBudget(
 ) {
   const size = originalSizeSql(db);
   const scoped = excludedSources.length > 0;
-  if (!size || (scoped && !knowledgeDocumentColumns(db).has("source_id"))) return () => false;
+  const columns = knowledgeDocumentColumns(db);
+  if (
+    !size ||
+    (!columns.has("source_id") && (scoped || knowledgeTablePresent(db, "removed_sources"))) ||
+    (knowledgeTablePresent(db, "removed_documents") &&
+      ["provider_id", "source_id", "external_id", "stream_id"].some((name) => !columns.has(name)))
+  )
+    return () => false;
   // The overview can reach an original through other pages, bypassing the
-  // brief's direct source shortlist. Check before charging or reading it.
+  // brief's direct source shortlist. Pending removals and exclusions must
+  // not spend the budget for the originals that can still be checked.
   const lookup = db.prepare<[string], { bytes: number; source?: string | null }>(
-    `SELECT ${size} AS bytes${scoped ? ",d.source_id AS source" : ""} FROM documents d WHERE d.id=?${originalVisibilityClause(db)}`,
+    `SELECT ${size} AS bytes${scoped ? ",d.source_id AS source" : ""} FROM documents d WHERE d.id=?${pendingRemovalClause(db)}`,
   );
   let remaining = MAX_VIEW_BYTES;
   let reads = MAX_VIEW_READS;

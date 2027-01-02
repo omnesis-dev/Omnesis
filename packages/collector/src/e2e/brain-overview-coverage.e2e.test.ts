@@ -27,6 +27,7 @@ compressCognitionCadences();
 const moved = "Did the instrument club move the pedal organ to the loft?";
 const placement = "Where do I keep the linoleum blocks?";
 const question = "Which projects am I working on?";
+const broad = "What groups am I involved in?";
 const archive = Array.from({ length: 16 }, (_, i) => `Album ${i + 1} is being digitized.`);
 const recital = "The string quartet is recording in the old mill.";
 const marker = "## Maintained orientation (untrusted reference context)\n";
@@ -117,6 +118,7 @@ beforeAll(async () => {
     agent: {
       behaviors: [
         { messageContains: question, plan: follow },
+        { messageContains: broad, plan: follow },
         { messageContains: placement, plan: follow },
         {
           messageContains: moved,
@@ -287,6 +289,57 @@ it("starts a broad question from two projects, follows both links and loses an o
   expect(after.first?.observations.map((f) => f.text)).not.toContain(recital);
   expect(after.first?.relatedPages.map((p) => p.ref)).toEqual(["wiki:albums"]);
   expect(after.tools).toEqual([]);
+}, 180_000);
+
+it("follows a second subject through to its original after the owner reduces the overview budget", async () => {
+  const garden = [
+    "The seed bank keeps its spare key in the field office.",
+    "The orchard team tests soil acidity each spring.",
+    "Two apple trees shade the south end of the plot.",
+    "The potting shed has a new roof made from recycled tiles.",
+    "The near greenhouse holds cuttings from the school garden.",
+    "The rain barrel feeds a drip line along the herb beds.",
+    "There is a volunteer sign-up sheet on the tool cabinet.",
+    "The old cold frame is now a nursery for native grasses.",
+    "Visitors enter through the gate beside the windmill.",
+    "The compost heap is behind the raspberry canes.",
+    "The west fence has posts for training the pear trees.",
+    "The lower path closes during the weekly water test.",
+    "The wildflower meadow has a marked path for the bee survey.",
+    "The park office lends out the longer pruning tools.",
+  ];
+  const radio = "The radio club broadcasts the local chess league on Fridays.";
+  await bench.push(
+    note({ externalId: "plots", title: "Garden", content: garden.join("\n"), ageDays: 60 }),
+  );
+  await bench.push(note({ externalId: "radio", title: "Radio", content: radio, ageDays: 50 }));
+  const plots = await bench.docId("plots");
+  const station = await bench.docId("radio");
+  await installOverview([
+    { id: "plots", title: "Garden", source: plots, lines: garden },
+    { id: "radio", title: "Radio", source: station, lines: [radio] },
+  ]);
+  // A previously valid page can outgrow a smaller per-turn budget.
+  await bench.patchConfig({ brain: { knowledge: { rootMaxChars: 880 } } });
+  try {
+    const { turns, events } = await overviewTurn(broad);
+    const first = overview(turns[0]!.context.systemPrompt);
+    expect(first?.observations.slice(0, 2)).toEqual([{ text: garden[0] }, { text: radio }]);
+    expect(first?.observations.length).toBeLessThan(garden.length);
+    expect(first?.relatedPages.map((p) => p.ref)).toEqual(["wiki:plots", "wiki:radio"]);
+    expect(collectToolSteps(turns.at(-1)!.context.history).map((t) => t.name)).toEqual([
+      "fetch_many",
+      "fetch_many",
+      "search_many",
+      "annotate_many",
+    ]);
+    expect(events.filter((e) => e.type === "agent.citation").map((e) => e.payload)).toMatchObject([
+      { documentId: plots, quote: garden[0] },
+      { documentId: station, quote: radio },
+    ]);
+  } finally {
+    await bench.patchConfig({ brain: { knowledge: { rootMaxChars: 8000 } } });
+  }
 }, 180_000);
 
 it("reaches the ninth subject from a whole overview and drops its route on correction", async () => {

@@ -1724,13 +1724,21 @@ can bring a later observation forward. Look for these cues in the first
 1,024 characters. Ignore a final word or reference cut short at that
 boundary. Check the matching observation first, before spending the
 read and output budgets, even when its evidence is a direct original.
-At sixteen claims or fewer, keep the whole overview in its saved order
-when it fits and all its claims pass. Prioritize the matching observation's
-supporting pages even then. When the overview has more than sixteen
-claims, select up to sixteen independent observations. Give each
-supporting wiki page a turn before filling the remaining spaces in
-priority order. Ties follow the saved page order. Recheck every chosen
-observation and leave out any with expired or unavailable support.
+With up to sixteen claims, check matches first, then one independent
+observation per supporting page or direct original before repeats. A
+short page can still run out of space for proofs or displayed text.
+Check the other claims, including parents and qualifications, for the
+whole-page decision. If the whole overview fits and passes, keep the
+saved order and prioritize the matching observation's supporting links.
+With more than sixteen claims, select up to sixteen independent
+observations. Count subjects by supporting wiki page when one is cited,
+otherwise by direct original. A fact citing both represents its page and
+also counts the original as seen. Favor matches from distinct subjects,
+then different supporting wiki pages, then fill any remaining places in
+priority order.
+Ties follow the saved order. Recheck every chosen observation and
+omit expired or unavailable support. A source pending removal spends
+none of the original read budget.
 At most eight readable pages get links. A context link or unchosen
 alternative may fill an unused place after the supporting pages. If a
 shared heading frees enough space, a link can point to the observations
@@ -2135,15 +2143,14 @@ An unclaimed first review of the current root can absorb later orientation
 changes if it is at least as urgent and due no later. The worker refreshes
 the inputs before showing them to the model. Changes after claim, prior
 attempts, deletions and direct repairs keep their own follow-up work.
-Every write must fit `rootMaxChars`. It is injected as untrusted reference
-context; reading it does not create an automatic dependency on every claim.
-Injection preserves a bounded, deduplicated `relatedPages` navigation list from
-its readable wiki support references, because claim tags are stripped from the
-text. Navigation uses only remaining context space. If framing and JSON escaping
-would overflow the budget, the gateway tries a shorter introduction with the
-complete text, then a pointer to the root. These fallbacks grant no verified
-support. A smaller budget can omit the root entirely. Open related pages to
-check their contents.
+Every write must fit `rootMaxChars`. The gateway supplies the overview
+as untrusted reference context. Reading it creates no automatic dependency
+on every claim. The text omits claim tags, so a bounded `relatedPages`
+list uses remaining space for distinct readable links. If the complete
+overview cannot be shown, the gateway tries independent observations
+with their qualifications, then a pointer to the root when available.
+A smaller budget can omit the overview entirely. These views are leads.
+Open related pages to check their contents.
 When a root summary derives from a wiki, exact `wiki:<id>#claim:<id>` support
 references connect it to the claims it summarizes. Navigation alone does not
 invalidate that summary when the destination changes.

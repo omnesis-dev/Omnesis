@@ -40,7 +40,12 @@ function overviewPlan(
   const byClaim = Map.groupBy(dependencies, (dep) => dep.claimId);
   const clues = new Set(routingTerms(cuePrefix(question, 1024)));
   const canFocus = clues.size >= 2 || [...clues].some(isDistinctRoutingReference);
-  const eligible: { claim: KnowledgeClaim; via: string[]; score: number }[] = [];
+  const eligible: {
+    claim: KnowledgeClaim;
+    via: string[];
+    otherSupport: string[];
+    score: number;
+  }[] = [];
   for (const claim of claims) {
     check();
     const deps = byClaim.get(claim.id);
@@ -70,6 +75,9 @@ function overviewPlan(
     )
       continue;
     const via = support.filter((d) => d.ref.startsWith("wiki:")).map((d) => "wiki:" + d.targetId);
+    const otherSupport = support
+      .filter((d) => !d.ref.startsWith("wiki:"))
+      .map((d) => d.targetKind + ":" + d.targetId);
     const shared =
       !nested && canFocus ? routingTerms(claim.text).filter((term) => clues.has(term)) : [];
     const score = shared.some(isDistinctRoutingReference)
@@ -77,29 +85,37 @@ function overviewPlan(
       : shared.length >= 2
         ? shared.length
         : 0;
-    eligible.push({ claim, via, score });
+    eligible.push({ claim, via, otherSupport, score });
   }
+  // Even a short overview can run out of proof or display space. Check
+  // matches first, then a fact per supporting page or direct original.
+  // Ties follow the saved order. Every selection still needs live proof.
   eligible.sort((a, b) => b.score - a.score);
-  if (claims.length <= limit) {
-    // All claims, including parents and qualifications, are still needed
-    // to decide if the saved text can be shown verbatim. Give matching
-    // observations first use of the source budget without losing any IDs.
-    const focus = new Set(eligible.filter((row) => row.score).map((row) => row.claim));
-    const inspect = focus.size ? [...focus, ...claims.filter((c) => !focus.has(c))] : undefined;
-    return { inspect, ranked: eligible, sample: undefined };
-  }
-  // A specific question can bring a later chapter into the sample.
-  // Keep ties in document order. Every selection still needs a live proof.
-  const pages = new Set<string>();
+  const short = claims.length <= limit;
+  const seen = new Set<string>();
   const first: typeof eligible = [];
   const rest: typeof eligible = [];
   for (const row of eligible) {
-    const before = pages.size;
-    for (const ref of row.via) pages.add(ref);
-    // A precise match can be backed by an original rather than a wiki.
-    if ((row.score && !first.length) || before !== pages.size) first.push(row);
-    else if (rest.length < limit) rest.push(row);
+    const { claim, via, otherSupport } = row;
+    if (claim.parentId !== null || parents.has(claim.id)) continue;
+    const distinct = (via.length ? via : otherSupport).some((ref) => !seen.has(ref));
+    // A large overview must choose sixteen candidates up front. Give
+    // distinct matching originals a turn, then favor navigable pages.
+    const match = row.score > 0;
+    const prefer = short ? match || distinct : distinct && (match || via.length > 0);
+    if (prefer) {
+      first.push(row);
+      for (const ref of via) seen.add(ref);
+      for (const ref of otherSupport) seen.add(ref);
+    } else if (rest.length < limit) rest.push(row);
     if (first.length === limit) break;
+  }
+  if (short) {
+    // Keep parents and qualifications for the whole-overview decision.
+    const priority = new Set(first.map((row) => row.claim));
+    const order = [...priority, ...claims.filter((c) => !priority.has(c))];
+    const inspect = order.some((c, i) => c !== claims[i]) ? order : undefined;
+    return { inspect, ranked: eligible, sample: undefined };
   }
   const sample = [...first, ...rest].slice(0, limit);
   return { inspect: sample.map((row) => row.claim), ranked: sample, sample };
@@ -213,7 +229,6 @@ export function ownerLifeOverview(
       if (!routed) return { text: "", linked };
       content = { partial: true };
     } else if (
-      sample &&
       observations.length > 1 &&
       observations.every((o) => o.topic === observations[0]!.topic)
     ) {
@@ -255,12 +270,14 @@ export function ownerLifeOverview(
   }
   let fields = pages.length ? { ...content, relatedPages: pages } : content;
   let full = render(fields);
-  if (sample && savings > 0 && pages.length) {
+  if (savings > 0 && pages.length) {
     const relatedPages = pages.map((page) => {
-      const observationNumbers = sample.flatMap(({ claim, via }) => {
+      const observationNumbers = shown.flatMap(({ claim, via }) => {
         const number = retained.get(rootRef + "#claim:" + claim.id);
         return number && via.includes(page.ref) ? [number] : [];
       });
+      // Ranked links can visit the observations out of display order.
+      observationNumbers.sort((a, b) => a - b);
       return observationNumbers.length ? { ...page, observationNumbers } : page;
     });
     const withMap = { ...content, relatedPages };
