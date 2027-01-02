@@ -57,15 +57,16 @@ import {
 } from "../enrichment/dates/config.js";
 import { getUrlTraversalHubSources } from "../url-graph-roles.js";
 import { getActivePriority } from "../priority.js";
-import { SearchGenerationGate } from "./generation-gate.js";
-import { SearchLanes } from "./search-lanes.js";
+import { directReadPort } from "../scheduler/read-port.js";
+import { SEARCH_FILTER_READS, type SearchFilterReads } from "./filter-reads.js";
+import { literalQuery, parseQuery, pillTokenForRoles } from "./query-parser.js";
 import {
   directAgentProvenanceReads,
   type AgentProvenanceReads,
   type ExternalDocumentKey,
 } from "./agent-provenance.js";
-import { literalQuery, parseQuery, pillTokenForRoles } from "./query-parser.js";
-import { resolvePersonDocIds } from "./person-filter.js";
+import { SearchLanes } from "./search-lanes.js";
+import { SearchGenerationGate } from "./generation-gate.js";
 import { shouldBrowse } from "./browse.js";
 import { mergeFilters } from "./filters.js";
 import { buildFacets } from "./facets.js";
@@ -96,6 +97,7 @@ import {
   resolveTemporalConfig,
 } from "./search-config.js";
 import { RefCountStage, type SearchStageContext } from "./stages/index.js";
+import type { PersonFilterBucket } from "./person-filter.js";
 import type { LexicalRanker } from "./bm25.js";
 import type Database from "better-sqlite3";
 import type { ImageLaneRequest } from "./image-lane.js";
@@ -287,6 +289,8 @@ export class SearchPipeline {
   private provenanceReads?: AgentProvenanceReads;
   /** Where results' links are read; without it, on {@link gatewayDb} on this thread. */
   private resultLinkReads?: SearchResultLinkReads;
+  /** Where `source:` and person filters are resolved; without it, on {@link gatewayDb} on this thread. */
+  private filterReads?: SearchFilterReads;
   private embeddingModelId?: string;
   private queryEnricher?: QueryEnricher;
   private linkRefSource?: LinkRefSource;
@@ -390,6 +394,35 @@ export class SearchPipeline {
    */
   setResultLinkReads(reads: SearchResultLinkReads): void {
     this.resultLinkReads = reads;
+  }
+
+  /**
+   * Resolve `source:` and person filters on a read worker instead of the
+   * gateway database's own thread. A person can be on most of the corpus, and
+   * their documents are read before either candidate stage runs.
+   */
+  setFilterReads(reads: SearchFilterReads): void {
+    this.filterReads = reads;
+  }
+
+  /**
+   * A read from {@link SEARCH_FILTER_READS}, on the read worker when one is
+   * attached. A failed read on the worker is retried on this thread rather
+   * than failing the search.
+   */
+  private async filterRead<T>(db: Db, read: (reads: SearchFilterReads) => Promise<T>): Promise<T> {
+    const direct = () => read(directReadPort(SEARCH_FILTER_READS, db));
+    if (!this.filterReads) return direct();
+    try {
+      return await read(this.filterReads);
+    } catch (err) {
+      log.warn(
+        `Search filter read failed on the read worker, reading on main: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      );
+      return direct();
+    }
   }
 
   /**
@@ -838,7 +871,8 @@ export class SearchPipeline {
     // that don't match any configured source are preserved verbatim so
     // the downstream IN-clause resolves to zero rows; the expansion
     // pushes a `source` notice for each one so the caller learns why.
-    this.expandSourcePatterns(filters, notices);
+    await this.expandSourcePatterns(filters, notices);
+    signal?.throwIfAborted();
 
     // A corpus authorization is a hard server-derived boundary, not another
     // user/config filter. Apply it only after all ordinary source patterns and
@@ -873,7 +907,8 @@ export class SearchPipeline {
     // the same role bucket. Unresolved person refs (`from:typo`) push
     // a `person` notice so the caller learns why the result set is
     // empty rather than guessing.
-    let allowedDocumentIds = this.resolveAllowedDocumentIds(filters, notices);
+    let allowedDocumentIds = await this.resolveAllowedDocumentIds(filters, notices);
+    signal?.throwIfAborted();
     let smallDocumentSet = false;
 
     const ctx: SearchStageContext = {
@@ -1359,10 +1394,10 @@ export class SearchPipeline {
    * empty and the response therefore carries no results, `warning` when
    * a sibling ref in the same OR bucket still resolved.
    */
-  private resolveAllowedDocumentIds(
+  private async resolveAllowedDocumentIds(
     filters: SearchFilters,
     notices: SearchNotice[],
-  ): readonly string[] | undefined {
+  ): Promise<readonly string[] | undefined> {
     const personFilters = filters.personFilters;
     if (!personFilters || personFilters.length === 0) return undefined;
     if (!this.queryEnricher) return undefined;
@@ -1432,38 +1467,28 @@ export class SearchPipeline {
     // skip the people-graph wiring still return results.
     if (!this.gatewayDb) return undefined;
 
-    let intersection: Set<string> | undefined;
-    for (let i = 0; i < personFilters.length; i++) {
-      const docIds = resolvePersonDocIds(
-        this.gatewayDb,
-        resolvedPerBucket[i],
-        personFilters[i].roles,
-      );
-      if (docIds.length === 0) {
-        // Person(s) resolved but have zero documents in the requested
-        // role — push an info notice so the caller understands why the
-        // result set is empty rather than guessing.
-        const pf = personFilters[i];
-        const refStr = pf.refs.join(", ");
-        const roleDesc = pf.roles ? pf.roles.join("/") : "any";
-        notices.push({
-          filter: "person",
-          level: "info",
-          token: `${pillTokenForRoles(pf.roles)}:${pf.refs[0]}`,
-          message: `Person "${refStr}" was found but has no documents with role ${roleDesc}. Filter resolves to zero docs.`,
-        });
-        return [];
-      }
-      if (intersection === undefined) {
-        intersection = new Set(docIds);
-      } else {
-        const next = new Set<string>();
-        for (const id of docIds) if (intersection.has(id)) next.add(id);
-        intersection = next;
-        if (intersection.size === 0) return [];
-      }
+    const buckets: PersonFilterBucket[] = personFilters.map((pf, i) => ({
+      personIds: resolvedPerBucket[i],
+      roles: pf.roles,
+    }));
+    const resolved = await this.filterRead(this.gatewayDb, (reads) =>
+      reads.personFilterDocumentIds(buckets),
+    );
+    if (resolved.emptyBucket !== null) {
+      // Person(s) resolved but have zero documents in the requested
+      // role — push an info notice so the caller understands why the
+      // result set is empty rather than guessing.
+      const pf = personFilters[resolved.emptyBucket];
+      const refStr = pf.refs.join(", ");
+      const roleDesc = pf.roles ? pf.roles.join("/") : "any";
+      notices.push({
+        filter: "person",
+        level: "info",
+        token: `${pillTokenForRoles(pf.roles)}:${pf.refs[0]}`,
+        message: `Person "${refStr}" was found but has no documents with role ${roleDesc}. Filter resolves to zero docs.`,
+      });
     }
-    return intersection ? [...intersection] : undefined;
+    return resolved.documentIds;
   }
 
   /**
@@ -1475,23 +1500,22 @@ export class SearchPipeline {
    * without trailing colon / `*` wildcard. The mapping it matches
    * against is the (`provider_id`, `source_id`) pairs that appear in
    * the gateway's `documents` table — that's the authoritative source
-   * of "which sources actually exist," and the compound
-   * `(provider_id, source_id)` index makes the DISTINCT scan cheap.
+   * of "which sources actually exist" — read by seeking the compound
+   * `(provider_id, source_id)` index source by source
+   * (`documentSourceEntries`), on the read worker when one is attached.
    *
    * Returns the unique-but-set-deduped expansion. A value that
    * resolves to no entries is preserved verbatim so the downstream
    * `source_id IN (?)` clause produces zero rows, matching the
    * `source:nope` contract.
    */
-  private expandSourcePatterns(filters: SearchFilters, notices: SearchNotice[]): void {
+  private async expandSourcePatterns(
+    filters: SearchFilters,
+    notices: SearchNotice[],
+  ): Promise<void> {
     if (!filters.sourceIds || filters.sourceIds.length === 0) return;
     if (!this.gatewayDb) return;
-    const entries = this.gatewayDb
-      .prepare<[], { provider_id: string; source_id: string }>(
-        `SELECT DISTINCT provider_id, source_id FROM documents`,
-      )
-      .all()
-      .map((r) => ({ id: r.source_id, providerId: r.provider_id }));
+    const entries = await this.filterRead(this.gatewayDb, (reads) => reads.documentSourceEntries());
 
     const expanded: string[] = [];
     let anyExpansion = false;

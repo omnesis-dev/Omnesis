@@ -537,6 +537,8 @@ const USER_IO_READS: ReadonlySet<string> = new Set([
   "io.filterReadableDocumentIds",
   "io.packedPictureDocumentIds",
   "io.countPictureDocuments",
+  "io.documentSourceEntries",
+  "io.personFilterDocumentIds",
   "io.sourceFilterEditor",
   "io.sourceFilterOptionsPage",
   "io.documentFilterDetails",

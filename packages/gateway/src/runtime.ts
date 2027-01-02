@@ -1313,9 +1313,11 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   searchPipeline.setKnowledgeReadability(ioGate);
   searchPipeline.setProvenanceReads(ioGate);
   searchPipeline.setResultLinkReads(ioGate);
-  // A filtered search checks its results against the corpus on the io worker.
+  // A filtered search checks its results against the corpus, and every search
+  // resolves its `source:` and person filters, on the io worker.
   searchPipeline.setFilterRecheckReads(ioGate);
   searchPipeline.setPictureDocumentReads(ioGate);
+  searchPipeline.setFilterReads(ioGate);
 
   // Dedicated search-worker pool (Slice 3B): relocate the heavy
   // candidate-generation block (BM25 + usearch + fusion/boost/diversity + hydrate)
