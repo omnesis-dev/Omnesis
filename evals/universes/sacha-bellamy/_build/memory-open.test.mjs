@@ -206,9 +206,11 @@ it("replays ordered guards, spend and tool receipts without evaluator fields", a
     readOpen(root, [{ ...episodes[0], upsert: [{ ...source, title: "Another workshop" }] }]),
   ).toThrow(/Episode/);
   const step = join(root, "step-0");
-  chmodSync(step, 0o644);
-  expect(() => readOpen(root, episodes)).toThrow(/private/);
-  chmodSync(step, 0o600);
+  if (process.platform !== "win32") {
+    chmodSync(step, 0o644);
+    expect(() => readOpen(root, episodes)).toThrow(/private/);
+    chmodSync(step, 0o600);
+  }
   writeFileSync(step, readFileSync(step, "utf8") + " ");
   expect(() => readOpen(root, episodes)).toThrow(/changed/);
 });

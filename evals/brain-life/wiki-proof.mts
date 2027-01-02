@@ -19,6 +19,7 @@ import { dates, start, snapshot, type Library } from "./wiki-state.mjs";
 import { assessment, checkEvidence, scoreCapture, type EvidenceCheck } from "./wiki-score.mjs";
 import { safetyTest } from "./wiki-safety.mjs";
 import { adjudicate, type Comparison } from "./wiki-adjudicate-reader.mjs";
+import { callerOwns, modeLacks } from "./private-stat.mjs";
 
 const digest = (x: unknown) => createHash("sha256").update(JSON.stringify(x)).digest("hex");
 const judgments = z.strictObject({
@@ -39,7 +40,7 @@ function directory(root: string, step: number, stage: string, create = false) {
   for (const path of [root, day, dir]) {
     if (create) mkdirSync(path, { recursive: true, mode: 0o700 });
     const stat = lstatSync(path);
-    if (!stat.isDirectory() || stat.uid !== process.getuid?.() || stat.mode & 0o077)
+    if (!stat.isDirectory() || !callerOwns(stat) || !modeLacks(stat, 0o077))
       throw Error("Invalid review directory");
   }
   return dir;
@@ -48,12 +49,7 @@ function directory(root: string, step: number, stage: string, create = false) {
 function contents(dir: string, name: string) {
   const path = join(dir, name);
   const stat = lstatSync(path);
-  if (
-    !stat.isFile() ||
-    stat.nlink !== 1 ||
-    stat.uid !== process.getuid?.() ||
-    stat.size > 32 * 1024 * 1024
-  )
+  if (!stat.isFile() || stat.nlink !== 1 || !callerOwns(stat) || stat.size > 32 * 1024 * 1024)
     throw Error("Invalid review artifact");
   return readFileSync(path, "utf8");
 }

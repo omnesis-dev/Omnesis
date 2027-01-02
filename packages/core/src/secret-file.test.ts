@@ -22,6 +22,8 @@ import {
   clearSecretFileKeyCacheForTests,
   invalidateSecretFileKeyCache,
   decodeSecretTextFileValue,
+  isSecretFileUnreadableNow,
+  SecretFileRootKeyUnavailableError,
   decodeSecretTextFileValueSync,
   isEncryptedSecretFile,
   markSecretFileEncryptionRequired,
@@ -36,6 +38,7 @@ import {
   writeSecretTextFile,
   writeSecretTextFileSync,
 } from "./secret-file.js";
+import { SecretPathUnreadableError } from "./security-files.js";
 
 describe("secret-file encryption", () => {
   let dir: string;
@@ -345,4 +348,26 @@ describe("writing secrets while the keyring directory is unreadable", () => {
       }
     },
   );
+});
+
+describe("telling a file that cannot be read now from a damaged one", () => {
+  test("a missing root key, an unreadable path or an I/O error is not damage", () => {
+    expect(isSecretFileUnreadableNow(new SecretFileRootKeyUnavailableError("/x/record.json"))).toBe(
+      true,
+    );
+    expect(
+      isSecretFileUnreadableNow(
+        new SecretPathUnreadableError("/x/record.json", new Error("denied")),
+      ),
+    ).toBe(true);
+    expect(
+      isSecretFileUnreadableNow(Object.assign(new Error("is a directory"), { code: "EISDIR" })),
+    ).toBe(true);
+  });
+
+  test("contents that do not parse are damage", () => {
+    expect(isSecretFileUnreadableNow(new SyntaxError("Unexpected token"))).toBe(false);
+    expect(isSecretFileUnreadableNow(new Error("unsupported envelope"))).toBe(false);
+    expect(isSecretFileUnreadableNow(null)).toBe(false);
+  });
 });

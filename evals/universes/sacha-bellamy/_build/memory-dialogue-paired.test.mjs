@@ -520,7 +520,8 @@ it.each([
   "wrongMarker",
   "extra",
   "gradeDry",
-  "private",
+  // Windows has no POSIX mode bits to widen.
+  ...(process.platform === "win32" ? [] : ["private"]),
   "unsafeCount",
 ])("rejects %s without leaking a private path or payload", async (reason) => {
   const { open, compare } = fixture();

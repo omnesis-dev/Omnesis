@@ -3,7 +3,7 @@
 
 import { mkdtempDisposableSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { expect, it } from "vitest";
 import { evaluate, instructions, schema } from "../../../brain-life/choice-calibration/judge.mts";
 import { ledger } from "../../../brain-life/choice-calibration/ledger.mts";
@@ -101,9 +101,9 @@ it("uses separate receipts and the same ordered inputs under the quota gate", as
     "independent",
     "grade",
     "--manual-gpt-6-luna",
-    "/scratch/grades",
+    resolve("/scratch/grades"),
     "a".repeat(40),
-    "/scratch/guard",
+    resolve("/scratch/guard"),
     "80",
   ];
   expect(command(args, {})).toMatchObject({ independent: true, stage: "live", limit: 80 });
@@ -233,9 +233,9 @@ async function failures(method) {
     method,
     "grade",
     "--manual-gpt-6-luna",
-    "/scratch/study",
+    resolve("/scratch/study"),
     "b".repeat(40),
-    "/scratch/guard",
+    resolve("/scratch/guard"),
     "80",
   ];
   expect(command(args, {})).toMatchObject({ method, stage: "live", limit: 80 });

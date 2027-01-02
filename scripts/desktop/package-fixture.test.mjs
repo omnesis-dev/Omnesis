@@ -100,7 +100,7 @@ test("a file list longer than a megabyte is read whole", async () => {
   await preparePackageFixture(options);
   const listed = execFileSync("tar", ["-tf", join(options.output, "source.tar")], {
     encoding: "utf8",
-  }).split("\n");
+  }).split(/\r?\n/);
   expect(listed).toContain("packages/public.ts");
 });
 

@@ -96,7 +96,9 @@ export async function runOpen(
 ) {
   const options = Object.freeze({ ...request });
   const env = process.env;
-  if (active || !relative(repo, options.root).startsWith(".." + sep))
+  // On another drive, `relative` returns an absolute path: that is outside too.
+  const fromRepo = relative(repo, options.root);
+  if (active || !(fromRepo.startsWith(".." + sep) || isAbsolute(fromRepo)))
     throw Error("Use a separate process and private directory outside the checkout");
   if (
     options.mode === "live"
