@@ -134,7 +134,16 @@ it("accepts complete paginated reads and requires both phases before durably com
                 ? { status: "partial", nextOffset: 8192, omitFingerprint: true }
                 : { status: "complete", omitFingerprint: true },
           );
-          if (fetched.length < 2)
+          if (fetched.length === 1 && attempts.length === 1)
+            return { kind: "tool", name: "knowledge_discovery_complete", args: { id: item.id } };
+          if (fetched.length < 2) {
+            // Resume from the refusal itself. No new offer or replay of the
+            // delivered prefix should be needed to discover where to continue.
+            const refusal = z
+              .object({ code: z.literal("source_read_required"), message: z.string() })
+              .parse(attempts.at(-1)!.result);
+            const offset = Number(/contentOffset=(\d+)/.exec(refusal.message)?.[1]);
+            expect(offset).toBe(item.sourceRead?.nextOffset);
             return {
               kind: "tool",
               name: "fetch_many",
@@ -142,20 +151,21 @@ it("accepts complete paginated reads and requires both phases before durably com
                 documents: [
                   {
                     documentId: item.source.id,
-                    contentOffset: fetched.length ? 8192 : 0,
+                    contentOffset: offset,
                     maxContentChars: fetched.length ? 65536 : 8192,
                   },
                 ],
               },
             };
-          if (attempts.length === 1 || attempts.length === 2)
+          }
+          if (attempts.length === 2 || attempts.length === 3)
             return {
               kind: "tool",
               name: "knowledge_discovery_complete",
               args: {
                 id: item.id,
                 inputFingerprint: item.inputFingerprint,
-                phases: attempts.length === 1 ? [] : ["interpretation"],
+                phases: attempts.length === 2 ? [] : ["interpretation"],
               },
             };
         }
@@ -208,7 +218,7 @@ it("accepts complete paginated reads and requires both phases before durably com
   const completions = executed.filter(
     (step) => step.tool === "knowledge_discovery_complete" && step.args.id === `source:${sourceId}`,
   );
-  expect(completions).toHaveLength(4);
+  expect(completions).toHaveLength(5);
   const offers = executed
     .filter((step) => step.tool === "knowledge_next_frontier")
     .flatMap((step) => {
@@ -222,18 +232,27 @@ it("accepts complete paginated reads and requires both phases before durably com
     "organization",
   ]);
   expect(completions[0]!.args).not.toHaveProperty("inputFingerprint");
-  expect(completions[0]!.result).toMatchObject({ kind: "error", code: "source_read_required" });
+  expect(completions[0]!.result).toMatchObject({
+    kind: "error",
+    code: "source_read_required",
+    message: expect.stringContaining("contentOffset=0"),
+  });
   expect(completions[1]!.result).toMatchObject({
     kind: "error",
-    code: "claim_invalid",
-    message: expect.stringContaining("interpretation, organization still requires review"),
+    code: "source_read_required",
+    message: expect.stringContaining("contentOffset=8192"),
   });
   expect(completions[2]!.result).toMatchObject({
     kind: "error",
     code: "claim_invalid",
+    message: expect.stringContaining("interpretation, organization still requires review"),
+  });
+  expect(completions[3]!.result).toMatchObject({
+    kind: "error",
+    code: "claim_invalid",
     message: expect.stringContaining("organization still requires review"),
   });
-  expect(completions[3]!.result).toMatchObject({ kind: "structured" });
+  expect(completions[4]!.result).toMatchObject({ kind: "structured" });
   const pageReads = executed.filter((step) => step.tool === "fetch_many");
   expect(pageReads).toHaveLength(2);
   expect(pageReads.map((step) => step.args)).toEqual([
@@ -243,6 +262,7 @@ it("accepts complete paginated reads and requires both phases before durably com
   const fetchIndex = executed.findIndex((step) => step.tool === "fetch_many");
   expect(fetchIndex).toBeGreaterThan(executed.indexOf(completions[0]!));
   expect(fetchIndex).toBeLessThan(executed.indexOf(completions[1]!));
+  expect(executed.indexOf(pageReads[1]!)).toBe(executed.indexOf(completions[1]!) + 1);
   expect(
     bench.sql
       .prepare(

@@ -93,12 +93,134 @@ function setup() {
         };
       },
     },
+    {
+      name: "knowledge_reference",
+      description: "",
+      schema: z.object({}),
+      async invoke(args) {
+        const { source, id } = items[1]!;
+        const { offset, end } = z.object({ offset: z.number(), end: z.number() }).parse(args);
+        return {
+          kind: "structured",
+          resultType: "knowledge_reference",
+          data: {
+            ref: id,
+            revision: source.contentHash,
+            text: source.content.slice(offset, end),
+            contentRange: {
+              offset,
+              returnedCharacters: end - offset,
+              totalCharacters: source.content.length,
+              truncated: true,
+            },
+          },
+        };
+      },
+    },
   ]);
+  const page = (offset = 0, end = 7) =>
+    tools[2]!.invoke({ ref: items[1]!.id, offset, end }, context);
   const frontier = () => tools[0]!.invoke({}, context);
   const invoke = (args: unknown = batch) =>
     tools[1]!.invoke(args, { ...context, abortSignal: controller.signal });
-  return { db, items, accepted, settings, controller, frontier, invoke, schema: tools[1]!.schema };
+  return {
+    db,
+    items,
+    accepted,
+    settings,
+    controller,
+    frontier,
+    page,
+    invoke,
+    schema: tools[1]!.schema,
+  };
 }
+
+it("names the missing offsets for every open read without sharing IDs or writing a prefix", async () => {
+  const f = setup();
+  f.items[1]!.source.contentTruncated = true;
+  f.items[2]!.source.contentTruncated = true;
+  await f.frontier();
+  await f.page();
+  const refused = await f.invoke();
+  expect(refused).toMatchObject({
+    code: "review_group_ineligible",
+    completedPrefixLength: 0,
+    message: expect.stringMatching(/Review 2.*contentOffset=7.*Review 3.*contentOffset=0/),
+  });
+  expect(JSON.stringify(refused)).not.toContain("source:");
+  f.db.exec("UPDATE documents SET content_hash='v2' WHERE id='two'");
+  const changed = await f.invoke();
+  expect(changed).toMatchObject({ code: "review_group_ineligible" });
+  expect(JSON.stringify(changed)).not.toContain("contentOffset=7");
+  expect(f.accepted).toEqual([]);
+});
+
+it("allows real progress on a long member but still stops retries at the same gap", async () => {
+  const f = setup();
+  f.items[1]!.source.contentTruncated = true;
+  await f.frontier();
+  for (const offset of [0, 4, 8, 12]) {
+    expect(await f.invoke()).toMatchObject({
+      code: "review_group_ineligible",
+      message: expect.stringContaining(`contentOffset=${offset}`),
+    });
+    await f.page(offset, offset + 4);
+  }
+  for (let i = 0; i < 3; i++) {
+    await f.page(0, 4);
+    expect(await f.invoke()).toMatchObject({
+      code: "review_group_ineligible",
+      message: expect.stringContaining("contentOffset=16"),
+    });
+  }
+  expect(await f.invoke()).toMatchObject({ code: "tool_iteration_cap" });
+  expect(f.accepted).toEqual([]);
+  await f.page(16, f.items[1]!.source.content.length);
+  expect(await f.invoke()).toMatchObject({ kind: "structured" });
+  expect(f.accepted).toHaveLength(3);
+});
+
+it.each(["revision", "privacy"] as const)(
+  "starts the blocked member's progress at zero after a new %s without resetting on identical offers",
+  async (change) => {
+    const f = setup();
+    f.db
+      .exec(`CREATE TABLE IF NOT EXISTS knowledge_decision_privacy(id INTEGER PRIMARY KEY,generation INTEGER NOT NULL);
+      INSERT OR IGNORE INTO knowledge_decision_privacy VALUES(1,0)`);
+    const primary = f.items[1]!;
+    primary.source.contentTruncated = true;
+    const request = {
+      ...batch,
+      id: primary.id,
+      inputFingerprint: primary.inputFingerprint,
+      additionalReviews: [{ id: batch.id, review: "wait" }],
+    };
+    await f.frontier();
+    await f.page(0, 18);
+    expect(await f.invoke(request)).toMatchObject({
+      message: expect.stringContaining("contentOffset=18"),
+    });
+    if (change === "privacy") {
+      f.db.exec("UPDATE knowledge_decision_privacy SET generation=generation+1");
+    } else {
+      f.db.exec("UPDATE documents SET content_hash='v2' WHERE id='two'");
+      primary.source.contentHash = "v2";
+      primary.inputFingerprint = request.inputFingerprint = "stamp-replacement";
+    }
+    for (const offset of [0, 4, 8, 8, 8]) {
+      await f.frontier();
+      if (offset) await f.page(0, offset);
+      expect(await f.invoke(request)).toMatchObject({
+        code: "review_group_ineligible",
+        message: expect.stringContaining(`contentOffset=${offset}`),
+      });
+    }
+    await f.frontier();
+    expect(await f.invoke(request)).toMatchObject({ code: "tool_iteration_cap" });
+    expect(f.accepted).toEqual([]);
+  },
+);
 
 it("uses a separate stamp, explicit verdict and ordinary guard for each group member", async () => {
   const f = setup();
@@ -197,6 +319,21 @@ it("accepts empty additionalReviews as one ordinary decision with every check in
       targets: ["wiki_fixture"],
     },
   ]);
+});
+
+it("tells the caller how to split an oversized group before invoking the tool", () => {
+  const { schema } = setup();
+  const additionalReviews = ["two", "three", "four", "five"].map((id) => ({
+    id: "source:" + id,
+    review: "wait",
+  }));
+  const result = schema.safeParse({ ...batch, additionalReviews });
+  expect(result.success).toBe(false);
+  if (!result.success)
+    expect(result.error.issues[0]!.message).toContain("the first source and up to three more");
+  expect(
+    schema.safeParse({ ...batch, additionalReviews: additionalReviews.slice(0, 3) }).success,
+  ).toBe(true);
 });
 
 it("stops a repeated malformed group while allowing a corrected decision", async () => {

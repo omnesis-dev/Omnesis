@@ -1730,6 +1730,7 @@ describe("Brain run prompts", () => {
     expect(prompt).toContain("bounded open_loop_search for the same outcome");
     if (actualRun.kind === "synthesis") {
       expect(prompt).toContain("pendingDiscovery");
+      expect(prompt).toContain("up to three more independent decisions in additionalReviews");
       expect(prompt).toContain("A page proposal is not publication");
       expect(prompt).toContain("one focused lookup");
     }

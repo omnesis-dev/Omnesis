@@ -142,6 +142,20 @@ export function createKnowledgeSourceReadGuard(
   };
   const readable = (id: string) =>
     !options.sourceFence?.excludedDocuments([id]).size && isKnowledgeEvidenceReadable(db, id);
+  // Delivery acknowledgements can arrive out of order. In the rare case
+  // that versions differ, only the current one may replace stored progress.
+  const canCommit = (id: string, revision: string, generation: number) => {
+    if (privacyGeneration !== generation) return false;
+    const whole = readVersions.get(id);
+    const pages = partialReads.get(id);
+    if ((!whole || whole.revision === revision) && (!pages || pages.revision === revision))
+      return true;
+    return (
+      refreshPrivacy() === generation &&
+      readKnowledgeSourceRevision(db, id) === revision &&
+      readable(id)
+    );
+  };
   const currentRead = (id: string, explicitOnly = false) => {
     const read = readVersions.get(id);
     if (!read || (explicitOnly && !read.explicit)) return;
@@ -183,7 +197,7 @@ export function createKnowledgeSourceReadGuard(
       readable(id)
     ) {
       deliver(() => {
-        if (privacyGeneration !== generation) return;
+        if (!canCommit(id, revision, generation)) return;
         acceptRead(id, revision, explicit);
         if (explicit || partialReads.get(id)?.revision !== revision) partialReads.delete(id);
         boundReads();
@@ -231,7 +245,7 @@ export function createKnowledgeSourceReadGuard(
     end: number,
     total: number,
   ) => {
-    if (privacyGeneration !== generation) return;
+    if (!canCommit(id, revision, generation)) return;
     const previous = partialReads.get(id);
     const intervals: Array<[number, number]> = [
       ...(previous?.revision === revision ? previous.intervals : []),
@@ -252,6 +266,32 @@ export function createKnowledgeSourceReadGuard(
     } else partialReads.delete(id);
     boundReads();
   };
+  // Only a contiguous, delivered prefix of this exact revision advances the
+  // offset. A later page can arrive first, leaving a gap at the beginning.
+  const unread = (id: string, revision: string) => {
+    const partial = partialReads.get(id);
+    const first = partial?.revision === revision ? partial.intervals[0] : undefined;
+    return {
+      status: first ? "partial" : "required",
+      nextOffset: first?.[0] === 0 ? first[1] : 0,
+    } as const;
+  };
+  // A refusal can follow a source change without a new frontier. Never
+  // recommend an old position after replacement, erasure or exclusion.
+  const resume = db.transaction((id: string, item: SourceOffer) => {
+    if (
+      item.settled ||
+      item.generation !== refreshPrivacy() ||
+      readKnowledgeSourceRevision(db, id) !== item.revision ||
+      !readable(id)
+    )
+      return;
+    return {
+      nextOffset: unread(id, item.revision).nextOffset,
+      revision: item.revision,
+      generation: item.generation,
+    };
+  });
   function wrapTool(tool: ToolHandle): ToolHandle {
     const track =
       tool.mutates === true &&
@@ -364,12 +404,16 @@ export function createKnowledgeSourceReadGuard(
           }
           refusedStamp = undefined;
           const documentId = id.slice(7);
-          if (currentRead(documentId) !== item.revision)
+          if (currentRead(documentId) !== item.revision) {
+            const missing = resume(documentId, item);
             return {
               kind: "error",
               code: "source_read_required",
-              message: `Read the complete source ${JSON.stringify(documentId)} before completing discovery. The offered excerpt is not a full read. Use fetch_many with that documentId or knowledge_reference with ${JSON.stringify(id)}, then retry this exact frontier. If a result was cut, use fetch_many with smaller maxContentChars and page with contentOffset. If its generation changed, request knowledge_next_frontier again.`,
+              message: missing
+                ? `Read the complete source before completing discovery. Use fetch_many with documentId=${JSON.stringify(documentId)} and contentOffset=${missing.nextOffset}, the first unread position. Continue until the entire source is read, then retry this review. If the source changed, request knowledge_next_frontier.`
+                : "This offer is no longer available for completion. Request knowledge_next_frontier before reading or reviewing it again.",
             };
+          }
           if (item.settled)
             return {
               kind: "error",
@@ -471,6 +515,18 @@ export function createKnowledgeSourceReadGuard(
               };
               deliver(() => {
                 if (privacyGeneration !== generation) return;
+                // A late offer makes omission ambiguous but cannot replace
+                // the offer for the revision that is still current.
+                const prior = offered.get(id);
+                if (
+                  prior?.generation === generation &&
+                  prior.revision !== revision &&
+                  readKnowledgeSourceRevision(db, source.id) === prior.revision
+                ) {
+                  // Keep the identity pinned by an in-flight commit.
+                  prior.stable = false;
+                  return;
+                }
                 offered.set(id, {
                   sequence: ++sequence,
                   fingerprint: inputFingerprint,
@@ -494,21 +550,12 @@ export function createKnowledgeSourceReadGuard(
               const available = inline || (currentRevision === revision && readable(source.id));
               const complete =
                 inline || (available && readVersions.get(source.id)?.revision === revision);
-              const partial = available ? partialReads.get(source.id) : undefined;
-              const prefix = partial?.revision === revision ? partial.intervals[0] : undefined;
-              item.sourceRead = {
-                ...(available ? { omitFingerprint: stable() } : {}),
-                status: !available
-                  ? "unavailable"
-                  : complete
-                    ? "complete"
-                    : prefix
-                      ? "partial"
-                      : "required",
-                ...(available && !complete
-                  ? { nextOffset: prefix?.[0] === 0 ? prefix[1] : 0 }
-                  : {}),
-              };
+              item.sourceRead = available
+                ? {
+                    omitFingerprint: stable(),
+                    ...(complete ? { status: "complete" } : unread(source.id, revision)),
+                  }
+                : { status: "unavailable" };
             }
             return { ...result, data: parsed.data };
           }
@@ -602,11 +649,14 @@ export function createKnowledgeSourceReadGuard(
     if (
       !item ||
       (!item.stable && item.fingerprint !== inputFingerprint) ||
-      !read ||
-      item.generation !== generation ||
-      (use && !item.joint && !read.used)
+      item.generation !== generation
     )
       return;
+    if (read?.revision !== item.revision)
+      return inputFingerprint === undefined || item.fingerprint === inputFingerprint
+        ? resume(documentId, item)
+        : undefined;
+    if (use && !item.joint && !read.used) return;
     const current = () =>
       refreshPrivacy() === generation &&
       offered.get(id) === item &&

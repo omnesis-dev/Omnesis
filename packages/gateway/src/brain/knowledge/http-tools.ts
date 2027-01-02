@@ -245,6 +245,7 @@ export function maintenanceHttpToolSelection(
           (only.result.completedPrefixLength === undefined ||
             only.result.completedPrefixLength === 0) &&
           (code === "source_use_required" ||
+            (code === "source_read_required" && offered.has("fetch_many")) ||
             code === "review_group_ineligible" ||
             (code === "invalid_args" && only.result.completedPrefixLength === 0))) ||
         ((only.name === "knowledge_save" || only.name === "knowledge_edit") &&
