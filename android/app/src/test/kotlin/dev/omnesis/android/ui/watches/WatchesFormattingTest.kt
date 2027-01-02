@@ -6,6 +6,8 @@ package dev.omnesis.android.ui.watches
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import dev.omnesis.android.transport.dto.WatchDisclosureDto
+import dev.omnesis.android.transport.dto.WatchDrift
+import dev.omnesis.android.transport.dto.WatchDriftEntry
 import dev.omnesis.android.transport.dto.WatchFiringDeliveryDto
 import dev.omnesis.android.transport.dto.WatchFiringDocumentDto
 import dev.omnesis.android.transport.dto.WatchFiringDto
@@ -41,6 +43,29 @@ class WatchesFormattingTest {
         assertNull(watchFiringSequence("w-1", null))
     }
 
+    @Test fun saysWhatChangedUnderAWatchOnceEach() {
+        val words = "gateway words"
+        val drift = WatchDrift(
+            changedEntries = listOf(
+                WatchDriftEntry(words, "source", "Example Calendar", added = listOf("attachment"), removed = listOf("event")),
+                WatchDriftEntry(words, "source", "Example Mail"),
+                WatchDriftEntry(words, "metadata-field", "Example Mail"),
+                WatchDriftEntry(words, "person", "Maya Reeves"),
+                WatchDriftEntry("Source profile mail", "source"),
+            ),
+        )
+        assertEquals(
+            listOf(
+                "Example Calendar now also includes: Attachment. If you resume, this watch checks those too.",
+                "Example Calendar no longer includes: Event.",
+                "What Example Mail provides has changed.",
+                "Maya Reeves has changed in People.",
+                "Source profile mail",
+            ),
+            resources.watchDriftSentences(drift),
+        )
+        assertEquals(emptyList<String>(), resources.watchDriftSentences(null))
+    }
 
     private fun watch(
         status: String = "active",

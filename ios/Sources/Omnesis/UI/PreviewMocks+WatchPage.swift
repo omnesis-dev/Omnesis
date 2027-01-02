@@ -61,11 +61,23 @@ extension PreviewMocks {
         stoppedCause: "drifted",
         delivery: nil,
         drift: WatchDrift(
-            reason: "surface-moved",
             changedEntries: [
-                WatchDrift.Entry(label: "Metadata field dueDate on invoices"),
-                WatchDrift.Entry(label: "Source profile example-mail"),
+                WatchDriftEntry(kind: "source", name: "Example Calendar", added: ["attachment"]),
+                WatchDriftEntry(kind: "person", name: "Maya Reeves"),
             ]
+        )
+    )
+
+    static let watchPageUnavailable = WatchPage(
+        id: "watch-invoice-due",
+        name: "invoice-due",
+        status: "paused",
+        request: "Tell me when an invoice I have not paid reaches its due date",
+        stoppedCause: "drifted",
+        delivery: nil,
+        drift: WatchDrift(
+            validates: false,
+            diagnostics: [WatchDrift.Diagnostic(message: "source \"example-invoices\" is not one this install has")]
         )
     )
 

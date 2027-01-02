@@ -3214,6 +3214,12 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       // asked about all of them because an instance key carries no type: what
       // resolves is a person, what does not reads as the id it is.
       people: (ids) => getPersonNames(db, ids),
+      sourceLabels: () =>
+        new Map(
+          Object.entries(getSourceMeta(db)).flatMap(([id, { label }]) =>
+            label ? [[id, label] as const] : [],
+          ),
+        ),
       latency: () => watchV2Engine.latency(),
       ontologyCoverage: () => watchV2Engine.ontologyCoverage(),
       health: () => watchV2Engine.health(),

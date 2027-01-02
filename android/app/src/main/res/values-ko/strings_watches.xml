@@ -108,6 +108,12 @@
     <string name="watch_resuming">재개 중…</string>
     <string name="watch_drifted">Omnesis가 업데이트되어 이 Watch를 계속하려면 확인이 필요합니다.</string>
     <string name="watch_drift_changed">변경된 내용</string>
+    <string name="watch_drift_added">이제 %1$s에 다음도 포함됩니다: %2$s. 재개하면 이 Watch가 이것도 확인합니다.</string>
+    <string name="watch_drift_removed">%1$s에 더 이상 포함되지 않음: %2$s.</string>
+    <string name="watch_drift_provides">%1$s에서 제공하는 내용이 변경되었습니다.</string>
+    <string name="watch_drift_person">사람 목록의 %1$s 정보가 변경되었습니다.</string>
+    <string name="watch_drift_unavailable">이 Watch가 읽는 항목 중 하나를 더 이상 사용할 수 없어 실행할 수 없습니다.</string>
+    <string name="watch_drift_check_again">다시 확인</string>
     <string name="watch_compile_done">컴파일됨</string>
     <string name="watch_compile_pending">컴파일 중</string>
     <string name="watch_compile_could_not">컴파일할 수 없음</string>

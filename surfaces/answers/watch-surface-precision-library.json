@@ -1,0 +1,9 @@
+{
+  "journeys": ["library"],
+  "notNeeded": {
+    "portal": "The iPhone app's document type names moved to another file so the Mac app can use them; the names and every page that shows them are unchanged.",
+    "android": "The iPhone app's document type names moved to another file so the Mac app can use them; the names and every page that shows them are unchanged.",
+    "macos": "The iPhone app's document type names moved to another file so the Mac app can use them; the names and every page that shows them are unchanged.",
+    "linux-windows": "The iPhone app's document type names moved to another file so the Mac app can use them; the names and every page that shows them are unchanged."
+  }
+}

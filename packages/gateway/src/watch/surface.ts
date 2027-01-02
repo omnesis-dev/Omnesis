@@ -4,8 +4,8 @@
 /**
  * The slice of the ontology one watch's meaning rests on.
  *
- * A watch is re-stamped across an ontology move only when every entry its
- * validation consulted is byte-identical to the ones it was approved against.
+ * A watch is re-stamped across an ontology move only when nothing it takes from
+ * the entries its validation consulted has changed since it was approved.
  * A source's entry is recorded whole, and a source's `items` declaration is
  * part of it — which is right for a watch with an item node on that source,
  * whose every predicate is checked against the declaration, and wrong for
@@ -26,7 +26,7 @@
  * would read as the surface having moved.
  */
 
-import { RecordingOntology } from "@omnesis/watch";
+import { RecordingOntology, WatchUse } from "@omnesis/watch";
 import type {
   AnalyticsTableSnapshot,
   DocumentMetadataFieldSpecSnapshot,
@@ -43,7 +43,7 @@ import type {
  * validated, and its diagnostics are the answer.
  */
 export function watchSurfaceReading(dsl: unknown, ontology: OntologyReads): RecordingOntology {
-  return new RecordingOntology(new ItemsWhereRead(ontology, itemSourcesOf(dsl)));
+  return new RecordingOntology(new ItemsWhereRead(ontology, itemSourcesOf(dsl)), WatchUse.of(dsl));
 }
 
 /**

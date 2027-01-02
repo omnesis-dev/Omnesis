@@ -500,9 +500,10 @@ $ curl -s -H "Authorization: Bearer $OMNESIS_TOKEN" \
 ```
 
 When the install's ontology moves, a watch is re-validated against the ontology
-as it now is — and it is **re-stamped and keeps running only if every ontology
-entry it reads is byte-identical to the ones it last validated against**. The
-re-stamp is logged. Anything else is paused with its diagnostics.
+as it now is — and it is **re-stamped and keeps running only if nothing it uses
+has changed since it last validated**. The re-stamp is logged. Anything else is
+paused: with its diagnostics when it no longer validates, and for its owner's OK
+when it does.
 
 The engine reads sources' profiles once a minute, while the route that adds or
 replaces a watch reads them for each request. So before the engine decides
@@ -512,33 +513,47 @@ pauses or holds a watch. A watch added the moment its source's profile changes
 therefore runs from its first evaluation. The extra read happens at most once
 per evaluation pass, and only in a pass where some watch failed.
 
-That bar is deliberately higher than "it still validates". A field whose type
-widened, an enum that gained a member, a table that gained a column a `SELECT *`
-now projects: each of those re-validates cleanly and each can move what an
-existing watch selects. Re-stamping on validity alone would quietly hand the
-operator a different watch than the one they approved, so a watch whose own
-surface moved is held even when nothing about it has broken.
+That bar is deliberately higher than "it still validates". A field that gained an
+allowed value, a source that writes a document type the watch does not exclude, a
+table that gained a column a `SELECT *` now projects: each of those re-validates
+cleanly and each can move what an existing watch selects. Re-stamping on validity
+alone would quietly hand the operator a different watch than the one they
+approved.
 
-What that leaves running is the case the bar was drawn for, and it is the common
-one: the fingerprint is a single hash over the whole install, so a source that
-learns to describe more of itself — a new analytics table, a new declared field
-— moves it for **every** watch at once, including all the ones that refer to
-nothing that changed. Before the re-validation was automatic, that stopped every
-watch on the install and told each of them the shape had moved under it;
-re-stamping healed all of them without a word of any definition changing.
+It is also lower than "nothing it reads has changed". The fingerprint is a single
+hash over the whole install, so a source that learns to describe more of itself
+moves it for **every** watch at once, and a source's profile or a table's schema
+is one entry that can change in a part a given watch never touches. So beside the
+digest of each entry, a validation records what the watch **uses** of it
+(`packages/watch/src/ontology/use.ts`):
+
+- of a source: the document types its filters let through (all of them without a
+  `documentType`), the people roles it picks, and, for an item node, what an item
+  is;
+- of a metadata field: its type, its allowed and canonical values, and whether it
+  identifies people;
+- of a table: the columns the watch names, its primary key and its time column. A
+  query that can read columns it does not name (`SELECT *`, `COLUMNS(…)`, a
+  natural join, a row used as a value), a node that fires on updated rows, and one
+  that hands on the whole row use every column;
+- of a person: whether they are the owner, and who they were merged into.
+
+A calendar that starts writing attachments therefore pauses a watch on everything
+it writes, and not one on its events. Where the use cannot be told, as for a
+record written without one, a change to the entry counts.
 
 A watch that has not yet completed a validation on this build has no record of
 what it reads, and unproven is treated as changed: it pauses on the next move,
 says so in its note, and resumes with one `omnesis watch restamp`. After that it
 self-heals.
 
-What "what it reads" covers is exactly what the fingerprint covers, projected
-onto this watch: a source's declared profile and whether it is semantically
-indexed, an analytics table's schema, the people it names. Not a source's
-provider, which is read from the corpus and appears on that source's first
-sync. Not a profile's filter declarations either (`filter` on a metadata field,
-the profile's `personFilter`): no node of a watch reads them, so a source that
-starts declaring one moves neither the fingerprint nor any watch's record.
+The entries themselves are what the fingerprint covers, projected onto this
+watch: a source's declared profile and whether it is semantically indexed, an
+analytics table's schema, the people it names. Not a source's provider, which is
+read from the corpus and appears on that source's first sync. Not a profile's
+filter declarations either (`filter` on a metadata field, the profile's
+`personFilter`): no node of a watch reads them, so a source that starts declaring
+one moves neither the fingerprint nor any watch's record.
 
 **Drift arrives with the data, not with the deploy.** The ontology is built from
 what the install has actually seen, so a release that adds a table changes
@@ -548,13 +563,16 @@ one, comes afterwards with no deploy near it.
 
 `omnesis watch restamp` (`POST /admin/watch/restamp`) remains the bulk operator-driven
 form of the same thing, and `POST /admin/watch/watches/:id/restamp` does the same for a
-single watch — backing the per-watch **Accept & resume** / **Re-stamp** action in the
-portal's Watches detail banner (which also shows which source profile, metadata field,
-analytics table or person entry moved on that watch's surface) and the **Re-stamp all**
-summary banner on the Watches list. Both routes re-validate first, re-stamp and resume
-what still holds, and leave anything that no longer validates paused and unchanged with
-its diagnostics — so a watch is never stamped as "checked against this world" unless it
-was.
+single watch, which is the **Resume** button on a paused watch's page. The page
+says what changed in the owner's words, from the detail's `drift`: each entry
+carries a `name`, the document types `added` and `removed`, and the whole as an
+English `label`. Where the watch no longer validates the button reads **Check
+again**. **Resume all** on the Watches list is the bulk route. Both routes
+re-validate first, re-stamp and resume what still holds, and leave anything that no
+longer validates paused and unchanged with its diagnostics — so a watch is never
+stamped as "checked against this world" unless it was. `POST
+/admin/watch/watches/:id/resume` is for a pause made on purpose; it answers 409
+here.
 
 A watch added today starts at the **journal head**. "Tell me when someone emails
 about X" is a claim about what happens next, and a watch that woke on four years

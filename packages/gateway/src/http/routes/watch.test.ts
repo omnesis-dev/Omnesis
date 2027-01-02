@@ -308,6 +308,7 @@ beforeEach(() => {
     // id resolves and one that is not stays as it is, and only the real
     // query can be wrong about that.
     people: (ids) => getPersonNames(db, ids),
+    sourceLabels: () => new Map([["gmail", "Example Mail"]]),
     latency: () => ({ samples: 0, p50Ms: 0, p95Ms: 0, maxMs: 0 }),
     pending: () => 0,
     forget: (id) => forgotten.push(id),
@@ -2541,7 +2542,8 @@ describe("re-stamping one watch at a time", () => {
       kind: "source",
       target: "gmail",
       change: "changed",
-      label: "Source profile gmail",
+      name: "Example Mail",
+      label: "What Example Mail provides has changed.",
     });
 
     const unrecordedDetail = (await (await req(`/admin/watch/watches/${unrecordedId}`)).json()) as {
@@ -2560,6 +2562,36 @@ describe("re-stamping one watch at a time", () => {
     };
     expect(activeDetail.watch.stoppedCause).toBeNull();
     expect(activeDetail.watch.drift).toBeNull();
+  });
+});
+
+describe("what the page says changed under a drifted watch", () => {
+  test("names the document types a source gained and lost, in words and as data", async () => {
+    const id = await addWatch("reads-mail");
+    const stored = definitions.get(id)!;
+    definitions.put({ ...stored, status: "paused", note: surfaceNote(SURFACE_MOVED) });
+    definitions.recordReferenceDigest(id, "stale-digest", [
+      {
+        key: "source:gmail",
+        kind: "source",
+        target: "gmail",
+        digest: "old-gmail-digest",
+        use: { documentTypes: ["voice-memo"], facts: { roles: [] } },
+      },
+    ]);
+
+    const { watch } = (await (await req(`/admin/watch/watches/${id}`)).json()) as {
+      watch: { drift: { changedEntries: unknown[] } };
+    };
+    expect(watch.drift.changedEntries).toContainEqual({
+      kind: "source",
+      target: "gmail",
+      change: "changed",
+      name: "Example Mail",
+      added: ["email"],
+      removed: ["voice-memo"],
+      label: "Example Mail now also includes: email. Example Mail no longer includes: voice memo.",
+    });
   });
 });
 

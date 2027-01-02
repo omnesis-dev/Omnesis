@@ -1,8 +1,0 @@
-{
-  "journeys": ["all"],
-  "notNeeded": {
-    "portal": "Only how the Mac app sends a change to the library changed: each goes on a connection of its own, as Linux and Windows already do. No page, step or word changed in any application.",
-    "phones": "Only how the Mac app sends a change to the library changed: each goes on a connection of its own, as Linux and Windows already do. No page, step or word changed in any application.",
-    "linux-windows": "Only how the Mac app sends a change to the library changed: each goes on a connection of its own, as Linux and Windows already do. No page, step or word changed in any application."
-  }
-}

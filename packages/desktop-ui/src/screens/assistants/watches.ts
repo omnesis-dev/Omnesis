@@ -70,6 +70,15 @@ const watchDetail = watch.extend({
   delivery: z
     .looseObject({ route: route.nullish(), hook: hook.nullish(), grantId: z.string().nullish() })
     .nullish(),
+  /** What changed under a watch that stopped because what it reads did. */
+  drift: z
+    .looseObject({
+      validates: z.boolean().nullish(),
+      changedEntries: z
+        .array(z.looseObject({ name: z.string().nullish(), label: z.string().nullish() }))
+        .nullish(),
+    })
+    .nullish(),
 });
 export interface WatchDetail extends z.infer<typeof watchDetail> {
   readonly request: string | undefined;
@@ -162,9 +171,21 @@ export const offersPause = (app: App, { status, pausedBy }: AnyWatch): boolean =
 export const isStopped = (app: App, { status, pausedBy }: AnyWatch): boolean =>
   pausesHere(app) && status === "paused" && !pausedBy;
 
+/** Whether it stopped because what it reads changed, rather than because checking it failed. */
+export const isDrifted = (app: App, watch: AnyWatch): boolean =>
+  isStopped(app, watch) && watch.stoppedCause === "drifted";
+
+/** What changed under a watch, in the library's own sentences, each said once. */
+export const driftSentences = ({ drift }: WatchDetail): string[] => [
+  ...new Set(
+    // A library that names nothing sends a technical label instead of a sentence.
+    drift?.changedEntries?.flatMap(({ name, label }) => (name !== undefined && label ? label : [])),
+  ),
+];
+
 export function watchStatus(app: App, item: AnyWatch): Status | undefined {
   const keeper = keeperOf(item)?.displayName ?? "its assistant";
-  if (item.awaitingTaskConfirmation || item.instructionsChange) {
+  if (item.awaitingTaskConfirmation || item.instructionsChange || isDrifted(app, item)) {
     return { kind: "attention", label: "Needs you" };
   }
   if (item.status === "active") return undefined;

@@ -322,7 +322,7 @@ describe("one watch's screen, mounted", () => {
     expect(host.querySelectorAll(".privacy-subscription-firing-row")).toHaveLength(1);
   });
 
-  test("lets the operator re-stamp and resume a drifted watch from its warning banner", async () => {
+  test("explains a change to what a watch reads and resumes it from the banner, its only Resume", async () => {
     vi.mocked(listWatchV2Firings).mockResolvedValue({ firings: [] });
     const driftedWatch = {
       ...WATCH,
@@ -337,9 +337,11 @@ describe("one watch's screen, mounted", () => {
         changedEntries: [
           {
             kind: "source",
-            target: "mail:example",
+            target: "example-calendar",
             change: "changed",
-            label: "Source profile mail:example",
+            name: "Example Calendar",
+            added: ["attachment"],
+            label: "Example Calendar now also includes: attachment.",
           },
         ],
       },
@@ -357,14 +359,22 @@ describe("one watch's screen, mounted", () => {
       },
     });
 
+    vi.mocked(getStatus).mockResolvedValueOnce({
+      capabilities: { watchOwnerPause: { min: 1, max: 1 } },
+    } as never);
+
     await mount(driftedWatch);
 
-    expect(text()).toContain("Changed on this watch's surface:");
-    expect(text()).toContain("Source profile mail:example");
-    const button = [...host.querySelectorAll("button")].find(
-      (node) => node.textContent?.trim() === "Accept & resume",
-    ) as HTMLButtonElement | undefined;
-    expect(button).toBeDefined();
+    expect(text()).toContain("Omnesis was updated and this watch needs your OK to continue.");
+    expect(text()).toContain(
+      "Example Calendar now also includes: Attachment. If you resume, this watch checks those too.",
+    );
+    expect(text()).not.toMatch(/ontology|re-stamp|surface/i);
+    const buttons = [...host.querySelectorAll("button")].filter(
+      (node) => node.textContent?.trim() === "Resume",
+    );
+    expect(buttons).toHaveLength(1);
+    const button = buttons[0] as HTMLButtonElement | undefined;
 
     await act(async () => {
       button!.click();
@@ -372,11 +382,11 @@ describe("one watch's screen, mounted", () => {
     await settle();
 
     expect(restampWatchV2Watch).toHaveBeenCalledWith(WATCH.id);
-    expect(text()).toContain("Re-stamped and resumed against the current ontology.");
-    expect(text()).not.toContain("Accept & resume");
+    expect(text()).toContain("Resumed. It continues as before.");
+    expect(text()).not.toContain("needs your OK");
   });
 
-  test("surfaces validation diagnostics inline when re-stamping is refused", async () => {
+  test("surfaces validation diagnostics inline when resuming is refused", async () => {
     vi.mocked(listWatchV2Firings).mockResolvedValue({ firings: [] });
     const driftedWatch = {
       ...WATCH,
@@ -403,7 +413,7 @@ describe("one watch's screen, mounted", () => {
     await mount(driftedWatch);
 
     const button = [...host.querySelectorAll("button")].find(
-      (node) => node.textContent?.trim() === "Accept & resume",
+      (node) => node.textContent?.trim() === "Resume",
     ) as HTMLButtonElement | undefined;
     expect(button).toBeDefined();
 
@@ -428,7 +438,7 @@ describe("one watch's screen, mounted", () => {
     expect(host.querySelector(".watch-breadcrumbs")?.textContent).not.toContain(WATCH.request);
   });
 
-  test("does not offer re-stamp for a watch held by the operator", async () => {
+  test("does not ask for an OK on a watch held for another reason", async () => {
     vi.mocked(listWatchV2Firings).mockResolvedValue({ firings: [] });
     await mount({
       ...WATCH,
@@ -441,8 +451,8 @@ describe("one watch's screen, mounted", () => {
 
     expect(text()).toContain("Paused: held by an operator");
     const buttons = [...host.querySelectorAll("button")].map((node) => node.textContent?.trim());
-    expect(buttons).not.toContain("Accept & resume");
-    expect(buttons).not.toContain("Re-stamp");
+    expect(buttons).not.toContain("Resume");
+    expect(buttons).not.toContain("Check again");
   });
   test("Activity prioritizes matched evidence once and keeps forecast, disclosure and management in settings", async () => {
     vi.mocked(listWatchV2Firings).mockResolvedValue({ firings: [{ ...CAUGHT, delivery: undefined, documents: [{ id: "doc-release", title: "Fictional release update", sourceId: "files:example" }] }] });

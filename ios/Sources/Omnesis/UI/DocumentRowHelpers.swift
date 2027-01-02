@@ -121,32 +121,6 @@ private struct SourceExternalOpenGlyph: Shape {
 let documentDeleteExplanation =
     "Delete for good: removed, and a later sync or capture will not add it back. Delete this copy: removed now, but a later sync or capture may add it again."
 
-/// Map a `documentType` string (from doc metadata or search results) to a
-/// user-facing label. Mirrors the portal's `docTypeLabel()` helper —
-/// keeps the iOS view code from spelling these out inline.
-func docTypeLabel(_ type: String?) -> String? {
-    guard let type, !type.isEmpty else { return nil }
-    switch type {
-    case "email": return "Email"
-    case "event": return "Event"
-    case "conversation": return "Conversation"
-    case "note": return "Note"
-    case "page": return "Page"
-    case "task": return "Task"
-    case "reminder": return "Reminder"
-    case "contact": return "Contact"
-    case "bookmark": return "Bookmark"
-    case "history": return "History"
-    case "message": return "Message"
-    case "activity": return "Activity"
-    case "file", "document": return "Document"
-    default:
-        // For unknown types capitalise the first letter so it still
-        // looks like a label rather than a raw enum value.
-        return type.prefix(1).uppercased() + type.dropFirst()
-    }
-}
-
 /// Format an ISO-8601 timestamp as a compact phrase: "12s ago", "5m ago",
 /// "3h ago", "2d ago", or "5/12/26" for older dates. Returns the input
 /// unchanged if it can't be parsed so something useful still renders.

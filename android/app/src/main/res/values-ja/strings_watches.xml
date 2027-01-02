@@ -108,6 +108,12 @@
     <string name="watch_resuming">再開中…</string>
     <string name="watch_drifted">Omnesisが更新されたため、このWatchを続けるには確認が必要です。</string>
     <string name="watch_drift_changed">変更内容</string>
+    <string name="watch_drift_added">%1$sに次のものも含まれるようになりました: %2$s。再開すると、このWatchはそれらも確認します。</string>
+    <string name="watch_drift_removed">%1$sに次のものは含まれなくなりました: %2$s。</string>
+    <string name="watch_drift_provides">%1$sが提供する内容が変わりました。</string>
+    <string name="watch_drift_person">「人物」の%1$sが変更されました。</string>
+    <string name="watch_drift_unavailable">このWatchが読み取るものの一部が利用できなくなったため、実行できません。</string>
+    <string name="watch_drift_check_again">もう一度確認</string>
     <string name="watch_compile_done">コンパイル済み</string>
     <string name="watch_compile_pending">コンパイル中</string>
     <string name="watch_compile_could_not">コンパイルできませんでした</string>

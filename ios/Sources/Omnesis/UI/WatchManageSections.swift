@@ -216,28 +216,35 @@ extension WatchCopyTone {
     }
 }
 
-/// An update changed what the watch reads, so it waits for the owner's OK.
+/// An update changed what the watch reads: it waits for the owner's OK, or for
+/// what it reads to come back.
 @available(iOS 17.0, *)
 struct WatchDriftCard: View {
     /// Nil on a gateway that does not say what changed.
     let drift: WatchDrift?
     let controls: WatchPageControls
 
-    @State private var showingChanges = false
+    @State private var showingChanges = true
+
+    private var needsOK: Bool {
+        drift?.validates ?? true
+    }
 
     private var changes: [String] {
-        (drift?.changedEntries.map(\.text) ?? []) + (drift?.diagnostics.map(\.message) ?? [])
+        needsOK ? watchDriftSentences(drift) : drift?.diagnostics.map(\.message) ?? []
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            Text(String(localized: "Omnesis was updated and this watch needs your OK to continue."))
+            Text(needsOK
+                ? String(localized: "Omnesis was updated and this watch needs your OK to continue.")
+                : String(localized: "Something this watch reads is no longer available, so it can’t run."))
                 .foregroundStyle(Theme.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
             Button(action: controls.onRestamp) {
                 HStack {
                     if controls.busy == .restamp { ProgressView().controlSize(.small) }
-                    Text(String(localized: "Resume"))
+                    Text(needsOK ? String(localized: "Resume") : String(localized: "Check again"))
                 }
                 .frame(maxWidth: .infinity, minHeight: 32)
             }

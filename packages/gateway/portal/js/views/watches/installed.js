@@ -66,14 +66,14 @@ import {
   installedWatchLabel,
   installedWatchRequest,
   installedWatchTitle,
+  driftedWatchNeedsOk,
   isDriftedWatch,
-  isSurfaceReviewWatch,
   watchAskedBy,
   watchDeliveryLabel,
   watchDiagnosticsList,
   displayedWatchStatus,
   watchDisclosure,
-  watchDriftEntries,
+  watchDriftSentences,
   watchInstant,
   watchNeedsDecision,
   watchPausable,
@@ -470,17 +470,16 @@ export function InstalledWatchDetail({
   const agentName = watchAgentName(disclosure);
   const addedAt = watchInstant(watch.addedAt);
   const drifted = isDriftedWatch(watch);
-  const changedEntries = drifted ? watchDriftEntries(watch) : null;
+  const needsOk = driftedWatchNeedsOk(watch);
+  const changes = needsOk ? watchDriftSentences(watch) : [];
   const inlineDiagnostics = restampDiagnostics.length > 0
     ? watchDiagnosticsList(restampDiagnostics)
     : drifted && watch.drift?.validates === false
       ? watchDiagnosticsList(watch.drift.diagnostics)
       : [];
-  const restampLabel = restamping
-    ? t("content.watches.restamping")
-    : isSurfaceReviewWatch(watch)
-      ? "Accept & resume"
-      : "Re-stamp";
+  const restampLabel = needsOk
+    ? restamping ? t("watches.manage.resuming") : t("watches.manage.resume")
+    : restamping ? t("content.watches.drift.checking") : t("content.watches.drift.checkAgain");
   const rows = mergeWatchFirings(firings, egress);
   const app = watchAppName(disclosure);
   const route = watch.delivery ? watchRouteSummary(watch.delivery.route, app) : null;
@@ -536,17 +535,15 @@ export function InstalledWatchDetail({
       ? html`<div class=${`privacy-banner warning${drifted ? " watch-drift-banner" : ""}`}>
           <div class="watch-drift-banner-body">
             <p class="watch-drift-banner-text">
-              ${installedWatchStatusLabel(watch.status)}${watch.note ? `: ${watch.note}` : ""}
+              ${drifted
+                ? t(needsOk ? "content.watches.drift.needsOk" : "content.watches.drift.unavailable")
+                : `${installedWatchStatusLabel(watch.status)}: ${watch.note}`}
             </p>
-            ${changedEntries && changedEntries.length > 0
+            ${changes.length > 0
               ? html`<div class="watch-drift-context">
-                  <span>${t("content.watches.installed.changedSurface")}</span>
+                  <span>${t("content.watches.drift.changed")}</span>
                   <ul class="watch-drift-changes">
-                    ${changedEntries.map(
-                      (entry, index) => html`<li key=${`${entry.kind}:${entry.target ?? ""}:${entry.field ?? ""}:${index}`}>
-                        ${entry.label}
-                      </li>`,
-                    )}
+                    ${changes.map((change) => html`<li key=${change}>${change}</li>`)}
                   </ul>
                 </div>`
               : null}
@@ -808,7 +805,7 @@ function WatchActivityRoute({ watch, tab, seq }) {
         setCurrentWatch(updated);
       }
       if (payload?.resumed !== false && !updated?.note) {
-        setRestampNotice(t("content.watches.installed.restampedNotice"));
+        setRestampNotice(t("content.watches.drift.resumed"));
       }
     } catch (err) {
       if (!mounted.current) return;

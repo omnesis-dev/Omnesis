@@ -1,8 +1,0 @@
-{
-  "journeys": ["settings/instructions"],
-  "notNeeded": {
-    "portal": "Only the ChatGPT sign-out question on the same Mac page changed; this page's own content did not.",
-    "phones": "Only the ChatGPT sign-out question on the same Mac page changed; this page's own content did not.",
-    "linux-windows": "Only the ChatGPT sign-out question on the same Mac page changed; this page's own content did not."
-  }
-}

@@ -1,6 +1,0 @@
-{
-  "journeys": ["phone-sources/photos"],
-  "notNeeded": {
-    "android": "The Android app reads only MediaStore.Images, which holds no videos, in every lookup."
-  }
-}

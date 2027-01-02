@@ -123,7 +123,21 @@ struct DesktopWatchView: View {
             }
             .accessibilityIdentifier("watch-change-waiting")
         }
-        if current.stopped(features) {
+        // Only its own page tells whether one whose sources changed can go on as it is.
+        if current.stopped(features), current.drifted, model.page?.drift?.validates == true {
+            let changes = watchDriftSentences(model.page?.drift).joined(separator: " ")
+            DesktopStatusCard(
+                kind: .attention, title: "Omnesis was updated and this watch needs your OK to continue",
+                message: changes.isEmpty ? nil : changes
+            ) {
+                DesktopActionButton(
+                    title: "Resume", workingTitle: "Resuming…", doneTitle: "Resumed", showsFailure: false,
+                    identifier: "watch-drift-resume"
+                ) { try await change { try await model.restamp(context: $0) } }
+                    .buttonStyle(DesktopButtonStyle(primary: true)).disabled(model.working != nil)
+            }
+            .accessibilityIdentifier("watch-drifted")
+        } else if current.stopped(features), !current.drifted || model.page != nil {
             DesktopStatusCard(
                 kind: .failed, title: "Omnesis stopped this watch because it can no longer read what it needs",
                 message: "Ask its assistant to make it again, or repair it on your library’s web page."

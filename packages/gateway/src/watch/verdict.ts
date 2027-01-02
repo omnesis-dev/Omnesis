@@ -346,26 +346,25 @@ function stoppedVerdict(input: WatchQualityInput): WatchVerdict {
         `a node threw and stopped it after ${cost}; see \`watch trace\` for which`,
       );
     case "drifted": {
-      // The remedy depends on *what* moved, and the old sentence named the
-      // wrong one for the common case. The install's shape is a single hash, so
-      // a source shipping a table no watch has heard of moves it for every
-      // watch at once — and re-stamping heals all of them without a word of any
-      // definition changing. Rewriting is the answer only for a watch that
-      // still fails once it has been checked against the world as it now is.
       // A watch held for review is not broken and must not be told it is: it
-      // validates, and what stopped it is that something it reads moved. The
-      // answer is a person looking, which is what re-stamping is.
+      // validates, and what stopped it is that something it uses changed. The
+      // answer is a person looking, and resuming says they have. A watch that
+      // stopped validating may still pass once checked again, because one source
+      // going away and coming back is enough to stop it.
       if (input.heldSurface !== null && input.heldSurface !== undefined) {
-        return verdict(
-          "broken",
-          `it still validates but the ontology it reads has changed, so it is held after ${cost}; ${input.heldSurface}`,
-        );
+        return {
+          ...verdict(
+            "broken",
+            `something it reads has changed, so it is paused after ${cost}; resume it to accept the change`,
+          ),
+          label: "Needs your OK",
+        };
       }
       const moved =
         input.driftCodes === null || input.driftCodes === undefined ? "" : ` (${input.driftCodes})`;
       return verdict(
         "broken",
-        `it no longer validates against this install after ${cost}${moved}; re-stamp it if only the fingerprint moved, otherwise it needs rewriting`,
+        `something it reads is no longer available, so it stopped after ${cost}${moved}; check it again, and rewrite it if it still cannot run`,
       );
     }
     case "unarmed":

@@ -30,6 +30,30 @@ final class WatchPageTests: XCTestCase {
         try decode(WatchPage.self, json)
     }
 
+    // MARK: What changed under it
+
+    func testDriftSaysWhatChangedOnceEach() throws {
+        let drift = try decode(WatchDrift.self, """
+        {"reason":"surface-moved","validates":true,"changedEntries":[
+          {"kind":"source","name":"Example Calendar","added":["attachment"],"removed":["event"],"label":"gateway words"},
+          {"kind":"source","name":"Example Mail","label":"gateway words"},
+          {"kind":"metadata-field","name":"Example Mail","label":"gateway words"},
+          {"kind":"person","name":"Maya Reeves","label":"gateway words"},
+          {"kind":"person","name":null,"label":"Someone this watch names has changed in People."},
+          {"kind":"source","target":"mail","label":"Source profile mail"}]}
+        """)
+        XCTAssertEqual(watchDriftSentences(drift), [
+            "Example Calendar now also includes: Attachment. If you resume, this watch checks those too.",
+            "Example Calendar no longer includes: Event.",
+            "What Example Mail provides has changed.",
+            "Maya Reeves has changed in People.",
+            "Someone this watch names has changed in People.",
+            "Source profile mail",
+        ])
+        XCTAssertEqual(watchDriftSentences(nil), [])
+        XCTAssertFalse(try decode(WatchDrift.self, #"{"validates":false}"#).validates)
+    }
+
     // MARK: The page
 
     func testPageFromAFullGateway() throws {
@@ -47,7 +71,7 @@ final class WatchPageTests: XCTestCase {
         XCTAssertEqual(watch.delivery?.route?.suspended, true)
         XCTAssertEqual(watch.delivery?.firings.map(\.firingId), ["f1"])
         XCTAssertEqual(watch.drift?.changedEntries.map(\.text), ["mail"])
-        XCTAssertEqual(watch.drift?.needsReview, true)
+        XCTAssertEqual(watch.drift?.validates, true)
         XCTAssertEqual(watchPausedByLabel(watch), "Paused by Assistant")
         XCTAssertTrue(watchOwnerPausable(watch))
         XCTAssertNotNil(watch.addedAt)

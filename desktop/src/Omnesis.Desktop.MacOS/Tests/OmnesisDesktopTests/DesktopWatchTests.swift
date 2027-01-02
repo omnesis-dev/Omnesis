@@ -59,6 +59,12 @@ final class DesktopWatchTests: XCTestCase {
         XCTAssertEqual(try summary(Fixtures.row(more: #","awaitingTaskConfirmation":true"#)).badge(features)?.1, "Needs you")
     }
 
+    func testAWatchWhoseSourceChangedNeedsTheOwner() throws {
+        let watch = try summary(Fixtures.row(status: "paused", more: #","stoppedCause":"drifted","# + Fixtures.keeper))
+        XCTAssertEqual(watch.badge(Fixtures.features)?.1, "Needs you")
+        XCTAssertFalse(watch.offersPause(Fixtures.features))
+    }
+
     /// Such a library does not say who paused a watch, and refuses a pause from an app.
     func testALibraryThatPredatesPausingFromAnApp() throws {
         let older = DesktopApprovalFeatures(watches: true)
@@ -168,6 +174,25 @@ final class DesktopWatchTests: XCTestCase {
         try await model.confirmTask(shown, context: context)
         XCTAssertEqual(bodies(fixture, "POST", confirm), [["askGrantId": "c1"]])
         XCTAssertNil(model.notice)
+    }
+
+    func testResumingAcceptsWhatChanged() async throws {
+        let answers = Locked(["GET " + Fixtures.path: Fixtures.drifted()])
+        let (model, fixture) = try await opened(answers)
+        defer { fixture.cleanup() }
+        XCTAssertEqual(
+            watchDriftSentences(model.page?.drift),
+            ["Example Calendar now also includes: Attachment. If you resume, this watch checks those too."]
+        )
+        try? await model.restamp(context: context)
+        XCTAssertEqual(model.changeFailure, "This watch could not be resumed.")
+        answers.withLock {
+            $0["POST " + Fixtures.path + "/restamp"] = .json("{}")
+            $0["GET " + Fixtures.path] = Fixtures.detail()
+        }
+        try await model.restamp(context: context)
+        XCTAssertNil(model.changeFailure)
+        XCTAssertEqual(model.page?.status, "active")
     }
 
     func testARemovedTaskIsNamed() async throws {

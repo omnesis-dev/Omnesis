@@ -109,7 +109,7 @@ function useInstalledWatches() {
 
 /**
  * Summary banner above the Watches list when one or more watches are paused
- * due to ontology drift, plus the outcome of a bulk re-stamp pass.
+ * because what they read changed, plus the outcome of resuming them all.
  */
 export function DriftedWatchesBanner({
   driftedCount,
@@ -128,8 +128,8 @@ export function DriftedWatchesBanner({
           <div class="watch-drift-banner-body">
             <p class="watch-drift-banner-text">
               ${driftedCount === 1
-                ? t("content.watches.driftPausedOne")
-                : t("content.watches.driftPausedMany", { count: driftedCount })}
+                ? t("content.watches.drift.listOne")
+                : t("content.watches.drift.listMany", { count: driftedCount })}
             </p>
           </div>
           ${onRestampAll
@@ -140,7 +140,7 @@ export function DriftedWatchesBanner({
                   disabled=${busy}
                   onClick=${onRestampAll}
                 >
-                  ${busy ? t("content.watches.restamping") : t("content.watches.restampAll")}
+                  ${busy ? t("watches.manage.resuming") : t("content.watches.drift.resumeAll")}
                 </button>
               </div>`
             : null}
@@ -149,18 +149,14 @@ export function DriftedWatchesBanner({
     ${error ? html`<div class="privacy-banner error" role="alert">${error}</div>` : null}
     ${hasOutcome && refused.length === 0
       ? html`<div class="privacy-banner success" role="status">
-          ${restamped.length === 1
-            ? t("content.watches.restampedOne", { count: restamped.length, resumed: resumed > 0 ? t("content.watches.restampResumed", { count: resumed }) : "" })
-            : t("content.watches.restampedMany", { count: restamped.length, resumed: resumed > 0 ? t("content.watches.restampResumed", { count: resumed }) : "" })}
+          ${t("content.watches.drift.resumedCount", { count: resumed })}
         </div>`
       : null}
     ${hasOutcome && refused.length > 0
       ? html`<div class="privacy-banner warning watch-drift-banner" role="alert">
           <div class="watch-drift-banner-body">
             <p class="watch-drift-banner-text">
-              ${restamped.length === 1
-                ? t("content.watches.restampedRefusedOne", { count: restamped.length, resumed: resumed > 0 ? t("content.watches.restampResumed", { count: resumed }) : "", refused: refused.length })
-                : t("content.watches.restampedRefusedMany", { count: restamped.length, resumed: resumed > 0 ? t("content.watches.restampResumed", { count: resumed }) : "", refused: refused.length })}
+              ${resumed > 0 ? `${t("content.watches.drift.resumedCount", { count: resumed })} ` : ""}${t("content.watches.drift.refusedCount", { count: refused.length })}
             </p>
             <ul class="watch-drift-diagnostics">
               ${refused.map((entry, index) => {

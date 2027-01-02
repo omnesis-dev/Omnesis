@@ -249,7 +249,7 @@ func watchFiringEstimateText(_ estimate: WatchFiringEstimate?, locale: Locale = 
 
 /// Whether Omnesis stopped the watch because what it reads changed. An older
 /// gateway names no cause, and says so in the note instead.
-func isDriftedWatch(status: String, stoppedCause: String?, note: String?) -> Bool {
+public func isDriftedWatch(status: String, stoppedCause: String?, note: String?) -> Bool {
     guard status == "paused" else { return false }
     if let stoppedCause { return stoppedCause == "drifted" }
     return note?.hasPrefix("the ontology it reads has changed:") == true || note?.hasPrefix("no longer validates:") == true
@@ -262,6 +262,34 @@ func watchOwnerPausable(_ page: WatchPage) -> Bool {
     if page.status == "active" { return true }
     return page.status == "paused" && [nil, "held"].contains(page.stoppedCause)
         && !isDriftedWatch(status: page.status, stoppedCause: page.stoppedCause, note: page.note)
+}
+
+/// What changed under a drifted watch, one sentence per change, each said once.
+public func watchDriftSentences(_ drift: WatchDrift?) -> [String] {
+    var said: [String] = []
+    for sentence in (drift?.changedEntries ?? []).flatMap(driftEntrySentences) where !said.contains(sentence) {
+        said.append(sentence)
+    }
+    return said
+}
+
+private func driftEntrySentences(_ entry: WatchDriftEntry) -> [String] {
+    // A change to something with no name of its own has only the gateway's words.
+    guard let name = entry.name, !name.isEmpty else { return [entry.text] }
+    if entry.kind == "person" { return [String(localized: "\(name) has changed in People.")] }
+    func types(_ list: [String]) -> String {
+        list.compactMap(docTypeLabel).formatted(.list(type: .and))
+    }
+    var said: [String] = []
+    if !entry.added.isEmpty {
+        said.append(String(
+            localized: "\(name) now also includes: \(types(entry.added)). If you resume, this watch checks those too."
+        ))
+    }
+    if !entry.removed.isEmpty {
+        said.append(String(localized: "\(name) no longer includes: \(types(entry.removed))."))
+    }
+    return said.isEmpty ? [String(localized: "What \(name) provides has changed.")] : said
 }
 
 /// Who paused a paused watch, when the gateway says.

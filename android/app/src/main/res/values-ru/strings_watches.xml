@@ -108,6 +108,12 @@
     <string name="watch_resuming">Возобновление…</string>
     <string name="watch_drifted">Omnesis обновлён, и этот Watch ждёт вашего согласия, чтобы продолжить.</string>
     <string name="watch_drift_changed">Что изменилось</string>
+    <string name="watch_drift_added">%1$s теперь также включает: %2$s. Если возобновить, этот Watch будет проверять и это.</string>
+    <string name="watch_drift_removed">%1$s больше не включает: %2$s.</string>
+    <string name="watch_drift_provides">Изменилось то, что предоставляет %1$s.</string>
+    <string name="watch_drift_person">В разделе «Люди» изменились данные: %1$s.</string>
+    <string name="watch_drift_unavailable">Часть данных, которые читает этот Watch, больше недоступна, поэтому он не может работать.</string>
+    <string name="watch_drift_check_again">Проверить снова</string>
     <string name="watch_compile_done">Скомпилирован</string>
     <string name="watch_compile_pending">Компилируется</string>
     <string name="watch_compile_could_not">Не удалось скомпилировать</string>

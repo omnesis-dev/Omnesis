@@ -108,6 +108,12 @@
     <string name="watch_resuming">正在恢复…</string>
     <string name="watch_drifted">Omnesis 已更新，此 Watch 需要你确认后才能继续。</string>
     <string name="watch_drift_changed">变更内容</string>
+    <string name="watch_drift_added">%1$s 现在还包括：%2$s。如果恢复，此 Watch 也会检查这些内容。</string>
+    <string name="watch_drift_removed">%1$s 不再包括：%2$s。</string>
+    <string name="watch_drift_provides">%1$s 提供的内容已变化。</string>
+    <string name="watch_drift_person">“人物”中的 %1$s 已变化。</string>
+    <string name="watch_drift_unavailable">此 Watch 读取的某些内容已不可用，因此无法运行。</string>
+    <string name="watch_drift_check_again">再次检查</string>
     <string name="watch_compile_done">已编译</string>
     <string name="watch_compile_pending">编译中</string>
     <string name="watch_compile_could_not">无法编译</string>

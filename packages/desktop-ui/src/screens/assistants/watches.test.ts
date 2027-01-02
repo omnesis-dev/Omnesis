@@ -100,6 +100,45 @@ describe("the list of watches", () => {
     expect(changeable()).toEqual(["remove"]);
   });
 
+  it("asks for an OK when an update changed what one reads, and says what changed", async () => {
+    const drifted = { status: "paused", stoppedCause: "drifted" };
+    const sentence = "Example Calendar now also includes: attachment.";
+    library.on("GET", ROOT, { watches: [watch(drifted)] });
+    library.on(
+      "GET",
+      PATH,
+      detail({
+        ...drifted,
+        drift: {
+          validates: true,
+          changedEntries: [
+            { name: "Example Calendar", label: sentence },
+            { name: "Example Calendar", label: sentence },
+            { label: "Source profile mail" },
+          ],
+        },
+      }),
+    );
+    library.on("POST", `${PATH}/restamp`, () => void library.on("GET", PATH, detail()));
+    await open();
+    expect(ui.get("watch-w1").props.status).toMatchObject({ label: "Needs you" });
+    await ui.act("watch-w1");
+    expect(ui.get("watch-drifted").props.message).toBe(sentence);
+    expect(ui.find("watch-stopped")).toBeUndefined();
+    expect(ui.find("watch-pause")).toBeUndefined();
+    await ui.act("watch-drift-resume");
+    expect(library.to("POST", `${PATH}/restamp`)).toHaveLength(1);
+    expect(ui.find("watch-drifted")).toBeUndefined();
+  });
+
+  it("offers no OK for one whose source is gone", async () => {
+    const drifted = { status: "paused", stoppedCause: "drifted" };
+    library.on("GET", PATH, detail({ ...drifted, drift: { validates: false } }));
+    await open("w1");
+    expect(ui.find("watch-stopped")).toBeDefined();
+    expect(ui.find("watch-drift-resume")).toBeUndefined();
+  });
+
   it("removes one only after asking", async () => {
     library.on("DELETE", PATH, () => void library.on("GET", ROOT, { watches: [] }));
     await open();

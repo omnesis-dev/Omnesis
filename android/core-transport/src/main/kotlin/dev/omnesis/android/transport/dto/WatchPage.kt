@@ -107,26 +107,37 @@ data class WatchPageDelivery(
     }
 }
 
+/** One thing a watch reads that changed under it. */
+data class WatchDriftEntry(
+    /** The change in the gateway's words, else by the names it carries. */
+    val text: String,
+    val kind: String? = null,
+    /** What the owner calls the thing that changed. Null where it has no name, and from a gateway that only sends its own words. */
+    val name: String? = null,
+    /** Document types the watch now also takes from a source, and those it no longer can. */
+    val added: List<String> = emptyList(),
+    val removed: List<String> = emptyList(),
+) {
+    companion object {
+        internal fun from(value: JsonObject): WatchDriftEntry? {
+            val text = value.text("label")
+                ?: listOfNotNull(value.text("target"), value.text("field")).joinToString(" · ").ifEmpty { return null }
+            return WatchDriftEntry(text, value.text("kind"), value.text("name"), value.texts("added"), value.texts("removed"))
+        }
+    }
+}
+
 /** Why a watch stopped when what it reads changed under it. */
 data class WatchDrift(
-    val reason: String?,
-    /** What changed, in the gateway's words, else by the names it carries. */
-    val changedEntries: List<String> = emptyList(),
+    /** Whether the watch could run as it is, so that it only needs its owner's OK. False when something it reads is gone. */
+    val validates: Boolean = true,
+    val changedEntries: List<WatchDriftEntry> = emptyList(),
     val diagnostics: List<String> = emptyList(),
 ) {
-    /**
-     * Whether what the watch reads changed in a way the owner accepts by resuming it, rather than
-     * the watch only needing the new stamp.
-     */
-    val needsReview: Boolean get() = reason in setOf("surface-moved", "surface-unrecorded", "surface-changed")
-
     companion object {
         internal fun from(value: JsonObject) = WatchDrift(
-            reason = value.text("reason"),
-            changedEntries = value.list("changedEntries") { entry ->
-                entry.text("label")
-                    ?: listOfNotNull(entry.text("target"), entry.text("field")).joinToString(" · ").ifEmpty { null }
-            },
+            validates = "validates" !in value || value.flag("validates"),
+            changedEntries = value.list("changedEntries", WatchDriftEntry::from),
             diagnostics = value.list("diagnostics") { it.text("message") },
         )
     }

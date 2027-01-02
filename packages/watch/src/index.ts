@@ -81,6 +81,8 @@ export {
   type SurfaceEntryKind,
 } from "./ontology/recording.js";
 
+export { WatchUse } from "./ontology/use.js";
+
 export {
   WATCH_DIAGNOSTIC_CODES,
   type DiagnosticSeverity,

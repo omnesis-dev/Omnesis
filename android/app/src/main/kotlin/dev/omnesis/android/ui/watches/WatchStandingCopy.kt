@@ -4,13 +4,17 @@
 package dev.omnesis.android.ui.watches
 
 import android.content.res.Resources
+import android.icu.text.ListFormatter
 import dev.omnesis.android.R
+import dev.omnesis.android.transport.dto.WatchDrift
+import dev.omnesis.android.transport.dto.WatchDriftEntry
 import dev.omnesis.android.transport.dto.WatchFiringDeliveryDto
 import dev.omnesis.android.transport.dto.WatchFiringDocumentDto
 import dev.omnesis.android.transport.dto.WatchFiringItem
 import dev.omnesis.android.transport.dto.WatchPage
 import dev.omnesis.android.transport.dto.WatchRecordDto
 import dev.omnesis.android.transport.dto.WatchVerdictDto
+import dev.omnesis.android.ui.document.docTypeLabel
 
 /*
  * How a watch is doing, in words its owner would use. The gateway's own note on a watch is written
@@ -76,6 +80,22 @@ internal fun Resources.watchStopSentence(stop: WatchStop?): String? = when (stop
     WatchStop.EndDatePassed -> getString(R.string.watch_stop_end_date)
     WatchStop.FiredOnce -> getString(R.string.watch_stop_fired_once)
     is WatchStop.Other -> stop.note
+}
+
+/** What changed under a drifted watch, one sentence per change, each said once. */
+internal fun Resources.watchDriftSentences(drift: WatchDrift?): List<String> =
+    drift?.changedEntries.orEmpty().flatMap(::driftEntrySentences).distinct()
+
+private fun Resources.driftEntrySentences(entry: WatchDriftEntry): List<String> {
+    // A change to something with no name of its own has only the gateway's words.
+    val name = entry.name ?: return listOf(entry.text)
+    if (entry.kind == "person") return listOf(getString(R.string.watch_drift_person, name))
+    fun types(list: List<String>) =
+        ListFormatter.getInstance(configuration.locales[0]).format(list.mapNotNull(::docTypeLabel))
+    return listOfNotNull(
+        entry.added.takeIf { it.isNotEmpty() }?.let { getString(R.string.watch_drift_added, name, types(it)) },
+        entry.removed.takeIf { it.isNotEmpty() }?.let { getString(R.string.watch_drift_removed, name, types(it)) },
+    ).ifEmpty { listOf(getString(R.string.watch_drift_provides, name)) }
 }
 
 /**

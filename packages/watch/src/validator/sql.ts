@@ -283,6 +283,100 @@ export function analyzeSql(sql: string): SqlAnalysis {
   };
 }
 
+/** Words that read or reshape every column of a table without naming one. */
+const WHOLE_ROW_WORDS: ReadonlySet<string> = new Set([
+  "NATURAL",
+  "PIVOT",
+  "PIVOT_WIDER",
+  "UNPIVOT",
+  "SUMMARIZE",
+  "DESCRIBE",
+  "TABLE",
+]);
+
+/** What may follow a `*` that projects columns; a multiplication is followed by its operand. */
+const AFTER_STAR: ReadonlySet<string> = new Set([
+  ",",
+  ")",
+  ";",
+  "EXCLUDE",
+  "REPLACE",
+  "RENAME",
+  "LIKE",
+  "ILIKE",
+  "GLOB",
+  "SIMILAR",
+  "NOT",
+  ...SELECT_LIST_TERMINATORS,
+  "UNION",
+  "INTERSECT",
+  "EXCEPT",
+]);
+
+/**
+ * Whether the query may read columns it does not name: `SELECT *`,
+ * `COLUMNS(…)`, a natural join, a `FROM` with no `SELECT`, or a table used as
+ * a value. A query that reads only what it names means the same thing when its
+ * table gains a column.
+ *
+ * Errs towards true, as for a query that does not lex.
+ */
+export function readsWholeRows(sql: string): boolean {
+  const { tokens, problem } = tokenizeSql(sql);
+  if (problem !== null) return true;
+
+  const tables = new Set(collectTables(tokens, new Set()).map((name) => name.toLowerCase()));
+  const isName = (token: SqlToken | undefined): token is SqlToken =>
+    token?.kind === "word" || token?.kind === "quoted-ident";
+  const isTable = (token: SqlToken | undefined) =>
+    isName(token) && tables.has(token.raw.toLowerCase());
+  const aliasAt = (i: number): number | null => {
+    const at = tokens[i]?.text === "AS" ? i + 1 : i;
+    const token = tokens[at];
+    if (!isName(token)) return null;
+    return token.kind === "word" && FROM_ITEM_TERMINATORS.has(token.text) ? null : at;
+  };
+  // The places where a table or its alias is introduced rather than used.
+  const introduced = new Set<number>();
+  const rows = new Set(tables);
+  tokens.forEach((token, i) => {
+    if (!isTable(token)) return;
+    const opens = tokens[i - 1]?.text === "." ? tokens[i - 3]?.text : tokens[i - 1]?.text;
+    if (opens !== "FROM" && opens !== "JOIN") return;
+    introduced.add(i);
+    const alias = aliasAt(i + 1);
+    if (alias === null) return;
+    introduced.add(alias);
+    rows.add(tokens[alias]!.raw.toLowerCase());
+  });
+
+  return tokens.some((token, i) => {
+    const before = tokens[i - 1];
+    const after = tokens[i + 1];
+    if (token.kind === "punct" && token.text === "*") {
+      const counted = before?.text === "(" && tokens[i - 2]?.text === "COUNT";
+      return !counted && (after === undefined || AFTER_STAR.has(after.text));
+    }
+    if (!isName(token)) return false;
+    if (token.kind === "word") {
+      if (WHOLE_ROW_WORDS.has(token.text)) return true;
+      if (token.text === "COLUMNS" && after?.text === "(") return true;
+      if (
+        token.text === "FROM" &&
+        ["(", "UNION", "ALL", "INTERSECT", "EXCEPT"].includes(before?.text ?? "")
+      ) {
+        return true;
+      }
+    }
+    return (
+      rows.has(token.raw.toLowerCase()) &&
+      !introduced.has(i) &&
+      after?.text !== "." &&
+      before?.text !== "."
+    );
+  });
+}
+
 /**
  * `WITH a AS (…), b AS (…)` — the names that shadow catalog tables.
  *

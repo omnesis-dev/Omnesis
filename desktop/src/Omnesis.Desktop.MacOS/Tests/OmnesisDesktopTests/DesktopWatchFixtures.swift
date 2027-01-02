@@ -44,6 +44,16 @@ enum DesktopWatchFixtures {
         """#)
     }
 
+    /// A watch that stopped because one of its sources changed.
+    static func drifted(validates: Bool = true) -> PortalFixture.Reply {
+        detail(
+            status: "paused",
+            more: #","stoppedCause":"drifted","drift":{"validates":\#(validates),"changedEntries":["#
+                + #"{"kind":"source","name":"Example Calendar","label":"Example Calendar changed.","added":["attachment"],"removed":[]}]},"#
+                + keeper
+        )
+    }
+
     /// A watch of the owner's own, which only notifies.
     static func own(notifies: Bool) -> PortalFixture.Reply {
         let kind = notifies ? "\"omnesis-notify\"" : "null"
