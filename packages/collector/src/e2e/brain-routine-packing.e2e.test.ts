@@ -21,6 +21,7 @@
 
 import "./synth-env.js";
 import { afterAll, beforeAll, expect, it } from "vitest";
+import { z } from "zod";
 import {
   BrainBench,
   compressCognitionCadences,
@@ -95,6 +96,7 @@ beforeAll(async () => {
     brain: {
       bootstrap: { enabled: false },
       derivationBarrier: "0s",
+      documentReadChars: 4096,
       knowledge: {
         soonDelay: "30m",
         routineDelay: "6h",
@@ -253,6 +255,61 @@ it("reads a size-refused source in full while gating a sibling in the same routi
         step.result?.kind === "structured",
     ),
   ).toBeGreaterThan(read);
+}, 300_000);
+
+it("finishes each long original before offering the next in one routine batch", async () => {
+  // Each guide needs multiple pages. Their short excerpts fit together,
+  // but their combined originals would exceed a single offer's allowance.
+  const guides = ["North", "South"].map((wing) =>
+    mail(
+      `guide-${wing}`,
+      `${wing} gallery`,
+      Array.from(
+        { length: 1400 },
+        (_, i) => `${wing} 作品番号 ${i + 1}。保存作業中のため展示室での撮影はご遠慮ください。`,
+      ).join("\n"),
+    ),
+  );
+  const ids = await pushDue(guides);
+  const batch = await sharedBatch(ids);
+  await bench.drainUntilQuiet({ includeUpcoming: false, timeoutMs: 120_000 });
+  const run = runOf(batch);
+  expect(run.status).toBe("completed");
+  expect(bench.runRow(run.id)).toMatchObject({ attempts: 1 });
+  const steps = await bench.obs.executedTools(run.id);
+  const packets = steps.flatMap((step, index) => {
+    if (step.tool !== "knowledge_next_frontier") return [];
+    const items = z.array(z.object({ id: z.string() })).parse(step.result?.data?.items);
+    return items.length ? [{ index, ids: items.map((item) => item.id) }] : [];
+  });
+  const ordered = ids.map((id) => "source:" + id).sort();
+  expect(packets.map((packet) => packet.ids)).toEqual(ordered.map((id) => [id]));
+  for (const [i, packet] of packets.entries()) {
+    const actions = steps.slice(packet.index + 1, packets[i + 1]?.index);
+    const reads = actions.filter((step) => step.tool === "fetch_many");
+    expect(reads.length).toBeGreaterThan(1);
+    expect(reads.at(-1)?.result).toMatchObject({
+      kind: "document.batch",
+      items: [
+        {
+          document: {
+            id: ordered[i]!.slice(7),
+            contentRange: { truncated: true, endOfDocument: true },
+          },
+        },
+      ],
+    });
+    expect(
+      actions.findIndex(
+        (step) =>
+          step.tool === "knowledge_discovery_complete" &&
+          step.args.id === ordered[i] &&
+          step.result?.kind === "structured",
+      ),
+    ).toBeGreaterThan(actions.lastIndexOf(reads.at(-1)!));
+  }
+  for (const id of ids)
+    expect(latestWork(id)).toMatchObject({ batchId: batch, status: "completed", failures: 0 });
 }, 300_000);
 
 it("holds a routine batch while the decision model is unreachable, then runs it once", async () => {

@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { zodToJsonSchema } from "../zod-to-json-schema.js";
+import { CitationReads } from "./citation-reads.js";
 import { createFetchDocumentTool } from "./fetch-document.js";
 import { createFetchManyTool } from "./fetch-many.js";
 import type { DocRef } from "@omnesis/core";
@@ -119,6 +120,102 @@ describe("bounded default reads", () => {
   const body = "Quarterly planning notes. ".repeat(40); // 1,040 characters
   const ref: DocRef = { documentId: "long", sourceType: "notes", sourceId: "notes:fixture" };
   const longPort = port(async (id) => ({ ref, document: { id, content: body } }));
+
+  it("distinguishes the last page from the whole original and stops at the end", async () => {
+    const bounded = createFetchManyTool({ port: longPort, defaultMaxContentChars: 400 });
+    expect(bounded.description).toMatch(/stop.*endOfDocument/i);
+    const result = await bounded.invoke(
+      {
+        documents: [body.length, 800, body.length + 100, 0].map((contentOffset) => ({
+          documentId: "long",
+          contentOffset,
+        })),
+      },
+      ctx,
+    );
+    if (result.kind !== "document.batch") throw new Error("expected batch");
+    for (const index of [0, 2]) {
+      expect(result.items[index]).toMatchObject({
+        kind: "document",
+        document: {
+          content: "",
+          contentRange: {
+            returnedCharacters: 0,
+            truncated: true,
+            endOfDocument: true,
+            note: expect.stringContaining("Stop"),
+          },
+        },
+      });
+      expect(result.items[index]).not.toHaveProperty("document.contentRange.nextOffset");
+    }
+    expect(result.items[1]).toMatchObject({
+      document: {
+        content: body.slice(800),
+        contentRange: {
+          returnedCharacters: 240,
+          truncated: true,
+          endOfDocument: true,
+        },
+      },
+    });
+    expect(result.items[1]).not.toHaveProperty("document.contentRange.nextOffset");
+    expect(result.items[3]).toMatchObject({ document: { contentRange: { nextOffset: 400 } } });
+    expect(result.items[3]).not.toHaveProperty("document.contentRange.endOfDocument");
+    const ordinary = await createFetchDocumentTool({ port: longPort }).invoke(
+      { documentId: "long", contentOffset: 800 },
+      ctx,
+    );
+    expect(ordinary).not.toHaveProperty("document.contentRange.endOfDocument");
+  });
+
+  it("drops optional guidance before losing an empty terminal marker and records no citation", async () => {
+    const citationReads = new CitationReads();
+    const record = vi.spyOn(citationReads, "record");
+    const tool = createFetchManyTool({
+      port: longPort,
+      defaultMaxContentChars: 400,
+      citationReads,
+    });
+    const read = (maxCharacters: number) =>
+      tool.invoke(
+        { documents: [{ documentId: "long", contentOffset: body.length }] },
+        { ...ctx, structuredReadDelivery: { maxCharacters, stage: () => {} } },
+      );
+    const full = await read(12_000);
+    expect(full).toHaveProperty("items.0.document.contentRange.note");
+    const budget = JSON.stringify(full, (key, value) =>
+      key === "note" ? undefined : value,
+    ).length;
+    const compact = await read(budget);
+    expect(compact).toHaveProperty("items.0.document.contentRange.endOfDocument", true);
+    expect(JSON.stringify(compact).length).toBeLessThanOrEqual(budget);
+    expect(record).not.toHaveBeenCalled();
+    await tool.invoke({ documents: [{ documentId: "long" }] }, ctx);
+    expect(record).toHaveBeenCalledTimes(1);
+  });
+
+  it("fits the terminal marker before a bounded page can earn credit", async () => {
+    const content = "A" + '🪐\n"\\'.repeat(920);
+    const fetch = createFetchManyTool({
+      port: port(async (id) => ({ ref, document: { id, content } })),
+      defaultMaxContentChars: 16384,
+    });
+    const read = (contentOffset: number, maxCharacters: number) =>
+      fetch.invoke(
+        { documents: [{ documentId: "long", contentOffset }] },
+        { ...ctx, structuredReadDelivery: { maxCharacters, stage: () => {} } },
+      );
+    const all = await read(1, 12000);
+    expect(all).toMatchObject({ items: [{ document: { contentRange: { endOfDocument: true } } }] });
+    const budget = JSON.stringify(all).length - 1;
+    const page = await read(1, budget);
+    expect(JSON.stringify(page).length).toBeLessThanOrEqual(budget);
+    expect(page).toMatchObject({
+      items: [{ document: { contentRange: { nextOffset: expect.any(Number) } } }],
+    });
+    expect(page).not.toHaveProperty("items.0.document.contentRange.endOfDocument");
+  });
 
   it("returns the whole body when no default cap is configured", async () => {
     const r = await createFetchDocumentTool({ port: longPort }).invoke({ documentId: "long" }, ctx);

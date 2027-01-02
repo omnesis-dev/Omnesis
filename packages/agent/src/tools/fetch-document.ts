@@ -116,7 +116,7 @@ export interface FetchDocumentToolDeps {
 export function documentPagingNote(maxChars: number | undefined): string {
   return maxChars === undefined
     ? ""
-    : ` Read up to ${maxChars} body characters by default. The reply limit can shorten a page. Follow contentRange.nextOffset by fetching again with contentOffset set to nextOffset.`;
+    : ` Read up to ${maxChars} body characters by default. The reply limit can shorten a page. Follow contentRange.nextOffset by fetching again with contentOffset set to nextOffset. Stop paging forward at endOfDocument. A final page alone does not cover earlier gaps.`;
 }
 
 // A chunk is a position hint. Find a distinctive literal passage on the
@@ -239,6 +239,7 @@ export function createFetchDocumentTool(
               code: "invalid_args",
               message: "Start at a whole character boundary and allow at least two UTF-16 units.",
             };
+          let includeEndNote = bounded && offset > 0 && offset >= body.length;
           let end = Math.min(
             body.length,
             offset + Math.min(limit, Math.max(0, replyBudget ?? Infinity)),
@@ -258,12 +259,24 @@ export function createFetchDocumentTool(
                   totalCharacters: body.length,
                   truncated: true,
                   ...(end < body.length ? { nextOffset: end } : {}),
+                  // A suffix is still a partial read. Mark the boundary
+                  // separately, inside the measured reply envelope.
+                  ...(bounded && end === body.length ? { endOfDocument: true } : {}),
+                  ...(includeEndNote
+                    ? {
+                        note: "Stop paging forward. No text here. Check for earlier gaps or move on.",
+                      }
+                    : {}),
                 },
               });
             if (replyBudget === undefined) break;
             const excess =
               serializeToolResultForModel(page, { timeZone: ctx.timeZone }).length - replyBudget;
             if (excess <= 0 && (observed.length || offset >= body.length)) break;
+            if (includeEndNote) {
+              includeEndNote = false;
+              continue;
+            }
             if (
               observed.length <= 1 ||
               (excess >= observed.length &&
@@ -281,12 +294,15 @@ export function createFetchDocumentTool(
           }
         }
         const { read, item } = fitFocusedRead(ctx, r, page);
-        const recorded = deps.citationReads?.record(
-          ctx,
-          read,
-          full,
-          full ? undefined : { offset, length: observed?.length ?? 0 },
-        );
+        const emptyRange = deps.defaultMaxContentChars !== undefined && !full && observed === "";
+        const recorded =
+          !emptyRange &&
+          deps.citationReads?.record(
+            ctx,
+            read,
+            full,
+            full ? undefined : { offset, length: observed?.length ?? 0 },
+          );
         if (read.readSnapshot?.focusedAuthorities && !recorded)
           return {
             kind: "error",

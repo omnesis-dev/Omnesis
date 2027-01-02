@@ -2454,6 +2454,9 @@ For a capped host the first body also leaves room for the rest of the reply,
 including a retry entry for each omitted document. The returned range is the
 only span credited. If the details alone cannot fit, the tool returns an error
 without recording a read.
+The final page of a partial read carries `contentRange.endOfDocument`. The page
+still has `truncated: true` because earlier text may be missing. An empty range
+past the last character supplies no evidence, including for a morning brief.
 Paged reads of one revision combine into a complete read for discovery coverage.
 Interactive reads are unchanged.
 Codex background turns have independent runtime capacity, defaulting to four
@@ -3614,8 +3617,17 @@ comparison hashes are turn-local; loop record identifiers and hashes are not log
 These diagnostics do not relax the original observation or source-authority fences.
 
 Source frontiers present at most eight sources at a time, within the configured
-frontier limit. This bounds the read-and-settlement work offered to one turn
-without changing batch membership or independent-region parallelism. Run-local
+frontier limit. Long originals also share an estimated reading allowance per
+offer. The allowance is 32 times the smaller of `brain.documentReadChars` and
+8,192, measured in stored UTF-8 bytes. At the default this is 256 KiB. This
+conservative estimate leaves room for shorter replies and follow-up work.
+The first eligible original can exceed it. Once another original would cross
+it, later sources wait in order for a new offer. Only presented excerpts
+charge the size of their originals. Records settled by the decision gate
+cost no reading allowance. The batch, its joint review and the run's tool
+limit stay the same. An exceptionally long original can still exceed a run.
+
+Run-local
 `sourceRead` feedback distinguishes complete, partial, required and unavailable
 reads; partial reads expose the first unread UTF-16 offset. Only actual complete
 reads at the current source and privacy generation authorize discovery coverage.

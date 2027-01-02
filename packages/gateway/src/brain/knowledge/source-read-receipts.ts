@@ -566,7 +566,13 @@ export function createKnowledgeSourceReadGuard(
               if (context.deliverDocumentRead) context.deliverDocumentRead(id, commit, index);
               else commit();
             };
-            if (item.document.id === item.ref.documentId && item.document.content === prior.content)
+            // An empty range past the end also equals an empty original.
+            // Ranges always have to prove their position and length.
+            if (
+              item.document.id === item.ref.documentId &&
+              item.document.contentRange === undefined &&
+              item.document.content === prior.content
+            )
               record(
                 item.ref.documentId,
                 prior.revision,
