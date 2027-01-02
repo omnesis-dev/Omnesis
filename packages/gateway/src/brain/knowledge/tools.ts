@@ -12,7 +12,7 @@ import {
 } from "../../enrichment/temporal-annotations/storage.js";
 import { recordSourceUse, usedPageSources, type RecordSourceUse } from "./source-use.js";
 import { echoKeyError, knowledgeNodeView } from "./node-view.js";
-import { KnowledgeNodePages } from "./node-read-pages.js";
+import { KnowledgeReadPages } from "./node-read-pages.js";
 import { FrontierEditingReceipts, FrontierReceiptMissing } from "./frontier-editing-receipts.js";
 import { assertCurationDeferral } from "./curation-deferral.js";
 import { PersonEditorialReview } from "./person-review.js";
@@ -80,7 +80,7 @@ import type { KnowledgeEngine, KnowledgeFrontierView } from "./engine.js";
 const id = z.string().min(1).max(256);
 const reference = z.string().min(1).max(1024);
 const referenceUsage =
-  'Use only the field "ref". Pass one reference string or an array of 1–16 strings, each 1–1024 characters. A serialized array must fit in 16 KiB.';
+  'Use "ref" for one reference string or an array of 1–16 strings, each 1–1024 characters. A serialized array must fit in 16 KiB. Use "cursor" only with a single reference.';
 // Provider converters flatten unions of objects into independently optional
 // fields. Keep the choice under one required key. Normalize old batch calls
 // before strict validation, preserving every extra key for rejection.
@@ -99,25 +99,28 @@ const referenceArgs = z.preprocess(
     }
     return input;
   },
-  z.strictObject(
-    {
-      ref: z.union(
-        [
-          reference,
-          z
-            .array(reference)
-            .min(1)
-            .max(REFERENCE_BATCH_REFS)
-            .refine(
-              (refs) => Buffer.byteLength(JSON.stringify(refs)) <= REFERENCE_BATCH_BYTES,
-              "Batch references exceed the 16 KiB serialized input budget. Use a smaller batch.",
-            ),
-        ],
-        { error: referenceUsage },
-      ),
-    },
-    { error: referenceUsage },
-  ),
+  z
+    .strictObject(
+      {
+        ref: z.union(
+          [
+            reference,
+            z
+              .array(reference)
+              .min(1)
+              .max(REFERENCE_BATCH_REFS)
+              .refine(
+                (refs) => Buffer.byteLength(JSON.stringify(refs)) <= REFERENCE_BATCH_BYTES,
+                "Batch references exceed the 16 KiB serialized input budget. Use a smaller batch.",
+              ),
+          ],
+          { error: referenceUsage },
+        ),
+        cursor: z.string().uuid().optional(),
+      },
+      { error: referenceUsage },
+    )
+    .refine(({ cursor, ref }) => !cursor || typeof ref === "string", referenceUsage),
 );
 const versions = z.record(z.string(), z.union([z.string(), z.number().int().nonnegative()]));
 // The converter keeps inner descriptions on optional fields. Describe
@@ -542,7 +545,7 @@ export function buildKnowledgeTools(
     decisionPayloadErasureGeneration(service.deps.db),
   );
   const publicationReads = new WikiPublicationReads(service.deps.db);
-  const nodePages = new KnowledgeNodePages();
+  const readPages = new KnowledgeReadPages();
   const readScope = () =>
     JSON.stringify([
       decisionPayloadErasureGeneration(service.deps.db),
@@ -1122,7 +1125,7 @@ export function buildKnowledgeTools(
           };
         })();
         if (!node) return null;
-        return nodePages.read(
+        return readPages.read(
           knowledgeNodeView(node),
           input.editing,
           input.cursor,
@@ -1218,21 +1221,25 @@ export function buildKnowledgeTools(
     ),
     tool(
       "knowledge_reference",
-      'Read one current version with {"ref":"source:<documentId>"} or up to 16 with {"ref":["source:<documentId>","wiki:<pageId>#claim:<claimId>"]}. Use exact tool-returned IDs. Batch items contain complete views or per-item errors. Only returned successful views grant read receipts. Retry deferredRefs in another batch and oversized references singly. ' +
+      'Read one version with {"ref":"source:<documentId>"} or up to 16 with {"ref":["source:<documentId>","wiki:<pageId>#claim:<claimId>"]}. Use exact IDs. Retry deferredRefs in another batch and oversized items singly. For text ranges or jsonPart, join parts in order. Repeat with the same ref and cursor=nextCursor until null. Only fully delivered references grant read receipts. ' +
         (service.tasksEnabled()
           ? "For a fetched document use source:<documentId>, not doc: or document:. Optional selectors: source:<documentId>#evidence:<evidenceId>, wiki:<pageId>#claim:<claimId> (also loop or annotation claims), or loop:<loopId>#field:<fieldName>. knowledge_save retains this exact read revision for the current run, so you can omit its inputVersions entry. Explicit version overrides remain supported and are never silently refreshed. Scoped owner synthesis tools still require explicit versions. " +
             LOOP_FIELD_REFERENCE_GUIDANCE
           : "For exact evidence use source:<documentId>#evidence:<evidenceId>. For annotation claims use annotation:<annotationId>#claim:<claimId>. knowledge_save retains this exact read revision for the current run. Explicit version overrides remain authoritative. Reading a wiki does not read its original sources."),
       referenceArgs,
       false,
-      ({ ref }, { structuredReadDelivery: delivery }) => {
+      ({ ref, cursor }, { structuredReadDelivery: delivery, timeZone }) => {
         if (Array.isArray(ref)) {
+          const audience = delivery && readScope();
           const batch = service.deps.db.transaction(() =>
-            readKnowledgeReferenceBatch(ref, (value) =>
-              referenceProofFeedback(service.reference(value)),
+            readKnowledgeReferenceBatch(
+              ref,
+              (value) => referenceProofFeedback(service.reference(value)),
+              { maxCharacters: delivery?.maxCharacters, timeZone },
             ),
           )();
           const remember = () => {
+            if (delivery && audience !== readScope()) return;
             for (const item of batch.items)
               if (item.ok) dependencyReceipts.rememberReference(item.value);
           };
@@ -1243,9 +1250,16 @@ export function buildKnowledgeTools(
         const result = service.deps.db.transaction(() =>
           referenceProofFeedback(service.reference(ref)),
         )();
-        if (delivery) delivery.stage(result, () => dependencyReceipts.rememberReference(result));
-        else dependencyReceipts.rememberReference(result);
-        return result;
+        const revision = result.revision;
+        return readPages.read(
+          result,
+          false,
+          cursor,
+          delivery,
+          readScope,
+          () => dependencyReceipts.rememberReference({ ref, revision }),
+          timeZone,
+        );
       },
       ({ ref }) => (Array.isArray(ref) ? `${ref.length} references` : "1 reference"),
       referenceUsage,

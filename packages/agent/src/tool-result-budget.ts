@@ -158,10 +158,9 @@ function isBatch(result: ToolResult): result is BatchResult {
   );
 }
 
-function withTrailingItemsOmitted(result: BatchResult, kept: number, recall: boolean): ToolResult {
-  const { tool, entries } = BATCH_CALLS[result.kind];
-  const total = result.items.length;
-  const omitted = Array.from({ length: total - kept }, () => ({
+function omission(kind: BatchResult["kind"], kept: number, total: number, recall: boolean) {
+  const { tool, entries } = BATCH_CALLS[kind];
+  return {
     kind: "error" as const,
     code: "result_too_large",
     message: recall
@@ -171,7 +170,23 @@ function withTrailingItemsOmitted(result: BatchResult, kept: number, recall: boo
       : `Not returned: the ${tool} result was too large to deliver whole, so only the first ` +
         `${kept} of ${total} ${entries} came back. Call ${tool} again with only the ${entries} ` +
         `from position ${kept + 1} on, fewer per call, or with smaller limits.`,
-  }));
+  };
+}
+
+/** Leave room for an aligned error in every other slot. If the first
+ * document cannot fit with those slots, even dropping the tail would
+ * leave malformed JSON and no usable continuation offset. */
+export function firstDocumentBudget(limit: number, total: number): number {
+  const empty = JSON.stringify({ kind: "document.batch", items: [] }).length;
+  const retry = JSON.stringify(omission("document.batch", 1, total, false)).length;
+  return limit - empty - (total - 1) * (retry + 1);
+}
+
+function withTrailingItemsOmitted(result: BatchResult, kept: number, recall: boolean): ToolResult {
+  const total = result.items.length;
+  const omitted = Array.from({ length: total - kept }, () =>
+    omission(result.kind, kept, total, recall),
+  );
   return { ...result, items: [...result.items.slice(0, kept), ...omitted] } as ToolResult;
 }
 

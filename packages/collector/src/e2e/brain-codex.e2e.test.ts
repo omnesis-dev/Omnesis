@@ -134,6 +134,38 @@ describe("Codex inference through the Brain engine", () => {
     ).toBeGreaterThanOrEqual(2);
   }, 120_000);
 
+  test("finishes a large source in one attempt when Codex reports usage after the last part", async () => {
+    const content = Array.from(
+      { length: 720 },
+      (_, index) => `Shelf ${index}: lens cloth, two mounts and a star chart.`,
+    ).join("\n");
+    const [docId] = await bench.pushAndSettle([
+      email({ externalId: "observatory-inventory", title: "Observatory inventory", content }),
+    ]);
+    const run = await bench.obs.interpretationForSource(docId!);
+    expect(run).toMatchObject({ status: "completed", attempts: 1 });
+    const calls = await bench.obs.executedTools(run.id);
+    const reads = calls.filter(({ tool }) => tool === "knowledge_reference");
+    expect(reads.length).toBeGreaterThanOrEqual(3);
+    let offset = 0;
+    let cursor: unknown;
+    for (const read of reads) {
+      expect(read.args.ref).toBe("source:" + docId);
+      expect(read.args.cursor).toBe(cursor);
+      const data = read.result?.data;
+      expect(data?.contentRange).toMatchObject({ offset, totalCharacters: content.length });
+      const text = String(data?.text);
+      expect(text).toBe(content.slice(offset, offset + text.length));
+      offset += text.length;
+      cursor = data?.nextCursor;
+    }
+    expect(offset).toEqual(content.length);
+    expect(cursor).toBeNull();
+    expect(calls.filter(({ tool }) => tool === "knowledge_discovery_complete")).toMatchObject([
+      { args: { id: "source:" + docId }, result: { kind: "structured" } },
+    ]);
+  }, 120_000);
+
   test("recognizes an image through the spawned gateway's Codex OCR assignment", async () => {
     const response = await fetch(`${bench.harness.gatewayUrl}/inference/ocr`, {
       method: "POST",

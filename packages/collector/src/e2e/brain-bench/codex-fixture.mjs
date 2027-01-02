@@ -58,6 +58,11 @@ function call(thread, name, args, then) {
       },
     });
     const n = ++thread.responses;
+    // A follow-up can arrive with the preceding output in its input before
+    // the server reports a cumulative usage increase. Confirm the group
+    // only after its last part, with an exact echo for each call above.
+    if (name === "knowledge_reference" && JSON.parse(result.contentItems[0].text).data?.nextCursor)
+      return then(result);
     send({
       method: "thread/tokenUsage/updated",
       params: {
@@ -247,6 +252,16 @@ function run(thread, inputs) {
                 ? finish(thread, "Source completion refused.")
                 : consume(),
           );
+        if (item.source.title === "Observatory inventory") {
+          const read = (cursor) =>
+            call(thread, "knowledge_reference", { ref: item.id, cursor }, (reply) => {
+              const result = parseTool(reply);
+              if (result?.kind !== "structured") return finish(thread, "Reference refused.");
+              const next = result.data.nextCursor;
+              return next ? read(next) : complete();
+            });
+          return read();
+        }
         if (item.source.title !== "Fictional registration reminder") return complete();
         // One observation (no model gate at note time), then one supported
         // and one unsupported durable annotation: each annotation asks the
