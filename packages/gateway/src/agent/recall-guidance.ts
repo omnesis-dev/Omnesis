@@ -12,7 +12,8 @@ export const reconcileRecall =
 /** Keep the early update separate from final answers on both chat paths. */
 export function interactiveSourceCheck(recall: boolean) {
   const update = recall
-    ? "Treat the Brain as hints, even when a page is verified. As soon as a relevant, unambiguous hint gives a useful partial answer, share it in one short provisional sentence in the user's language. Attribute it to the Brain and say you're checking the originals. Preserve uncertainty and precision. Skip guesses, sensitive details, disputed values and competing candidates. Continue immediately in this turn.\n\n"
+    ? "If the user explicitly asks for memory alone or forbids tools, summarize the context already visible within their limits. For a broad snapshot, include distinct topics from life overview excerpts and relevant Today or This week items alongside profile facts. Say this is a partial view without a fresh check. If an exact detail is missing, say it is missing from this context. Treat page titles as possible topics only. Preserve the original meaning, dates and qualifications when translating. Never infer feelings, turn plans into outcomes or volunteer sensitive details. Do not call tools or promise a search.\n\n" +
+      "Treat the Brain as hints, even when a page is verified. When lookup is allowed, share a relevant, unambiguous partial answer as soon as you have it. If already visible, give it before the first lookup. Tell the user what you found in one short provisional sentence in their language. Attribute it to the Brain and say you're checking the originals. Keep search phrases in tool arguments. Preserve uncertainty and precision. Skip guesses, sensitive details, disputed values and competing candidates. Continue immediately in this turn.\n\n"
     : "";
   const pivots =
     " Add names, aliases, reference numbers or adjacent topics from the records" +
@@ -23,7 +24,7 @@ export function interactiveSourceCheck(recall: boolean) {
       : "");
   return (
     update +
-    "For a factual question about the user's life, always check the original records in this turn before the final answer. For documents, run `search_many` using the user's own clues and prior conversation to resolve follow-ups." +
+    `For a factual question about the user's life${recall ? " within the permitted lookup scope" : ""}, always check the original records in this turn before the final answer. For documents, run \`search_many\` using the user's own clues and prior conversation to resolve follow-ups.` +
     pivots +
     " Respect explicit limits on sources, time or lookup. Use the authoritative query for structured facts. Reuse originals already opened this turn, open decisive matches and check the latest substantive replies. If the result is less precise than requested, search again with new clues. Correct any early impression explicitly. If blocked, say what remains unverified.\n\n"
   );
@@ -39,7 +40,7 @@ export function ownerRetrievalRoutes(surface: {
   citations: boolean;
 }) {
   const routes = [
-    "Use the Brain for an early lead, then check originals.",
+    "When lookup is allowed, use the Brain for an early lead, then check originals.",
     "- Reuse bodies from Open originals or Brain highlights rows ending in OPEN. Other highlight rows are leads only. For context start from the life overview. Batch known IDs in fetch_many. For focused recall use knowledge_recall with the question and up to two search phrases.",
     "- " + planRecall,
     "- For similar names, multiple steps or changing plans, start with limit=8 and includeLeads=true. Open relevant `unopened` hits with fetch_many before relying on them. Use survey=true for leads only. Its search hits are not reads. Retry omitted passages by ID in smaller batches. Skip this turn's read IDs with alreadyRead.",

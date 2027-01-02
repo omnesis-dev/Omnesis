@@ -139,6 +139,32 @@ describe("buildSystemPrompt — canonical retrieval composition", () => {
     }
   });
 
+  test("only a request for memory alone can summarize supplied leads without checking originals", () => {
+    for (const citationSurface of [true, false]) {
+      const options = {
+        memoryWrites: true,
+        brainEnabled: true,
+        ownerRecall: true,
+        citationSurface,
+      };
+      const prompt = buildSystemPrompt(options);
+      expect(prompt).toContain("summarize the context already visible");
+      expect(prompt).toContain("life overview");
+      expect(prompt).toContain("possible topics only");
+      expect(prompt).toContain("When lookup is allowed");
+      expect(prompt).toContain("independent `search_many`");
+      for (const off of [
+        { brainEnabled: false },
+        { knowledgeReads: false },
+        { ownerRecall: false },
+        { memoryWrites: false },
+      ])
+        expect(buildSystemPrompt({ ...options, ...off })).not.toContain(
+          "summarize the context already visible",
+        );
+    }
+  });
+
   test("shares an early lead but requires the same independent search with the Brain on or off", () => {
     const base = { memoryWrites: true, watchesEnabled: true };
     for (const brainEnabled of [false, true]) {
@@ -164,6 +190,8 @@ describe("buildSystemPrompt — canonical retrieval composition", () => {
         expect(prompt.includes("Treat the Brain as hints")).toBe(brainEnabled);
         if (brainEnabled) {
           expect(prompt).toContain("one short provisional sentence");
+          expect(prompt).toContain("before the first lookup");
+          expect(prompt).toContain("Keep search phrases in tool arguments");
           expect(prompt).toContain(
             "Share a useful provisional finding even when a plan is visible",
           );
