@@ -119,8 +119,18 @@ export class ChatFileStore {
     return this.opening;
   }
 
+  /**
+   * The day's record. Only a day the store holds a record of is read from
+   * disk: a sync looks at every day of its history window, and most have no
+   * files, so asking the disk for each would cost a file lookup per day (a
+   * native helper process each on Windows) to learn nothing. What the store
+   * holds is what opening found and what it wrote since, so it is the only
+   * writer of its directory, as a source's one store is.
+   */
   async read(chatId: string, day: string): Promise<ChatFileDay> {
-    const found = await this.readFile(fileName(chatId, day));
+    await this.open();
+    const name = fileName(chatId, day);
+    const found = this.summaries.has(name) ? await this.readFile(name) : undefined;
     return found ?? { v: 1, chatId, day, items: {}, published: {}, retired: [] };
   }
 
