@@ -638,8 +638,8 @@ it does not become another operational owner of their state.
 The `decision` role scores urgency, discovery relevance, dependency impact and
 proactive review. Its ordered-level answers are normalized to 0–1. Missing or
 invalid judgements take the conservative path; they do not establish that
-content is irrelevant or verified. For urgency that path is the routine tier:
-work without a verdict never outranks judged work. An explicit input limit
+content is irrelevant or verified. Without an urgency verdict, the change waits
+in the routine tier behind immediate and soon work. An explicit input limit
 keeps that schedule without retrying the same oversized urgency request.
 Other work without an urgency verdict is marked
 `awaiting_urgency` (shown as "Awaiting urgency verdict" in pending maintenance)
@@ -684,6 +684,22 @@ work not yet due keep batches of their own. A pack is an ordinary batch: its
 frontier offers sources in bounded chunks, a context handoff continues it, and
 it completes only when every source in it settles. A failed pack charges only
 the sources its run was offered, and each is then retried alone.
+
+An import can leave many routine batches ahead of a newly due change.
+When planning a routine batch the Brain checks the creation and edit dates
+of its readable source revisions. Either date in the past seven days
+qualifies, subject to a shorter `recentWindowDays` if configured. A change
+must have reached its own deadline and have no charged failure. This also
+works without a decision model. The planner records one qualifying work key,
+without copying dates or content. Already planned batches keep their order.
+
+For the first 24 hours after planning, that batch can move ahead of ordinary
+work while the selected change and its frontier entry remain open. This
+preference can apply at most once in four synthesis admissions, after the
+joint review and proof repair preferences and the immediate and soon tiers.
+The admission history survives a restart. Other batches continue in due order
+and a paid continuation loses the preference. The rule changes neither
+historical consent nor the budget, retry delays, or checks on evidence.
 
 The preflight checks whether work needs an agent. It can prepare an offer
 without including it in a tool response. For a row in the `offered` state,

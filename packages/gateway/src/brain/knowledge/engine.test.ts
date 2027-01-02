@@ -7333,6 +7333,112 @@ describe("unrelated routine source changes", () => {
   const offeredSources = (view: { items: Array<{ source?: { id: string } }> }) =>
     view.items.flatMap((item) => (item.source ? [item.source.id] : [])).sort();
 
+  const markedRecent = (id: string) =>
+    db
+      .prepare(
+        "SELECT 1 FROM cognition_runs WHERE id=? AND json_extract(payload_json,'$.recentSourceWorkId') IS NOT NULL",
+      )
+      .get(batchFor(id).runId) !== undefined;
+
+  it("marks a mixed routine batch from the provider edit date only once its delay ends", async () => {
+    const earlier = now - 90 * 86_400_000;
+    for (const id of ids) source(id, "v1", "The archive has a catalogue.", earlier);
+    db.prepare("UPDATE documents SET source_updated_at=? WHERE id=?").run(
+      new Date(now).toISOString(),
+      ids[1],
+    );
+    await engine.tick();
+    now += settings.knowledge.routineDelayMs - 1;
+    await engine.tick();
+    expect(batches()).toEqual([]);
+    now++;
+    await engine.tick();
+    const batch = batchFor(ids[0]!);
+    expect(batches()).toEqual([{ batchId: batch.id }]);
+    expect(
+      db
+        .prepare(
+          `SELECT w.subject_id FROM knowledge_work w JOIN cognition_runs r
+      ON w.id=json_extract(r.payload_json,'$.recentSourceWorkId') WHERE r.id=?`,
+        )
+        .get(batch.runId),
+    ).toEqual({ subject_id: ids[1] });
+    expect(offeredSources(await engine.next(batch.id, batch.runId, { preflight: true }))).toEqual(
+      ids,
+    );
+  });
+
+  it("gives no preference to old, missing, invalid or future dates, but still offers the evidence", async () => {
+    for (const id of ids) source(id, "v1", "The paper index is complete.", now - 10 * 86_400_000);
+    db.prepare(
+      "UPDATE documents SET source_created_at=NULL,source_updated_at='unknown' WHERE id=?",
+    ).run(ids[1]);
+    db.prepare("UPDATE documents SET source_created_at=?,source_updated_at=NULL WHERE id=?").run(
+      new Date(now + 2 * 86_400_000).toISOString(),
+      ids[2],
+    );
+    await engine.tick();
+    now += settings.knowledge.routineDelayMs;
+    await engine.tick();
+    expect(markedRecent(ids[0]!)).toBe(false);
+    const batch = batchFor(ids[0]!);
+    expect(offeredSources(await engine.next(batch.id, batch.runId, { preflight: true }))).toEqual(
+      ids,
+    );
+  });
+
+  it("does not borrow a recent change from a different batch", async () => {
+    settings.knowledge.maxSeeds = 1;
+    source("earlier", "v1", "The old manifest.", now - 20 * 86_400_000);
+    note("later");
+    await engine.tick();
+    now += settings.knowledge.routineDelayMs;
+    await engine.tick();
+    expect(batches()).toHaveLength(2);
+    expect(markedRecent("earlier")).toBe(false);
+    expect(markedRecent("later")).toBe(true);
+  });
+
+  it("can recognize a current source after the routine delay even with no decision role", async () => {
+    mode = "unassigned";
+    await dueRoutine();
+    expect(markedRecent(ids[0]!)).toBe(true);
+  });
+
+  it("keeps the contributing change's own deadline when an overlapping review is due first", async () => {
+    note("paired");
+    await engine.tick();
+    enqueueKnowledgeWork(
+      db,
+      {
+        id: "review",
+        subjectId: "paired",
+        subjectKind: "source",
+        inputRevision: "v1",
+        reason: "review",
+        tier: "routine",
+        dueAt: now,
+      },
+      now,
+    );
+    await engine.tick();
+    expect(
+      db
+        .prepare("SELECT count(*) n FROM knowledge_work WHERE batch_id=?")
+        .get(batchFor("paired").id),
+    ).toEqual({ n: 2 });
+    expect(markedRecent("paired")).toBe(false);
+  });
+
+  it("respects a narrower configured recent window", async () => {
+    settings.knowledge.recentWindowMs = 86_400_000;
+    source("older", "v1", "A register of specimen numbers.", now - 2 * 86_400_000);
+    await engine.tick();
+    now += settings.knowledge.routineDelayMs;
+    await engine.tick();
+    expect(markedRecent("older")).toBe(false);
+  });
+
   it("packs them into one batch that a single run settles", async () => {
     const batch = await dueRoutine();
     expect(batches()).toEqual([{ batchId: batch.id }]);
@@ -7510,6 +7616,7 @@ describe("unrelated routine source changes", () => {
     const retried = ids.map((id) => batchFor(id).id);
     expect(new Set(retried).size).toBe(ids.length);
     expect(retried).not.toContain(pack.id);
+    expect(ids.some(markedRecent)).toBe(false);
   });
 
   it("offers an oversized source for interpretation and still gates its siblings", async () => {

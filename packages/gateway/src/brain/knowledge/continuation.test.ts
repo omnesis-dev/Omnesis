@@ -24,7 +24,7 @@ beforeEach(() => {
       id: "run",
       kind: "synthesis",
       dedupeKey: "batch-run",
-      payload: { focus: "knowledge-maintenance", batchId: "batch" },
+      payload: { focus: "knowledge-maintenance", batchId: "batch", recentSourceWorkId: "seed" },
     },
     1,
   );
@@ -69,6 +69,7 @@ it("atomically hands off the same frontier and reservations and bills the paid s
     nextAttemptAt: 3,
     payload: { batchId: "batch", continuedFromRunId: "run" },
   });
+  expect(getCognitionRun(db, "successor")?.payload).not.toHaveProperty("recentSourceWorkId");
   expect(db.prepare("SELECT run_id,status FROM knowledge_batches").get()).toEqual({
     run_id: "successor",
     status: "pending",

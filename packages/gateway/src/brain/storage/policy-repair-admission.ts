@@ -2,16 +2,9 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { proofPolicyDueSql } from "../knowledge/proof-policy.js";
-import type Database from "better-sqlite3";
 
 /** Current proof policy, joined to real bound review work, never a payload priority. */
-export function policyRepairAdmissionSql(db: Database.Database): string {
-  const tables = new Set(
-    db
-      .prepare<[], { name: string }>("SELECT name FROM sqlite_master WHERE type='table'")
-      .all()
-      .map((row) => row.name),
-  );
+export function policyRepairAdmissionSql(tables: ReadonlySet<string>): string {
   if (
     ![
       "knowledge_work",

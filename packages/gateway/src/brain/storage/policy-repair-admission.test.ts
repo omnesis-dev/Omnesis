@@ -52,6 +52,120 @@ function take(limit = 1, now = 200) {
   return runs.map((r) => r.id);
 }
 
+function routine(id: string, recent: boolean, due: number) {
+  add(id, "ordinary", due);
+  db.prepare("UPDATE knowledge_batches SET tier='routine' WHERE id=?").run(id);
+  db.prepare(
+    "INSERT INTO knowledge_work(id,subject_id,subject_kind,reason,input_revision,input_changed_at,tier,due_at,created_at,updated_at,status,batch_id) VALUES(?,?,'source','change','v1',100,'routine',?,100,100,'batched',?)",
+  ).run(`work-${id}`, id, due, id);
+  db.prepare(
+    "INSERT INTO knowledge_frontier(batch_id,node_id,input_fingerprint,input_versions_json,depth,status) VALUES(?,?,'fp',?,0,'pending')",
+  ).run(id, `source:${id}`, JSON.stringify({ [`source:${id}`]: "v1" }));
+  if (recent)
+    db.prepare(
+      "UPDATE cognition_runs SET payload_json=json_set(payload_json,'$.recentSourceWorkId',?) WHERE id=?",
+    ).run(`work-${id}`, id);
+}
+
+describe("recent routine source changes", () => {
+  test("keeps the oldest ordinary work moving alongside all three preferences", () => {
+    for (let i = 0; i < 8; i++) {
+      routine(`archive-${i}`, false, i + 1);
+      routine(`recent-${i}`, true, i + 90);
+      add(`joint-${i}`, "root", i + 100);
+      add(`proof-${i}`, "repair", i + 100);
+    }
+    const claims = take(16);
+    for (let i = 0; i < 4; i++)
+      expect(claims.slice(i * 4, i * 4 + 4)).toEqual([
+        `joint-${i}`,
+        `proof-${i}`,
+        `recent-${i}`,
+        `archive-${i}`,
+      ]);
+  });
+
+  test("admits a recent batch through a backlog, then keeps the window across restart", () => {
+    db.transaction(() => {
+      for (let i = 0; i < 512; i++) routine(`old-${i}`, false, i + 1);
+    })();
+    routine("new", true, 600);
+    routine("next", true, 601);
+    expect(take(1, 700)).toEqual(["new"]);
+    db.close();
+    db = createDatabase(join(directory, "db"));
+    expect(take(4, 700)).toEqual(["old-0", "old-1", "old-2", "next"]);
+    expect(
+      db.prepare("SELECT count(*) n FROM cognition_runs WHERE status='pending'").get(),
+    ).toEqual({ n: 509 });
+  });
+
+  test("won't promote unbound, spent, mismatched or expired hints", () => {
+    routine("first", false, 10);
+    for (const id of [
+      "wrong-owner",
+      "no-longer-batched",
+      "continuation",
+      "missing-change",
+      "expired",
+    ])
+      routine(id, true, 50);
+    db.exec(`
+      UPDATE knowledge_batches SET created_at=200 WHERE id!='expired';
+      UPDATE knowledge_batches SET run_id='replacement' WHERE id='wrong-owner';
+      UPDATE knowledge_work SET status='completed' WHERE batch_id='no-longer-batched';
+      UPDATE cognition_runs SET payload_json=json_set(payload_json,'$.continuedFromRunId','prior') WHERE id='continuation';
+      UPDATE knowledge_work SET reason='review' WHERE batch_id='missing-change';`);
+    expect(take(1, 86_400_101)).toEqual(["first"]);
+  });
+
+  test.each(["removed", "settled", "superseded"])(
+    "loses the preference when the recent seed in a mixed batch is %s",
+    (state) => {
+      routine("first", false, 1);
+      routine("mixed", true, 20);
+      db.exec(`
+     INSERT INTO knowledge_work(id,subject_id,subject_kind,reason,input_revision,input_changed_at,tier,due_at,created_at,updated_at,status,batch_id)
+       VALUES('still-open','archive','source','change','v1',10,'routine',10,10,10,'batched','mixed');
+     INSERT INTO knowledge_frontier(batch_id,node_id,input_fingerprint,input_versions_json,depth,status)
+       VALUES('mixed','source:archive','fp','{}',0,'pending');`);
+      if (state === "removed") db.exec("DELETE FROM knowledge_work WHERE id='work-mixed'");
+      else db.exec("UPDATE knowledge_frontier SET status='unchanged' WHERE node_id='source:mixed'");
+      if (state === "superseded")
+        db.exec(`INSERT INTO knowledge_frontier(batch_id,node_id,input_fingerprint,input_versions_json,depth,status)
+          VALUES('mixed','source:mixed','new','{"source:mixed":"v2"}',0,'pending')`);
+      expect(take(2)).toEqual(["first", "mixed"]);
+    },
+  );
+
+  test("keeps higher tiers, deferrals and exclusions ahead of the optional preference", () => {
+    routine("first", false, 1);
+    routine("recent", true, 30);
+    routine("waiting", true, 500);
+    add("urgent", "ordinary", 100);
+    add("soon", "ordinary", 99);
+    db.exec("UPDATE knowledge_batches SET tier='soon' WHERE id='soon'");
+    expect(take(2)).toEqual(["urgent", "soon"]);
+    expect(claimDueCognitionRuns(db, { now: 200, morningBriefOnly: true })).toEqual([]);
+    expect(claimDueCognitionRuns(db, { now: 200, excludeIds: ["first", "recent"] })).toEqual([]);
+    expect(take(2)).toEqual(["recent", "first"]);
+    expect(take()).toEqual([]);
+  });
+
+  test("a blocked or rolled back claim spends no preference", () => {
+    routine("earliest", false, 1);
+    routine("recent", true, 2);
+    expect(claimDueCognitionRuns(db, { now: 200, parallelOnly: true })).toEqual([]);
+    expect(() =>
+      db.transaction(() => {
+        expect(take()).toEqual(["recent"]);
+        throw new Error("roll back after claiming");
+      })(),
+    ).toThrow("roll back after claiming");
+    expect(take(2)).toEqual(["recent", "earliest"]);
+  });
+});
+
 describe("bounded proof-policy repair admission", () => {
   test("preserves both reserved shares and half ordinary admissions atomically", () => {
     for (let i = 0; i < 12; i++) add(`ordinary-${i}`, "ordinary", 1);

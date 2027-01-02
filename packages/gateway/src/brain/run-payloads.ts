@@ -460,6 +460,8 @@ export const cognitionSynthesisRunPayloadSchema = z.preprocess(
       batchId: z.string().min(1).optional(),
       /** Internal bounded preference for first root population. */
       schedulingClass: z.literal("initial-root").optional(),
+      /** Opaque work key for one recent change in the initial routine batch. */
+      recentSourceWorkId: z.string().min(1).optional(),
       organizationCohortId: z.string().min(1).optional(),
       /** Durable run lineage for paid segments of the same maintenance batch. */
       continuedFromRunId: z.string().min(1).optional(),
