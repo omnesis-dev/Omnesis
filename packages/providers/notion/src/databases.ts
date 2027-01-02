@@ -175,6 +175,8 @@ export class NotionDatabasesSource {
   private readonly rereadsPerPass: number;
   /** Titles of the rows seen so far, by id, to name what a relation points at. */
   private readonly titles = new Map<string, string>();
+  /** The rows that show each row's title, as the table and id of each, by its id. */
+  private readonly relatedFrom = new Map<string, Map<string, string>>();
 
   constructor(
     client: NotionClient,
@@ -356,6 +358,37 @@ export class NotionDatabasesSource {
       // One Notion did not answer for is asked about again next time.
       if (found.kind === "exists") this.titles.set(id, extractPageTitle(found.page));
       else if (found.kind !== "unknown") this.titles.set(id, "");
+    }
+  }
+
+  /**
+   * Note which rows a listed row names, and have those that name it read again
+   * when it was renamed, which Notion does not count as an edit of them.
+   */
+  private followTitles(
+    page: PageObjectResponse,
+    table: string,
+    ledger: Ledger,
+    others: Record<string, Ledger>,
+  ): void {
+    const id = plainId(page.id);
+    for (const property of Object.values(page.properties)) {
+      if (property.type !== "relation") continue;
+      for (const related of property.relation) {
+        const key = plainId(related.id);
+        const from = this.relatedFrom.get(key) ?? new Map<string, string>();
+        this.relatedFrom.set(key, from.set(id, table));
+      }
+    }
+    const before = this.titles.get(id);
+    const title = extractPageTitle(page);
+    this.titles.set(id, title);
+    if (before === undefined || before === title) return;
+    for (const [row, home] of this.relatedFrom.get(id) ?? []) {
+      const entry = home === table ? ledger[row] : others[home]?.[row];
+      if (entry === undefined || entry.startsWith(UNREAD)) continue;
+      if (home === table) ledger[row] = UNREAD;
+      else others[home] = { ...others[home], [row]: UNREAD };
     }
   }
 
@@ -707,6 +740,7 @@ export class NotionDatabasesSource {
         continue;
       }
       const ids = Object.keys(rows[table] ?? {});
+      const emptyOnRecord = rows[table] !== undefined && ids.length === 0;
       delete rows[table];
       // A row that was moved to another database before keeps its document.
       const elsewhere = new Set(Object.values(rows).flatMap((ledger) => Object.keys(ledger)));
@@ -719,6 +753,11 @@ export class NotionDatabasesSource {
       );
       if (ids.length > 0) {
         analytics.push({ tableName: table, records: [], deletedKeys: ids.map((id) => ({ id })) });
+      } else if (emptyOnRecord) {
+        // Its table may hold rows an earlier version left no record of, which
+        // the snapshots delete by naming none.
+        missing.push(db.id);
+        rows[table] = {};
       }
     }
     return {
@@ -801,6 +840,9 @@ export class NotionDatabasesSource {
       db.id,
     );
     const ledger: Ledger = { ...cursor.rows?.[schema.tableName] };
+    /** The ledgers of the other databases, without this one's. */
+    const otherRows = { ...cursor.rows };
+    delete otherRows[schema.tableName];
     const walk: DatabaseWalk = { ...(cursor.walk ?? { full: false }) };
     if (!cursor.walk) {
       walk.changed = cursor.summaryHashes?.[db.id] !== summaryDoc.contentHash;
@@ -888,7 +930,7 @@ export class NotionDatabasesSource {
     const readIfChanged = async (listed: PageObjectResponse) => {
       signal?.throwIfAborted();
       const id = plainId(listed.id);
-      this.titles.set(id, extractPageTitle(listed));
+      this.followTitles(listed, schema.tableName, ledger, otherRows);
       // The retention window is a choice made here, not a deletion in Notion.
       if (this.isTooOld(listed)) {
         ledger[id] = UNREAD;
@@ -981,7 +1023,7 @@ export class NotionDatabasesSource {
         ...(nextSummaryHash === undefined
           ? {}
           : { summaryHashes: { ...cursor.summaryHashes, [db.id]: nextSummaryHash } }),
-        rows: { ...cursor.rows, [schema.tableName]: ledger },
+        rows: { ...otherRows, [schema.tableName]: ledger },
         rereadsLeft,
         walk,
         ...place,
@@ -1115,7 +1157,7 @@ export class NotionDatabasesSource {
       ...cursor,
       skippedDbs: nextSkippedDbs,
       summaryHashes: nextSummaryHashes,
-      rows: { ...cursor.rows, [schema.tableName]: ledger },
+      rows: { ...otherRows, [schema.tableName]: ledger },
       rereadsLeft,
       handledRows: undefined,
       relist: moved.size > 0 ? [...moved] : undefined,
