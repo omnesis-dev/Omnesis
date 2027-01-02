@@ -145,11 +145,19 @@ interface ReaderOptions {
   audio?: boolean;
   config?: Parameters<typeof resolveAttachmentConfig>[0];
   pictures?: ConstructorParameters<typeof NotionFileReader>[0]["pictures"];
+  /** False to keep the records in memory, for a test that reads hundreds of files. */
+  disk?: boolean;
 }
 
-function reader({ extract = echo, audio = true, config, pictures }: ReaderOptions = {}) {
+function reader({
+  extract = echo,
+  audio = true,
+  config,
+  pictures,
+  disk = true,
+}: ReaderOptions = {}) {
   return new NotionFileReader({
-    store: new NotionFileStore("page-files", { stateDir: dir, configDir: dir }),
+    store: new NotionFileStore("page-files", disk ? { stateDir: dir, configDir: dir } : undefined),
     attachmentConfig: resolveAttachmentConfig(config, {
       defaultEnabled: true,
       includeAudioTypes: audio,
@@ -451,7 +459,10 @@ describe("files on Notion pages", () => {
       );
     }
     notion.serve("ws/1/a.pdf", "pdf text", "application/pdf");
-    const source = pagesSource();
+    // Each file read writes its page's record at once; on disk that is a
+    // protected file write per file (native helper processes on Windows), and
+    // this test reads 300. What it checks is the run's budget, not the disk.
+    const source = pagesSource({ disk: false });
     const run = (id: string): SyncOptions => ({
       run: {
         id,

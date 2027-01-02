@@ -145,9 +145,14 @@ function addSources(perSource: number): void {
     ["obsidian:vault2", "obsidian-notes:vault2"],
     ["apple", "apple-notes:local"],
   ];
-  for (let i = 0; i < perSource; i++)
-    for (const [providerId, sourceId] of sources)
-      addDocument(`${sourceId}#${i}`, providerId, sourceId, i < 3);
+  // One transaction per database: a commit per row would wait on the disk
+  // thousands of times, which on a slow disk outlasts the test.
+  const add = () => {
+    for (let i = 0; i < perSource; i++)
+      for (const [providerId, sourceId] of sources)
+        addDocument(`${sourceId}#${i}`, providerId, sourceId, i < 3);
+  };
+  index.transaction(() => gateway.transaction(add)())();
 }
 
 describe("documentSourceEntries", () => {
