@@ -16,6 +16,7 @@ import {
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { z } from "zod";
 import { MODEL } from "../dialogue-protocol.mjs";
+import { callerOwns, modeLacks } from "../private-stat.mjs";
 import type { Snapshot } from "./snapshot.mjs";
 
 const id = z.string().min(1).max(256);
@@ -212,8 +213,8 @@ export function readOpen(root: string, raw: readonly Episode[]) {
   const dir = lstatSync(root);
   if (
     !dir.isDirectory() ||
-    dir.mode & 0o077 ||
-    (process.getuid && dir.uid !== process.getuid()) ||
+    !modeLacks(dir, 0o077) ||
+    !callerOwns(dir) ||
     realpathSync(root) !== root
   )
     throw Error("Expected private capture directory");
@@ -222,7 +223,7 @@ export function readOpen(root: string, raw: readonly Episode[]) {
     if (!names.delete(name)) throw Error("Incomplete or failed capture");
     const path = join(root, name);
     const s = lstatSync(path);
-    if (!s.isFile() || s.nlink !== 1 || s.uid !== dir.uid || s.mode & 0o077)
+    if (!s.isFile() || s.nlink !== 1 || s.uid !== dir.uid || !modeLacks(s, 0o077))
       throw Error("Expected private artifact");
     const text = readFileSync(path, "utf8");
     if (sums && hash(text) !== sums[name]) throw Error("Capture changed");

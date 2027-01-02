@@ -7,6 +7,7 @@ import { z } from "zod";
 import { withModel, checkModel } from "../dialogue-bridge.mjs";
 import { jsonReply, MODEL, type RunModel, type Guard } from "../dialogue-protocol.mjs";
 import { readPrivate, write } from "../dialogue-run.mjs";
+import { callerOwns, modeLacks } from "../private-stat.mjs";
 import { hash, readOpen, usage, type Episode } from "./records.mjs";
 import {
   currentRubric,
@@ -69,8 +70,8 @@ function verifyDirectory(root: string) {
   const stat = lstatSync(root);
   if (
     !stat.isDirectory() ||
-    stat.mode & 0o077 ||
-    stat.uid !== process.getuid?.() ||
+    !modeLacks(stat, 0o077) ||
+    !callerOwns(stat) ||
     realpathSync(root) !== root
   )
     throw Error("Expected a private review directory");

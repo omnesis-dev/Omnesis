@@ -15,6 +15,7 @@ import {
 } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { model, parseTurn, withInference } from "./luna.mjs";
+import { callerOwns, modeLacks } from "./private-stat.mjs";
 
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 function checkRoot(root: string) {
@@ -23,8 +24,8 @@ function checkRoot(root: string) {
     !isAbsolute(root) ||
     realpathSync(root) !== root ||
     !dir.isDirectory() ||
-    dir.mode & 0o077 ||
-    dir.uid !== process.getuid?.()
+    !modeLacks(dir, 0o077) ||
+    !callerOwns(dir)
   )
     throw Error("Expected an absolute, private study directory");
 }

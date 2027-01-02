@@ -8,6 +8,7 @@ import { lstatSync, readFileSync, realpathSync } from "node:fs";
 import { isAbsolute, join, resolve, sep } from "node:path";
 import { z } from "zod";
 import { MAX_ROUNDS, MODEL } from "./dialogue-protocol.mjs";
+import { callerOwns, modeLacks } from "./private-stat.mjs";
 import type { selectPool } from "./gateway.mjs";
 
 export type Split = "dev" | "choices-dev";
@@ -94,8 +95,8 @@ function privatePath(path: string, directory = false) {
     realpathSync(path) !== path ||
     path === repo ||
     path.startsWith(repo + sep) ||
-    stat.uid !== process.getuid?.() ||
-    stat.mode & 0o077 ||
+    !callerOwns(stat) ||
+    !modeLacks(stat, 0o077) ||
     (directory
       ? !stat.isDirectory()
       : !stat.isFile() || stat.nlink !== 1 || stat.size > 8 * 1024 * 1024)

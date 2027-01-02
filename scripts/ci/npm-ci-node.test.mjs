@@ -198,7 +198,7 @@ describe.skipIf(windowsOnArm)("portable Node CI bootstrap", () => {
   }, 60_000);
 
   test("Windows explicit nodedir stages the matching import library for Release and Debug", async () => {
-    const f = fixture();
+    const f = fixture(["ok"], { platform: "win32" });
     let observed = false;
     const code = await npmCi([], {
       platform: "win32",
@@ -246,7 +246,7 @@ describe.skipIf(windowsOnArm)("portable Node CI bootstrap", () => {
   test.each(["win32", "linux"])(
     "a %s header download that ends early is installed again from an empty directory",
     async (platform) => {
-      const f = fixture();
+      const f = fixture(["ok"], { platform });
       const installs = [];
       const messages = [];
       const execute = (args, options) =>
@@ -285,7 +285,7 @@ describe.skipIf(windowsOnArm)("portable Node CI bootstrap", () => {
   );
 
   test("gives up on headers that stay incomplete, without running npm ci", async () => {
-    const f = fixture();
+    const f = fixture(["ok"], { platform: "win32" });
     const messages = [];
     const run = vi.fn(async () => 0);
     await expect(
@@ -429,7 +429,7 @@ describe("Windows on ARM", () => {
     },
   };
   async function install(failing = [], extraEnv = {}) {
-    const f = fixture();
+    const f = fixture(["ok"], { platform: "win32" });
     writeFileSync(join(f.root, "package-lock.json"), JSON.stringify(lock));
     for (const name of ["usearch", "ffmpeg-static", "smart-whisper"])
       mkdirSync(join(f.root, "node_modules", name), { recursive: true });
@@ -623,7 +623,7 @@ describe("dependency subprocess ownership", () => {
   test.each(["headers", "npm"])(
     "retains headers and prevents retry after uncertain %s completion",
     async (stage) => {
-      const f = fixture();
+      const f = fixture(["ok"], { platform: "win32" });
       const marker = Object.assign(new Error("fixture join uncertain"), {
         cleanupFailure: undefined,
       });

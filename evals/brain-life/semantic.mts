@@ -18,6 +18,7 @@ import { MODEL } from "./gateway.mjs";
 import { inventory, type Entry } from "./history.js";
 import { lexical, originalRef, type OriginalHit } from "./recall.mjs";
 import { streamDocuments } from "./stream/index.js";
+import { callerOwns, modeLacks } from "./private-stat.mjs";
 import type { SearchPort, SearchPortResult } from "@omnesis/agent";
 
 const hash = (text: string) => createHash("sha256").update(text).digest("hex");
@@ -122,8 +123,8 @@ function cache(root: string, write: boolean) {
     const info = lstatSync(path);
     if (
       !(directory ? info.isDirectory() : info.isFile()) ||
-      info.mode & 0o077 ||
-      (process.getuid && info.uid !== process.getuid())
+      !modeLacks(info, 0o077) ||
+      !callerOwns(info)
     )
       throw Error("Expected private cache owned by this user");
   };

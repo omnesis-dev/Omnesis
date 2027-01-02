@@ -6,8 +6,16 @@ import { constants, copyFileSync, cpSync, mkdirSync, realpathSync, writeFileSync
 import { dirname, join } from "node:path";
 import { finished } from "node:stream/promises";
 
-/** Actual child processes, no shell shims and no preinstalled workspace aliases. */
-export function npmCiFixture(root, actions = ["ok"], { clean = false } = {}) {
+/**
+ * Actual child processes, no shell shims and no preinstalled workspace aliases.
+ * `platform` is the one the bootstrap is told it runs on; the stub npm expects
+ * that platform's headers.
+ */
+export function npmCiFixture(
+  root,
+  actions = ["ok"],
+  { clean = false, platform = process.platform } = {},
+) {
   root = realpathSync(root);
   const checkout = clean ? join(root, "checkout") : join(import.meta.dirname, "..", "..");
   if (clean) {
@@ -62,7 +70,7 @@ export function npmCiFixture(root, actions = ["ok"], { clean = false } = {}) {
     const args=process.argv.slice(2); const events=${JSON.stringify(events)};
     const headers=process.env.npm_package_config_node_gyp_nodedir;
     if(!headers||!fs.existsSync(path.join(headers,'include','node','node.h')))throw Error('headers unavailable before native install');
-    if(process.platform==='win32'&&!fs.existsSync(path.join(headers,'Release','node.lib')))throw Error('explicit nodedir lacks Release/node.lib');
+    if(${JSON.stringify(platform)}==='win32'&&!fs.existsSync(path.join(headers,'Release','node.lib')))throw Error('explicit nodedir lacks Release/node.lib');
     fs.appendFileSync(events,JSON.stringify({stage:'ci',args,headers,cflags:process.env.CFLAGS,legacy:process.env.npm_config_nodedir??null,target:process.env.npm_package_config_node_gyp_target,arch:process.env.npm_package_config_node_gyp_arch})+'\\n');
     const count=fs.readFileSync(events,'utf8').trim().split('\\n').filter(l=>JSON.parse(l).stage==='ci').length;
     const action=${JSON.stringify(actions)}[count-1]??'ok';

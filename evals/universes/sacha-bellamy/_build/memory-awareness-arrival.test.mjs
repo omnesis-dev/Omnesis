@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { it, expect, onTestFinished, vi } from "vitest";
+import { beforeEach, it, expect, onTestFinished, vi } from "vitest";
 import { realpathSync, writeFileSync, readFileSync, rmSync, mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
 import { captureOwnerOrientation } from "@omnesis/gateway/src/brain/knowledge/owner-orientation.js";
@@ -38,6 +38,11 @@ import { routeDelta } from "../../../brain-life/awareness/route-deltas.mts";
 import { annotationErrors } from "../../../brain-life/awareness/annotation-errors.mts";
 import { assess, report, reportDirect } from "../../../brain-life/awareness/arrival-score.mts";
 import { receipts } from "../../../brain-life/awareness/arrival-proof.mts";
+
+// The quota guard's profile needs an absolute HOME, which Windows does not set.
+beforeEach(() => {
+  if (!process.env.HOME) vi.stubEnv("HOME", homedir());
+});
 
 it("keeps each identical question on two sides of one changed record", () => {
   expect(snapshots).toHaveLength(12);

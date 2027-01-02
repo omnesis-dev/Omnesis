@@ -121,7 +121,7 @@ it("encodes the production Qwen query prefix, deduplicates bounded text and pers
   const files = readdirSync(root);
   expect(files).toHaveLength(1);
   const path = join(root, files[0]);
-  expect(statSync(path).mode & 0o077).toBe(0);
+  if (process.platform !== "win32") expect(statSync(path).mode & 0o077).toBe(0);
   for (const secret of [title, queries[0], "transport-key"])
     expect(readFileSync(path).includes(Buffer.from(secret))).toBe(false);
   const repeat = await prepareSemanticCache(root, rows, queries, encode);
@@ -136,8 +136,10 @@ it("encodes the production Qwen query prefix, deduplicates bounded text and pers
   );
   expect(update.document).toMatchObject({ unique: 2, hits: 1, embedded: 1 });
   await expect(prepareSemanticCache("relative", [], [], encode)).rejects.toThrow(/absolute/);
-  chmodSync(root, 0o755);
-  await expect(prepareSemanticCache(root, rows, queries, encode)).rejects.toThrow(/private/);
+  if (process.platform !== "win32") {
+    chmodSync(root, 0o755);
+    await expect(prepareSemanticCache(root, rows, queries, encode)).rejects.toThrow(/private/);
+  }
 });
 
 it("resumes validated batches only, enforcing both item and UTF-8 budgets", async () => {
