@@ -3,6 +3,8 @@
 
 /** A member name longer than this is cut; only short, known names are matched. */
 const MAX_KEY_CHARS = 200;
+/** How many arrays are remembered by name; an export's file holds a handful. */
+const MAX_ARRAY_KEYS = 64;
 
 /**
  * Splits a JSON document into the elements of its arrays, without holding the
@@ -22,7 +24,7 @@ const MAX_KEY_CHARS = 200;
 export class JsonArraySplitter {
   private root: "none" | "array" | "object" = "none";
   private inArray = false;
-  private sawAnyArray = false;
+  private readonly keys = new Set<string | null>();
   /** Depth inside the element being collected. */
   private depth = 0;
   /** Depth inside a top-level member that is an object, which is passed over. */
@@ -49,9 +51,12 @@ export class JsonArraySplitter {
     private readonly onOversized: () => void,
   ) {}
 
-  /** Whether the document held an array this could read elements from. */
-  get sawArray(): boolean {
-    return this.sawAnyArray;
+  /**
+   * The member each array of the document sat under, `null` for a document
+   * that is itself one. Empty when it held no array to read elements from.
+   */
+  get arrayKeys(): ReadonlySet<string | null> {
+    return this.keys;
   }
 
   write(chunk: string): void {
@@ -77,7 +82,7 @@ export class JsonArraySplitter {
         if (ch === "[") {
           this.root = "array";
           this.inArray = true;
-          this.sawAnyArray = true;
+          this.keys.add(null);
         } else if (ch === "{") {
           this.root = "object";
         } else if (!/\s/u.test(ch) && ch !== "\uFEFF") {
@@ -101,8 +106,8 @@ export class JsonArraySplitter {
           this.keyBuffer = "";
         } else if (ch === "[") {
           this.inArray = true;
-          this.sawAnyArray = true;
           this.key = this.lastString;
+          if (this.keys.size < MAX_ARRAY_KEYS) this.keys.add(this.key);
         } else if (ch === "{") {
           this.skipDepth = 1;
         } else if (ch === "}") {

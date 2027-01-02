@@ -4,6 +4,8 @@
 import { mkdir, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { readSecretJsonFile, writeSecretJsonFile } from "@omnesis/core";
+import { SyncError } from "@omnesis/types";
+import { localFault } from "./archive.js";
 import type { StagedRecord } from "./families.js";
 
 /** How many records one staged file, and so one sync page, holds. */
@@ -102,11 +104,22 @@ export class StageWriter {
     await this.pending;
   }
 
-  /** Write what is left and return how many files were written. */
+  /**
+   * Write what is left and return how many files were written. A file that
+   * could not be written says nothing about the export, so it fails the sync
+   * as something to try again.
+   */
   async finish(): Promise<number> {
     this.flush();
     await this.pending;
-    if (this.failure) throw this.failure;
+    if (this.failure) {
+      throw (
+        localFault(this.failure) ??
+        new SyncError("transient", "The export could not be stored on this computer.", {
+          cause: this.failure,
+        })
+      );
+    }
     return this.written;
   }
 }

@@ -414,12 +414,6 @@ test("each way the sign-in can go wrong is named for the owner", async () => {
   granting(google, "openid");
   expect((await run()).code).toBe("denied");
 
-  // The API is not enabled in the Cloud project.
-  granting(google, resourceScope("search"));
-  google.apiFailure = { status: 403, body: { error: { message: "API has not been used" } } };
-  const disabled = await run();
-  expect(disabled.code).toBe("unavailable");
-  expect(disabled.remedy).toContain("Enable the Data Portability API");
   expect(await readGrant(configDir, ACCOUNT)).toBeNull();
 
   const unreachable = await failureOf(
@@ -457,4 +451,96 @@ test("declining at Google, and never finishing, end the flow", async () => {
     (await failureOf(authenticateWith(abandoned.session, { fetch: google.fetch, timeoutMs: 20 })))
       .code,
   ).toBe("timeout");
+});
+
+test("access Google granted is kept when it will not be checked, because it is not granted twice", async () => {
+  const configDir = tempDir();
+  await writeClient(configDir);
+  const google = new FakeGoogle();
+  granting(google, resourceScope("search"));
+  google.apiFailure = { status: 403, body: { error: { message: "API has not been used" } } };
+  const { session } = scriptedSession({ configDir, answer: byHand });
+  const result = await authenticateWith(session, { fetch: google.fetch });
+  expect(result.notices?.[0]?.detail).toContain("Data Portability API is enabled");
+  expect((await readGrant(configDir, ACCOUNT))?.consents).toMatchObject([
+    { refreshToken: "refresh-new", resources: ["search"] },
+  ]);
+});
+
+test("a client secret Google refuses is asked for again, and the connection is kept", async () => {
+  const configDir = tempDir();
+  await writeClient(configDir);
+  await writeTestGrant(configDir);
+  const google = new FakeGoogle();
+  google.refreshResponse = { status: 401, body: { error: "invalid_client" } };
+  const { session, asked } = scriptedSession({ configDir, accountId: ACCOUNT, answer: byHand });
+  const failure = await failureOf(authenticateWith(session, { fetch: google.fetch }));
+  expect(failure.code).toBe("credential-rejected");
+  expect(asked).toEqual([]);
+  expect((await readGrant(configDir, ACCOUNT))?.consents).toMatchObject([
+    { refreshToken: "refresh-1" },
+  ]);
+});
+
+test("reconnecting after the access was extended late asks for nothing more", async () => {
+  const configDir = tempDir();
+  await writeClient(configDir);
+  // Something was left unticked, which a reconnect must not turn into a sign-in.
+  await writeTestGrant(configDir, { consentExpiresAt: "2026-12-10T00:00:00.000Z" });
+  const google = new FakeGoogle();
+  google.refreshResponse = {
+    status: 200,
+    body: { access_token: "access-2", expires_in: 3600, refresh_token_expires_in: DAYS_180 },
+  };
+  const { session, asked } = scriptedSession({ configDir, accountId: ACCOUNT, answer: byHand });
+  const result = await authenticateWith(session, { fetch: google.fetch });
+  expect(asked).toEqual([]);
+  expect(result.accounts[0]?.state).toEqual({
+    status: "connected",
+    expiresAt: "2027-06-18T12:00:00.000Z",
+  });
+  expect((await readGrant(configDir, ACCOUNT))?.consents[0]?.consentExpiresAt).toBe(
+    "2027-06-18T12:00:00.000Z",
+  );
+});
+
+test("extending by 30 days finishes the reconnect, though the new end is still near", async () => {
+  const configDir = tempDir();
+  await writeClient(configDir);
+  await writeTestGrant(configDir, { consentExpiresAt: "2026-12-25T00:00:00.000Z" });
+  const google = new FakeGoogle();
+  const refreshed = (days: number) => ({
+    status: 200,
+    body: { access_token: "a", expires_in: 3600, refresh_token_expires_in: days * 86_400 },
+  });
+  google.refreshResponse = refreshed(5);
+  const { session } = scriptedSession({ configDir, accountId: ACCOUNT, answer: byHand });
+  const show = session.show;
+  session.show = (challenge) => {
+    show(challenge);
+    if (challenge.kind === "redirect") google.refreshResponse = refreshed(29);
+  };
+  const run = authenticateWith(session, { fetch: google.fetch, renewalPollMs: 5, timeoutMs: 2000 });
+  expect((await run).accounts[0]?.state.status).toBe("connected");
+});
+
+test("access that could not be checked is checked when connecting again", async () => {
+  const configDir = tempDir();
+  await writeClient(configDir);
+  const google = new FakeGoogle();
+  granting(google, RESOURCES.map(resourceScope).join(" "));
+  google.apiFailure = { status: 503, body: {} };
+  const connect = () =>
+    authenticateWith(scriptedSession({ configDir, answer: byHand }).session, {
+      fetch: google.fetch,
+    });
+  await connect();
+  expect((await readGrant(configDir, ACCOUNT))?.consents[0]?.unchecked).toBe(true);
+
+  // It was for a single export, which connecting again has to say.
+  google.apiFailure = undefined;
+  google.refreshResponse = { status: 200, body: { access_token: "a", expires_in: 3600 } };
+  google.accessTypes = { oneTimeResources: ["myactivity.search"] };
+  expect((await failureOf(connect())).remedy).toContain("180 days");
+  expect((await readGrant(configDir, ACCOUNT))?.consents).toEqual([]);
 });

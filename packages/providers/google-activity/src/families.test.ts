@@ -7,6 +7,7 @@ import { RESOURCES, resourceFamily } from "./resources.js";
 import { allSchemas } from "./schemas.js";
 import type { StagedRecord } from "./families.js";
 import type { Family } from "./resources.js";
+import type { ProviderId, SourceId } from "@omnesis/types";
 
 const ACCOUNT = "maya.reeves@example.com";
 
@@ -88,4 +89,28 @@ test("a record names its documents, and the name survives the cursor", () => {
   }
   expect(readPendingDocument("nothing|here")).toBeNull();
   expect(readPendingDocument("activity")).toBeNull();
+});
+
+test.each([
+  ["2025-03", "2025-03-01", "2025-04-01"],
+  ["2025-12", "2025-12-01", "2026-01-01"],
+  ["2024-02", "2024-02-01", "2024-03-01"],
+])("the purchases of %s are read between two UTC instants", async (month, from, until) => {
+  const asked: string[] = [];
+  await FAMILIES.purchases.buildDocuments(month, {
+    account: ACCOUNT,
+    sourceId: "google-activity:maya" as SourceId,
+    providerId: "google-activity" as ProviderId,
+    undatedAt: "2026-01-01T00:00:00.000Z",
+    query: (sql) => {
+      asked.push(sql);
+      return Promise.resolve([]);
+    },
+  });
+  expect(asked).toHaveLength(1);
+  expect(asked[0]).toContain(
+    `time >= TIMESTAMPTZ '${from} 00:00:00+00' AND time < TIMESTAMPTZ '${until} 00:00:00+00'`,
+  );
+  // Date arithmetic in SQL follows the database's time zone.
+  expect(asked[0]).not.toContain("INTERVAL");
 });

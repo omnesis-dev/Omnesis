@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { dayOf } from "./activity.js";
-import { epochMs, listDocuments, rowText } from "./itemized.js";
+import { epochMs, listDocuments, queryAll, rowText } from "./itemized.js";
 import { isPrivateAddress } from "./private-address.js";
 import { isResource, resourceFamily, resourceLabel } from "./resources.js";
 import { GOOGLE_ACTIVITY_TABLE, activityRow } from "./schemas.js";
@@ -15,9 +15,6 @@ import type { Resource } from "./resources.js";
 
 /** The document type of every day of activity. */
 export const ACTIVITY_DOCUMENT_TYPE = "activity-log";
-
-/** The most records one day's documents are built from; one more is read to tell a longer day. */
-const DAY_RECORD_LIMIT = 9_999;
 
 /**
  * The products that log every page load and map movement, where most records
@@ -88,8 +85,6 @@ export function buildDayDocuments(options: {
   day: string;
   activities: readonly DayActivity[];
   ctx: Pick<DocumentContext, "sourceId" | "providerId">;
-  /** Set when the day holds more records than `activities` carries. */
-  truncated?: boolean;
 }): DocumentInput[] {
   const { product, day } = options;
   const activities = REPETITIVE.has(product)
@@ -115,7 +110,7 @@ export function buildDayDocuments(options: {
     documentType: ACTIVITY_DOCUMENT_TYPE,
     title: `${resourceLabel(product)} activity — ${day}`,
     summary:
-      `**Total:** ${options.truncated ? "more than " : ""}${count} ` +
+      `**Total:** ${count} ` +
       `${count === 1 ? "activity" : "activities"} (times in UTC)` +
       (entries.length < count ? `, repeats shown once` : "") +
       (hidden > 0 ? `, ${hidden} on private networks not listed` : ""),
@@ -138,17 +133,17 @@ export const activityFamily: FamilyHandler<ActivityEvent> = {
     const [product, day] = key.split("|");
     if (!isResource(product) || resourceFamily(product) !== "activity") return [];
     if (!day || !/^\d{4}-\d{2}-\d{2}$/u.test(day)) return [];
-    const rows = await ctx.query(
+    const rows = await queryAll(
+      ctx,
       `SELECT id, ${epochMs("time", "at_ms")}, title, title_url, subtitle, detail ` +
         `FROM ${GOOGLE_ACTIVITY_TABLE} WHERE account = ${sqlString(ctx.account)} ` +
         `AND product = ${sqlString(product)} AND day = DATE ${sqlString(day)} ` +
         `ORDER BY time, id`,
-      DAY_RECORD_LIMIT + 1,
     );
     return buildDayDocuments({
       product,
       day,
-      activities: rows.slice(0, DAY_RECORD_LIMIT).map((row) => ({
+      activities: rows.map((row) => ({
         id: String(row.id),
         time: new Date(Number(row.at_ms)).toISOString(),
         title: String(row.title ?? ""),
@@ -157,7 +152,6 @@ export const activityFamily: FamilyHandler<ActivityEvent> = {
         detail: rowText(row.detail),
       })),
       ctx,
-      truncated: rows.length > DAY_RECORD_LIMIT,
     });
   },
 };

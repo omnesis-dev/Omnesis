@@ -43,7 +43,7 @@ test("declares one experimental source with its tables, cursor contract and icon
     unitName: "records",
     primaryCount: "analytics",
     urlHub: true,
-    contract: { outputRevision: 1, state: googleActivityStateSpec, requires: ["state-envelope"] },
+    contract: { outputRevision: 2, state: googleActivityStateSpec, requires: ["state-envelope"] },
   });
   expect(source?.analyticsSchemas).toBe(allSchemas);
   expect(source?.icon?.imageDataUri).toMatch(/^data:image\/svg\+xml;base64,/u);
@@ -104,9 +104,24 @@ test("the connection state is read offline from the stored consent date", async 
     since: "2026-12-01T00:00:00.000Z",
     expiresAt: "2027-06-01T00:00:00.000Z",
   });
+  // Past the date the access may have been extended at Google, so the next
+  // sync is let through to find out.
   expect(await state("2027-06-01T00:00:00Z")).toEqual({
-    status: "expired",
-    at: "2027-06-01T00:00:00.000Z",
+    status: "connected",
+    since: "2026-12-01T00:00:00.000Z",
+  });
+
+  // Once Google has refused it, only a new sign-in helps.
+  const endedAt = "2027-06-01T00:10:00.000Z";
+  await writeTestGrant(configDir, { endedAt });
+  expect(await state("2027-06-02T00:00:00Z")).toEqual({ status: "expired", at: endedAt });
+  // While another consent still works, the source goes on and asks for the rest.
+  await writeTestGrant(configDir, { endedAt }, ACCOUNT, [
+    { refreshToken: "refresh-2", resources: ["youtube"] },
+  ]);
+  expect(await state("2027-06-02T00:00:00Z")).toEqual({
+    status: "scope-insufficient",
+    missing: ["https://www.googleapis.com/auth/dataportability.myactivity.search"],
   });
 
   // A grant with no known end date is connected, with nothing to warn about.

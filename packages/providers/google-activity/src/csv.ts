@@ -48,14 +48,25 @@ export interface CsvTable {
   rows: Array<(column: string) => string>;
 }
 
+/** How many rows may come before the one that names the columns. */
+const MAX_PREAMBLE_ROWS = 10;
+
 /**
- * Read CSV text whose first row names its columns. Columns are looked up by
- * name without regard to case, because Google's exports are not consistent
- * about it.
+ * Read CSV text with a row that names its columns. That is the first row, or
+ * the first near the top to hold one of `known`, since a file can open with a
+ * description. Columns are looked up by name without regard to case, because
+ * Google's exports are not consistent about it.
  */
-export function readCsvTable(text: string): CsvTable {
-  const [header, ...body] = parseCsv(text);
-  const columns = (header ?? []).map((name) => name.trim().toLowerCase());
+export function readCsvTable(text: string, known: readonly string[]): CsvTable {
+  const rows = parseCsv(text);
+  const named = (cells: readonly string[]): string[] =>
+    cells.map((name) => name.trim().toLowerCase());
+  const found = rows
+    .slice(0, MAX_PREAMBLE_ROWS)
+    .findIndex((cells) => named(cells).some((name) => known.includes(name)));
+  const header = Math.max(found, 0);
+  const columns = named(rows[header] ?? []);
+  const body = rows.slice(header + 1);
   return {
     columns,
     rows: body.map((cells) => (column: string) => {

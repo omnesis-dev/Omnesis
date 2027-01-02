@@ -22,6 +22,9 @@ export const TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token";
 /** A refreshed access token is treated as spent this long before Google says so. */
 const ACCESS_TOKEN_MARGIN_MS = 60_000;
 
+/** Where Google offers this access, as its own list of countries puts it. */
+export const ELIGIBLE_COUNTRIES = "the European Union, Switzerland and the United Kingdom";
+
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
 export interface ClientCredentials {
@@ -43,6 +46,13 @@ export interface Consent {
   consentExpiresAt?: string;
   /** What the owner left ticked on Google's screen. */
   resources: Resource[];
+  /** When Google refused the consent for good, ISO 8601. Only a new sign-in replaces it. */
+  endedAt?: string;
+  /**
+   * Set while it is not known whether the consent is for a single export:
+   * Google would not say when it was given. Connecting again asks once more.
+   */
+  unchecked?: boolean;
 }
 
 /**
@@ -62,6 +72,17 @@ export function sharedResources(consents: readonly Consent[]): Resource[] {
   return RESOURCES.filter((resource) =>
     consents.some((consent) => consent.resources.includes(resource)),
   );
+}
+
+/** What only a consent Google has ended covered, so nothing keeps it up to date. */
+export function endedResources(consents: readonly Consent[]): Resource[] {
+  const live = sharedResources(consents.filter((consent) => !consent.endedAt));
+  return sharedResources(consents).filter((resource) => !live.includes(resource));
+}
+
+/** A connected account as a sync sees it: the consents still in force, and what ended ones covered. */
+export interface LiveGrant extends StoredGrant {
+  ended: Resource[];
 }
 
 /** How long before a consent ends the owner is asked to extend it. */
@@ -156,7 +177,7 @@ export async function removeGrant(configDir: string, accountId: string): Promise
 
 /** A consent's fields as one token response reports them, merged over what was stored. */
 export function applyTokenResponse(
-  previous: Pick<Consent, "refreshToken" | "resources" | "consentExpiresAt">,
+  previous: Pick<Consent, "refreshToken" | "resources" | "consentExpiresAt" | "unchecked">,
   response: TokenResponse,
   now: Date,
 ): Consent {
@@ -173,6 +194,7 @@ export function applyTokenResponse(
         ? new Date(now.getTime() + response.refresh_token_expires_in * 1000).toISOString()
         : previous.consentExpiresAt,
     resources: granted.length > 0 ? granted : previous.resources,
+    ...(previous.unchecked ? { unchecked: true } : {}),
   };
 }
 
@@ -196,6 +218,24 @@ export async function postTokenForm(
     // A non-JSON answer carries nothing to read; the status speaks for it.
   }
   return { status: response.status, body };
+}
+
+/** Google does not accept the client ID and secret this install presents. */
+export class ClientRefusedError extends SyncError {
+  constructor() {
+    super(
+      "auth",
+      "Google refused the OAuth client this install presents. Check the client ID and " +
+        "client secret against your Google Cloud project.",
+    );
+  }
+}
+
+/** Google no longer honours a consent, and will not again. */
+class ConsentEndedError extends SyncError {
+  constructor(message: string) {
+    super("auth", message);
+  }
 }
 
 interface RefreshOptions {
@@ -235,17 +275,18 @@ export async function refreshConsent(
   }
   const { status, body } = result;
   if (body.error === "invalid_grant") {
-    throw new SyncError(
-      "auth",
+    throw new ConsentEndedError(
       "Google no longer accepts this connection: the access you granted has ended or was " +
         "removed. Connect the account again and choose 180 days.",
     );
   }
-  if (body.error === "invalid_client" || body.error === "unauthorized_client") {
+  if (body.error === "invalid_client") throw new ClientRefusedError();
+  if (body.error === "unauthorized_client") {
+    // The consent may be fine: entering the client it was made with brings it back.
     throw new SyncError(
       "auth",
-      "Google refused the OAuth client this install presents. Check the client ID and " +
-        "client secret against your Google Cloud project.",
+      "This connection was made with another OAuth client than the one this install now " +
+        "presents. Connect the account again.",
     );
   }
   if (status >= 500 || status === 429) {
@@ -273,13 +314,75 @@ export interface AccessTokenSourceOptions extends RefreshOptions {
 export class AccessTokenSource {
   constructor(private readonly options: AccessTokenSourceOptions) {}
 
-  /** The stored grant, or a sync failure that sends the owner to reconnect. */
-  async grant(): Promise<StoredGrant> {
+  private async stored(): Promise<StoredGrant> {
     const grant = await readGrant(this.options.configDir, this.options.accountId);
     if (!grant?.consents.length) {
       throw new SyncError("auth", "This Google account is not connected. Connect it again.");
     }
     return grant;
+  }
+
+  /** What is connected and still in force, or a sync failure that sends the owner to reconnect. */
+  async grant(): Promise<LiveGrant> {
+    const grant = await this.stored();
+    const consents = grant.consents.filter((consent) => !consent.endedAt);
+    if (consents.length === 0) {
+      throw new SyncError(
+        "auth",
+        "The access you granted at Google has ended. Connect the account again and choose 180 days.",
+      );
+    }
+    return { ...grant, consents, ended: endedResources(grant.consents) };
+  }
+
+  /**
+   * The grant, with any consent whose end date has passed asked after first.
+   * The owner can have extended it at Google since the date was last read, and
+   * only a refresh says so. One that did end is set aside, and the others go
+   * on. Any other refusal is left to the exports that need the consent.
+   */
+  async current(signal?: AbortSignal): Promise<LiveGrant> {
+    const { consents } = await this.grant();
+    const now = this.options.now().getTime();
+    const passed = (consent: Consent): boolean =>
+      consent.consentExpiresAt !== undefined && Date.parse(consent.consentExpiresAt) <= now;
+    for (const consent of consents.filter(passed)) {
+      try {
+        const next = await this.refresh(consent, signal);
+        if (!passed(next)) continue;
+        // Google still honours it and names no later end, so the old date is wrong.
+        delete next.consentExpiresAt;
+        await this.replace(next, next);
+      } catch (err) {
+        if (signal?.aborted) throw err;
+      }
+    }
+    return this.grant();
+  }
+
+  /** Refresh a consent and keep what Google answered, that it has ended included. */
+  private async refresh(consent: Consent, signal?: AbortSignal): Promise<Consent> {
+    try {
+      const next = await refreshConsent(consent, this.options, signal);
+      await this.replace(consent, next);
+      return next;
+    } catch (err) {
+      if (err instanceof ConsentEndedError) {
+        await this.replace(consent, { ...consent, endedAt: this.options.now().toISOString() });
+      }
+      throw err;
+    }
+  }
+
+  private async replace(consent: Consent, next: Consent): Promise<void> {
+    // Read again: a sign-in may have added a consent while Google answered.
+    const latest = await this.stored();
+    await writeGrant(this.options.configDir, this.options.accountId, {
+      ...latest,
+      consents: latest.consents.map((each) =>
+        each.refreshToken === consent.refreshToken ? next : each,
+      ),
+    });
   }
 
   /** A token of the consent that covers `resource`. */
@@ -299,15 +402,6 @@ export class AccessTokenSource {
     ) {
       return consent.accessToken;
     }
-    const next = await refreshConsent(consent, this.options, signal);
-    // Read again: a sign-in may have added a consent while Google answered.
-    const latest = await this.grant();
-    await writeGrant(this.options.configDir, this.options.accountId, {
-      ...latest,
-      consents: latest.consents.map((each) =>
-        each.refreshToken === consent.refreshToken ? next : each,
-      ),
-    });
-    return next.accessToken as string;
+    return (await this.refresh(consent, signal)).accessToken as string;
   }
 }

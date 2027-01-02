@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { epochMs, listDocuments, rowText, rowTime } from "./itemized.js";
+import { epochMs, listDocuments, queryAll, rowText, rowTime } from "./itemized.js";
 import { isResource, resourceFamily, resourceLabel, resourcesOf } from "./resources.js";
 import { contentId, sqlString } from "./values.js";
 import type { AnalyticsTableSchema } from "@omnesis/source-sdk";
@@ -13,9 +13,6 @@ const GOOGLE_SAVED_ITEMS_TABLE = "google_saved_items";
 
 /** The document type of every list of saved things. */
 export const SAVED_LIST_DOCUMENT_TYPE = "saved-list";
-
-/** The most items one list's documents carry. */
-const LIST_ITEM_LIMIT = 5000;
 
 /**
  * One thing the owner chose to keep: a bookmark, a starred or labeled place, an
@@ -141,17 +138,16 @@ export const savedFamily: FamilyHandler<SavedItem> = {
     } catch {
       return [];
     }
-    const rows = await ctx.query(
+    const rows = await queryAll(
+      ctx,
       `SELECT id, title, url, note, address, ${epochMs("added_at", "at_ms")} ` +
         `FROM ${GOOGLE_SAVED_ITEMS_TABLE} WHERE account = ${sqlString(ctx.account)} ` +
         `AND kind = ${sqlString(kind)} AND collection = ${sqlString(collection)} ` +
         `ORDER BY added_at NULLS LAST, title, id`,
-      LIST_ITEM_LIMIT + 1,
     );
     if (rows.length === 0) return [];
-    const shown = rows.slice(0, LIST_ITEM_LIMIT);
-    const times = shown.map((row) => rowTime(row.at_ms)).filter((time) => time !== null);
-    const blocks: ItemizedBlock[] = shown.map((row) => {
+    const times = rows.map((row) => rowTime(row.at_ms)).filter((time) => time !== null);
+    const blocks: ItemizedBlock[] = rows.map((row) => {
       const at = rowTime(row.at_ms);
       const note = rowText(row.note);
       const address = rowText(row.address);
@@ -168,15 +164,13 @@ export const savedFamily: FamilyHandler<SavedItem> = {
       };
     });
     const label = resourceLabel(kind);
-    const count = shown.length;
+    const count = rows.length;
     return listDocuments({
       resource: kind,
       externalId: listExternalId(kind, collection),
       documentType: SAVED_LIST_DOCUMENT_TYPE,
       title: collection ? `${label}: ${collection}` : label,
-      summary:
-        `**Total:** ${rows.length > LIST_ITEM_LIMIT ? "more than " : ""}${count} ` +
-        `${count === 1 ? "item" : "items"}`,
+      summary: `**Total:** ${count} ` + `${count === 1 ? "item" : "items"}`,
       blocks,
       createdAt:
         times.length > 0 ? (times.reduce((a, b) => (a < b ? a : b)) as string) : ctx.undatedAt,

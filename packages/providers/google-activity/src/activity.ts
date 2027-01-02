@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { contentId, text } from "./values.js";
+import { contentId, isoTime, text } from "./values.js";
 import type { Resource } from "./resources.js";
 
 /**
@@ -73,11 +73,8 @@ export function normalizeActivity(
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
   const record = raw as Record<string, unknown>;
   const title = text(record.title);
-  const rawTime = text(record.time);
-  if (!title || !rawTime) return null;
-  const parsed = Date.parse(rawTime);
-  if (!Number.isFinite(parsed)) return null;
-  const time = new Date(parsed).toISOString();
+  const time = isoTime(record.time);
+  if (!title || !time) return null;
   const titleUrl = link(record.titleUrl);
 
   const subtitles: ActivityEvent["subtitles"] = [];

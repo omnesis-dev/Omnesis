@@ -20,12 +20,18 @@ export function httpUrl(value: unknown): string | null {
   return raw && /^https?:\/\//iu.test(raw) ? raw : null;
 }
 
+/** The first millisecond of the year 10000, which ISO 8601 and SQL write differently. */
+const END_OF_TIME_MS = Date.UTC(10000, 0, 1);
+
+/** An instant in epoch milliseconds as ISO 8601 UTC, or `null` for one no record can have. */
+export function isoFromMs(ms: number): string | null {
+  return Number.isFinite(ms) && Math.abs(ms) < END_OF_TIME_MS ? new Date(ms).toISOString() : null;
+}
+
 /** An instant as ISO 8601 UTC, or `null` when the value names none. */
 export function isoTime(value: unknown): string | null {
   const raw = text(value);
-  if (!raw) return null;
-  const parsed = Date.parse(raw);
-  return Number.isFinite(parsed) ? new Date(parsed).toISOString() : null;
+  return raw ? isoFromMs(Date.parse(raw)) : null;
 }
 
 /**
