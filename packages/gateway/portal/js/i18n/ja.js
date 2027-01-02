@@ -491,6 +491,7 @@ export const ja = {
   "brain.reading.call": "呼び出し {number}",
   "brain.reading.required": "読み取りが必要 · 開始位置 {offset}",
   "brain.reading.partial": "一部読み取り済み · 最初の未読位置 {offset}",
+  "brain.reading.comparison": "全文を受信しました。比較用に以前のウィキの記述が提示されました。",
   "brain.reading.complete": "全文を受信",
   "brain.reading.unavailable": "この時点では利用不可",
   "brain.reading.paged": "入力のバージョンをページごとに確認",

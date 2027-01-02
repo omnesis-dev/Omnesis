@@ -3183,7 +3183,9 @@ the returned text range. Offsets count UTF-16 units from zero. The end of a
 document can leave earlier gaps. Wiki counts distinguish unchanged citations
 from other inputs, which can include links or related pages. A paged list
 counts entries on that page. Neither a source read nor a version check verifies
-a claim. Opening the section makes no new source or model request.
+a claim. When the editor received a `compareEarlier` hint, the source row flags
+that offer. The recorded tool result in **Raw** contains the statement and
+reference. Opening the section makes no new source or model request.
 
 Run details expose recorded decision-model judgements, including synthesis discovery and
 impact gates: model, rubric, normalized score, threshold, input tokens and latency.

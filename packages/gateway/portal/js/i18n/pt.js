@@ -503,6 +503,7 @@ export const pt = {
   "brain.reading.call": "Chamada {number}",
   "brain.reading.required": "Leitura necessária · Início em {offset}",
   "brain.reading.partial": "Leitura parcial · Primeira lacuna em {offset}",
+  "brain.reading.comparison": "Texto completo recebido. Foi apresentada uma afirmação anterior da wiki para comparação.",
   "brain.reading.complete": "Texto completo recebido",
   "brain.reading.unavailable": "Indisponível nesta etapa",
   "brain.reading.paged": "Verificar as versões das entradas página por página",

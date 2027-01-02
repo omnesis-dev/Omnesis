@@ -503,6 +503,7 @@ export const es = {
   "brain.reading.call": "Llamada {number}",
   "brain.reading.required": "Lectura necesaria · Empezar en {offset}",
   "brain.reading.partial": "Lectura parcial · Primer hueco en {offset}",
+  "brain.reading.comparison": "Texto completo recibido. Se ofreció una afirmación anterior de la wiki para comparar.",
   "brain.reading.complete": "Texto completo recibido",
   "brain.reading.unavailable": "No disponible en este paso",
   "brain.reading.paged": "Comprobar las versiones de entrada página a página",
