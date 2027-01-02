@@ -49,12 +49,16 @@ import { KnowledgeGraph } from "./engine-graph.js";
 import { KnowledgeIntake } from "./engine-intake.js";
 import { KnowledgeBatchPlanner } from "./engine-planning.js";
 import { ownsCandidateTurn } from "./candidate-affinity.js";
+import { withKnowledgeLookups } from "./read-lookups.js";
 import { pendingCandidateDecisions } from "./candidate-decision.js";
 import { organizationCandidatesForSource } from "./organization.js";
 import {
   fitKnowledgeFrontierItem,
   fitCandidateDecisions,
+  wikiInputReview,
+  withWikiInputReview,
   MAX_SOURCE_FRONTIER_ITEMS,
+  MAINTENANCE_INPUT_PAGE_SIZE,
   sourceOfferBytes,
   SOURCE_READ_PROGRESS_CHARS,
 } from "./engine-frontier.js";
@@ -140,6 +144,7 @@ export interface KnowledgeFrontierView {
     source?: SourceInput;
     completionRequirements?: { requiredPhases: DiscoveryPhase[] };
     inputVersionsOmitted?: boolean;
+    inputReview?: { unchangedSources: number; remaining: Record<string, string | number> };
     fetchRequired?: {
       id: string;
       kind: string;
@@ -488,16 +493,18 @@ export class KnowledgeEngine {
       // A ref has one version per snapshot, even on a page with hundreds
       // of claims pointing back to the same source. Never reuse this lookup
       // across a yield or a new request for a frontier.
-      const seen = new Set<string>();
-      for (const dep of dependencies ?? getKnowledgeDependencies(this.deps.db, id)) {
-        if (seen.has(dep.ref)) continue;
-        seen.add(dep.ref);
-        try {
-          versions[dep.ref] = this.deps.service.referenceRevision(dep.ref);
-        } catch {
-          versions[dep.ref] = "missing";
+      withKnowledgeLookups(this.deps.db, () => {
+        const seen = new Set<string>();
+        for (const dep of dependencies ?? getKnowledgeDependencies(this.deps.db, id)) {
+          if (seen.has(dep.ref)) continue;
+          seen.add(dep.ref);
+          try {
+            versions[dep.ref] = this.deps.service.referenceRevision(dep.ref);
+          } catch {
+            versions[dep.ref] = "missing";
+          }
         }
-      }
+      });
     }
     return {
       isDiscoveryTarget: arrivals.length > 0,
@@ -673,11 +680,38 @@ export class KnowledgeEngine {
       organization ? { ...result, organization } : result,
       maxChars,
     );
-    if (!opts.preflight && !opts.unpresented)
+    if (!opts.preflight && !opts.unpresented) {
       // Direct reads use the refreshed result. The tool fences its
       // additional asynchronous selection from the start of the call.
       await this.countOffers(batchId, runId, view.items, unpresented, this.offerScope());
+      return withWikiInputReview(view, maxChars, (item) => this.inputReview(batchId, runId, item));
+    }
     return view;
+  }
+
+  /** The presentation write can race with an edit, withdrawal or changed
+   * arrival. Check the offered fingerprint and the live wiki together. */
+  inputReview(batchId: string, runId: string, item: KnowledgeFrontierView["items"][number]) {
+    return this.deps.db.transaction(() => {
+      const { id, inputFingerprint } = item;
+      const offered = this.deps.db
+        .prepare(
+          `SELECT 1 FROM knowledge_frontier f JOIN knowledge_batches b ON b.id=f.batch_id
+           WHERE f.batch_id=? AND f.node_id=? AND f.input_fingerprint=? AND f.status='offered'
+             AND b.run_id=? AND b.status IN ('pending','running')`,
+        )
+        .get(batchId, id, inputFingerprint, runId);
+      if (!offered) return;
+      const dependencies = getKnowledgeDependencies(this.deps.db, id);
+      if (dependencies.length < MAINTENANCE_INPUT_PAGE_SIZE) return;
+      const fresh = this.readFrontier(id, item.depth, batchId, dependencies);
+      if (
+        fresh?.input.inputFingerprint !== inputFingerprint ||
+        fresh.input.inputVersions["node:" + id] !== item.fetchRequired?.revision
+      )
+        return;
+      return wikiInputReview(item, fresh.input.inputVersions, dependencies, fresh.arrivals);
+    })();
   }
 
   offerScope() {
@@ -1371,12 +1405,21 @@ export class KnowledgeEngine {
     }
   }
   /** Recover omitted input context without depending on a predecessor's transcript. */
-  maintenanceInputs(batchId: string, runId: string, nodeId: string, after?: string, limit = 32) {
+  maintenanceInputs(
+    batchId: string,
+    runId: string,
+    nodeId: string,
+    after?: string,
+    limit = MAINTENANCE_INPUT_PAGE_SIZE,
+  ) {
     const batch = this.batch(batchId, runId);
     if (["completed", "abandoned"].includes(batch.status))
       throw new KnowledgeStorageError("revision_conflict", "Maintenance batch is no longer active");
-    if (!Number.isInteger(limit) || limit < 1 || limit > 32)
-      throw new KnowledgeStorageError("claim_invalid", "Input page limit must be between 1 and 32");
+    if (!Number.isInteger(limit) || limit < 1 || limit > MAINTENANCE_INPUT_PAGE_SIZE)
+      throw new KnowledgeStorageError(
+        "claim_invalid",
+        `Input page limit must be between 1 and ${MAINTENANCE_INPUT_PAGE_SIZE}`,
+      );
     const offered = listKnowledgeFrontier(this.deps.db, batchId).find(
       (item) => item.nodeId === nodeId && item.status === "offered",
     );

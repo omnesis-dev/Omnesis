@@ -258,7 +258,8 @@ function nodePlan(item: PuppetKnowledgeItem, steps: readonly ToolStep[]): Puppet
   const local = localSteps(steps, item);
   const calls: PuppetPlan["calls"] = [];
   const inputVersions = { ...item.inputVersions };
-  if (item.inputVersionsOmitted) {
+  if (item.inputReview) Object.assign(inputVersions, item.inputReview.remaining);
+  else if (item.inputVersionsOmitted) {
     let after: string | undefined;
     for (;;) {
       calls.push(

@@ -35,6 +35,8 @@ import {
   fitCandidateDecisions,
   fitKnowledgeFrontierItem,
   guideFrontier,
+  withWikiInputReview,
+  MAINTENANCE_INPUT_PAGE_SIZE,
   SOURCE_READ_PROGRESS_CHARS,
 } from "./engine-frontier.js";
 import { ORGANIZATION_REASON_CODES } from "./organization-cohorts.js";
@@ -1482,12 +1484,12 @@ export function buildKnowledgeTools(
     tools.push(
       tool(
         "knowledge_maintenance_inputs",
-        "Read a bounded page of input versions for an offered maintenance item, including newly discovered evidence that may not yet appear in its claims. Call with the offered id when inputVersionsOmitted=true; follow nextAfter until absent. Read each input page once per offered inputFingerprint; on a conflict or changed fingerprint refresh the frontier and restart pagination. Inspect newly selected evidence even if uncited. Do not repeatedly page or transcribe unchanged dependency hashes: knowledge_save can preserve versions from an actual editing read. Fetch supporting content for new or revised assertions. These inputs are context to inspect, not automatically supporting evidence.",
+        "Read a bounded page of input versions for an offered maintenance item, including newly discovered evidence that may not yet appear in its claims. If inputReview is present the editing read and inputReview.remaining already list all inputs. Otherwise when inputVersionsOmitted=true call with the offered id, following nextAfter until absent. Read each input page once per offered inputFingerprint; on a conflict or changed fingerprint refresh the frontier and restart pagination. Inspect newly selected evidence even if uncited. Do not repeatedly page or transcribe unchanged dependency hashes: knowledge_save can preserve versions from an actual editing read. Fetch supporting content for new or revised assertions. These inputs are context to inspect, not automatically supporting evidence.",
         z
           .object({
             id,
             after: z.string().max(1024).optional(),
-            limit: z.number().int().min(1).max(32).optional(),
+            limit: z.number().int().min(1).max(MAINTENANCE_INPUT_PAGE_SIZE).optional(),
           })
           .strict(),
         false,
@@ -1505,7 +1507,7 @@ export function buildKnowledgeTools(
     tools.push(
       tool(
         "knowledge_next_frontier",
-        "Call with {} only: this tool is already bound to the current run and batch. Read the next bounded maintenance frontier. Copy offered IDs verbatim. Omit inputFingerprint on ordinary source completions. Copy any required fingerprints verbatim; request a fresh frontier if the offer or page changed. Follow fetchRequired to retrieve complete nodes or sources; inputVersionsOmitted requires paging knowledge_maintenance_inputs for the offered id, then fetching the actual references. If source.contentTruncated is true, fetch the complete source before synthesizing claims. If temporal.contextOmitted is true, call knowledge_temporal_context before completing the source. Process the offers before asking for more work. Only done=true signals completion.",
+        "Call with {} only: this tool is already bound to the current run and batch. Read the next bounded maintenance frontier. Copy offered IDs verbatim. Omit inputFingerprint on ordinary source completions. Copy any required fingerprints verbatim; request a fresh frontier if the offer or page changed. Follow fetchRequired to retrieve complete nodes or sources; when inputVersionsOmitted, use inputReview.remaining or page knowledge_maintenance_inputs if absent. Read actual evidence separately. If source.contentTruncated is true, fetch the complete source before synthesizing claims. If temporal.contextOmitted is true, call knowledge_temporal_context before completing the source. Process the offers before asking for more work. Only done=true signals completion.",
         z.object({}).strict(),
         true,
         async (_input, { abortSignal: _signal, structuredReadDelivery: delivery }) => {
@@ -1654,6 +1656,9 @@ export function buildKnowledgeTools(
             packet,
             context.sourceFence?.entries() ?? service.deps.getSettings().excludedSources,
             limit,
+          );
+          packet = withWikiInputReview(packet, limit, (item) =>
+            engine.inputReview(batchId, context.runId, item),
           );
           frontierEditing.offered(
             items,

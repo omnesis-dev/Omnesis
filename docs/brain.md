@@ -2317,9 +2317,18 @@ items for later calls. An oversized page is represented by `fetchRequired`, not
 truncated claim markup: fetch it explicitly with `knowledge_fetch(editing=true)`
 and resolve its current references before saving. Omitted input versions are
 marked explicitly; the internal frontier still retains the complete fingerprint.
-Use the run-bound `knowledge_maintenance_inputs` tool to page omitted versions
-once per fingerprint, including uncited context. Repeated paging is unnecessary
-while assembling a save against that same fingerprint.
+A single oversized wiki can include an `inputReview` in the space left after
+the required fields. It counts direct sources cited at the same version on every
+use and lists every other input in `remaining`. The latter includes uncited
+arrivals, explicit follow-ups, changed citations and related nodes. The reader
+checks the current offer and the live versions in one snapshot after presentation.
+The shortcut requires at least 32 unchanged sources, no missing versions and
+room for the complete remainder. It grants no evidence receipts. Read the
+whole editing view and inspect any new or changed evidence.
+
+When the directory is absent, page the complete version map once per
+fingerprint with the run-bound `knowledge_maintenance_inputs` tool. This tool
+also remains available to inspect the full map when the directory fits.
 Newly discovered source inputs remain available across continuation turns even
 before a page cites them. They are context to inspect, not automatic support;
 the agent must fetch their content and establish claim dependencies explicitly.
