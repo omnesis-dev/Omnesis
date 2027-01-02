@@ -388,8 +388,28 @@ export function createCognitionDrainerTasks(
     }
   }
 
-  /** Execute one claimed run and settle its row + spend. Never throws. */
+  /**
+   * Execute one claimed run and settle its row + spend. Never throws.
+   *
+   * The run is marked executing from its claim until its settle has been
+   * written. Between the two, its row is still the claim's: `pending`, with
+   * the attempt counted and the due time and error of the previous attempt. A
+   * reader told the run was idle in that window would take those as the
+   * attempt's outcome.
+   */
   async function processOne(
+    run: ClaimedCognitionRun,
+    signal: AbortSignal,
+  ): Promise<"completed" | "retry" | "failed"> {
+    opts.activity?.start(run.id, clock());
+    try {
+      return await executeAndSettle(run, signal);
+    } finally {
+      opts.activity?.settle(run.id);
+    }
+  }
+
+  async function executeAndSettle(
     run: ClaimedCognitionRun,
     signal: AbortSignal,
   ): Promise<"completed" | "retry" | "failed"> {
@@ -405,7 +425,6 @@ export function createCognitionDrainerTasks(
     if (gated) return gated;
     let outcome: CognitionRunOutcome;
     const progress = knowledgeContinuationProgress(opts.db, run);
-    opts.activity?.start(run.id, clock());
     try {
       outcome = await withActivity(runActivityName(run.kind), () =>
         opts.driver.execute(run, { signal }),
@@ -421,8 +440,6 @@ export function createCognitionDrainerTasks(
         citations: [],
         openedDocIds: [],
       };
-    } finally {
-      opts.activity?.settle(run.id);
     }
     const now = clock();
     const day = cognitionSpendDay(now);

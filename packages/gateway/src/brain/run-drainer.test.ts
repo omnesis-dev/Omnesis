@@ -168,10 +168,20 @@ describe("Brain run drainer", () => {
     resurrectDebounceMs?: number;
     prompts?: string[];
     activity?: CognitionRunActivity;
+    /** Called as each settle is handed to the writer, before it is written. */
+    onFinalize?: (runId: string) => void;
   }
 
   function makeBundle(opts: BundleOpts = {}) {
     const writeGate = directWriteGate(db);
+    if (opts.onFinalize) {
+      const finalize = writeGate.finalizeCognitionRun.bind(writeGate);
+      const onFinalize = opts.onFinalize;
+      writeGate.finalizeCognitionRun = (input) => {
+        onFinalize(input.runId);
+        return finalize(input);
+      };
+    }
     const script = opts.backend ?? happyScript;
     const prompts = opts.prompts ?? [];
     const resolveBackend =
@@ -578,6 +588,32 @@ describe("Brain run drainer", () => {
     expect(seenWhileExecuting).toBe(now);
     // Settled → cleared, whatever the outcome.
     expect(activity.startedAtMs("run_1")).toBeNull();
+    expect(activity.count).toBe(0);
+  });
+
+  test("a run stays marked executing until its retry is written", async () => {
+    // Until the settle is written the row is still the claim's: pending, the
+    // attempt counted, and the previous due time. Reported idle in that
+    // window, a reader would take the old due time as the retry's.
+    const activity = new CognitionRunActivity();
+    const seenAtSettle: Array<number | null> = [];
+    const { writeGate, drain } = makeBundle({
+      activity,
+      backend: failingWith({
+        code: "invalid_request",
+        message: "The request was refused.",
+        retryable: true,
+        backend: "scripted",
+        model: "scripted-model",
+        provider: { status: 400 },
+      }),
+      onFinalize: (runId) => seenAtSettle.push(activity.startedAtMs(runId)),
+    });
+    await writeGate.enqueueCognitionRun({ id: "run_1", kind: "synthesis", payload: {} }, now);
+    await drain.run(undefined, taskCtx);
+    expect(seenAtSettle).toEqual([now]);
+    expect(getCognitionRun(db, "run_1")).toMatchObject({ status: "pending", attempts: 1 });
+    expect(getCognitionRun(db, "run_1")!.nextAttemptAt).toBeGreaterThan(now);
     expect(activity.count).toBe(0);
   });
 
