@@ -43,7 +43,8 @@ export function morningOriginals(
                 !id ||
                 item.kind !== "document" ||
                 item.ref.documentId !== id ||
-                item.document.id !== id
+                item.document.id !== id ||
+                (item.document.contentRange !== undefined && !item.document.content)
               )
                 return;
               const version = versions.get(id);

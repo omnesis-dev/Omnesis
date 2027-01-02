@@ -6,6 +6,15 @@ import type { KnowledgeFrontierView } from "./engine.js";
 // Eight complete reads plus individual settlements leave room for synthesis and repair
 // within the background tool budget. This caps presentation, not batch membership.
 export const MAX_SOURCE_FRONTIER_ITEMS = 8;
+
+/** Allow roughly 32 pages of originals alongside decisions, settlement
+ * and follow-ups. Use a conservative body size for hosts that shorten
+ * serialized replies. Stored bytes are a cheap estimate, never evidence
+ * of how many characters have actually been delivered. */
+export function sourceOfferBytes(documentReadChars: number) {
+  return 32 * Math.min(documentReadChars, 8_192);
+}
+
 // Reserved for the run-local sourceRead status and a MAX_SAFE_INTEGER offset.
 export const SOURCE_READ_PROGRESS_CHARS = 96;
 

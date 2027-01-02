@@ -55,6 +55,7 @@ import {
   fitKnowledgeFrontierItem,
   fitCandidateDecisions,
   MAX_SOURCE_FRONTIER_ITEMS,
+  sourceOfferBytes,
   SOURCE_READ_PROGRESS_CHARS,
 } from "./engine-frontier.js";
 import { KnowledgeOrganization } from "./engine-organization.js";
@@ -388,17 +389,22 @@ export class KnowledgeEngine {
     const versions: Record<string, string | number> = {};
     let publishedFingerprint: string | undefined;
     let sourceDates: (string | null)[] | undefined;
+    let sourceBytes = 0;
     if (id.startsWith("source:")) {
       const source = this.readSource<
-        Pick<SourceInput, "sourceRevision" | "sourceCreatedAt" | "sourceUpdatedAt">
+        Pick<SourceInput, "sourceRevision" | "sourceCreatedAt" | "sourceUpdatedAt"> & {
+          sourceBytes: number;
+        }
       >(
         id.slice(7),
         `${joinedKnowledgeSourceRevisionSql()} AS sourceRevision,
-         d.source_created_at AS sourceCreatedAt, d.source_updated_at AS sourceUpdatedAt`,
+         d.source_created_at AS sourceCreatedAt, d.source_updated_at AS sourceUpdatedAt,
+         octet_length(d.content) AS sourceBytes`,
       );
       if (!source) return null;
       versions[id] = source.sourceRevision;
       sourceDates = [source.sourceCreatedAt, source.sourceUpdatedAt];
+      sourceBytes = source.sourceBytes;
       publishedFingerprint = publishedRetrievalFingerprint(
         this.deps.db,
         id.slice(7),
@@ -496,6 +502,7 @@ export class KnowledgeEngine {
     return {
       isDiscoveryTarget: arrivals.length > 0,
       sourceDates,
+      sourceBytes,
       orientation,
       arrivals,
       input: {
@@ -767,6 +774,7 @@ export class KnowledgeEngine {
       let held = false;
       let waitingForTarget = false;
       let offeredSources = 0;
+      let remainingSourceBytes = sourceOfferBytes(this.deps.getSettings().documentReadChars);
       let remainingChars =
         cfg.maxFrontierChars - JSON.stringify({ batchId, done: false, items: [] }).length;
       // On a retry, inputs not yet offered come first, so an input an earlier
@@ -786,7 +794,10 @@ export class KnowledgeEngine {
         .slice(0, cfg.maxFrontierNodes)) {
         // Bound the presented source chunk, not batch membership or independent regions.
         // Complete reads and per-source settlement need room within the run tool budget.
-        if (item.nodeId.startsWith("source:") && offeredSources >= MAX_SOURCE_FRONTIER_ITEMS)
+        if (
+          item.nodeId.startsWith("source:") &&
+          (offeredSources >= MAX_SOURCE_FRONTIER_ITEMS || remainingSourceBytes <= 0)
+        )
           continue;
         // A retry can reach the original offer or an overlapping seed
         // before the next recovery tick. Finish the accepted edit first.
@@ -817,6 +828,13 @@ export class KnowledgeEngine {
         if (fresh.inputFingerprint !== item.inputFingerprint) {
           await this.settle(item, runId, "unchanged", [fresh]);
           progressed = true;
+          continue;
+        }
+        // Always admit the first original, even one larger than the soft
+        // budget. Keep later sources in order and leave their decisions and
+        // offers untouched. Same-depth owners can still proceed.
+        if (offeredSources > 0 && current.sourceBytes > remainingSourceBytes) {
+          remainingSourceBytes = 0;
           continue;
         }
         const rootMoved = () =>
@@ -1275,7 +1293,10 @@ export class KnowledgeEngine {
         if (!fitted) break;
         offered.push(fitted);
         if (item.attempts === 0) unpresented.set(item.nodeId, item.inputFingerprint);
-        if (item.nodeId.startsWith("source:")) offeredSources++;
+        if (item.nodeId.startsWith("source:")) {
+          offeredSources++;
+          remainingSourceBytes = Math.max(0, remainingSourceBytes - current.sourceBytes);
+        }
         remainingChars -= JSON.stringify(fitted).length + progressChars + 1;
       }
       if (held && this.decisionOutage) {
