@@ -63,6 +63,29 @@ function part(offset: number, returnedCharacters: number, rest: object) {
   return { kind: "document", document: { title: "Glass kiln", content: "original text",
     contentRange: { offset, returnedCharacters, totalCharacters: 20, ...rest } } };
 }
+const comparison = {
+  ref: "wiki:glaze#claim:kiln", topic: "Firing schedule",
+  statement: "The studio runs the kiln on Tuesdays.", check: "Read both originals.",
+};
+
+it("distinguishes an earlier wiki suggestion from a full read without echoing its text", () => {
+  const complete = { source: { title: "Studio hours" }, sourceRead: { status: "complete" } };
+  const offer = { ...complete, compareEarlier: comparison };
+  const steps: { status: string }[] = readingSteps([startReading("test"), resultReading("test", offers(
+    offer,
+    { ...offer, compareEarlier: { ...comparison, ref: "source:manual" } },
+    { ...offer, compareEarlier: { ...comparison, statement: " " } },
+    { ...offer, source: { ...complete.source, contentTruncated: true } },
+    { ...offer, sourceRead: { status: "partial", nextOffset: 80 } },
+    { ...offer, sourceRead: { status: "unavailable" } },
+    complete,
+  ))]);
+  expect(steps.map(({ status }) => status)).toEqual([
+    "comparison", "complete", "complete", "complete", "partial", "unavailable", "complete",
+  ]);
+  expect(steps[0]).toEqual({ name: "Studio hours", call: 1, status: "comparison" });
+});
+
 it("keeps the first gap even after a final page and pairs overlapping calls by id", () => {
   const source = { title: "Glass kiln", id: "hidden-key", content: "original text" };
   expect(readingSteps([
@@ -137,7 +160,8 @@ it("skips mismatched, unpaired and malformed results and older transcripts", () 
 it("shows recorded reading progress in both modes and clears it between attempts", async () => {
   const events = [startReading("a"), resultReading("a", offers(
     { source: { title: "<em>Notebook</em>", content: "original text" }, sourceRead: { status: "partial", nextOffset: 1280 } },
-    ...Array.from({ length: 12 }, () => ({ source: { title: "   " }, sourceRead: { status: "complete" } })),
+    { source: {}, sourceRead: { status: "complete" }, compareEarlier: comparison },
+    ...Array.from({ length: 11 }, () => ({ source: { title: "   " }, sourceRead: { status: "complete" } })),
   ))];
   const refs = [{ fileName: "latest.json", attempt: 2 }, { fileName: "first.json", attempt: 1 }];
   const loadTranscript = vi.fn(async (fileName: string) => ({ transcript: {
@@ -155,6 +179,8 @@ it("shows recorded reading progress in both modes and clears it between attempts
   expect(details.textContent).toContain("<em>Notebook</em>");
   expect(details.querySelector("em")).toBeNull();
   expect(details.textContent).toContain("Source document");
+  expect(details.textContent).toContain("Full text received. An earlier wiki statement was offered for comparison.");
+  expect(details.textContent).not.toMatch(/Firing schedule|wiki:glaze|on Tuesdays|Read both/);
   expect(details.textContent).not.toMatch(/original text|hidden-key/);
   const click = (label: string) => act(async () => {
     [...host.querySelectorAll("button")].find(button => button.textContent === label)!.click();

@@ -503,6 +503,7 @@ export const de = {
   "brain.reading.call": "Aufruf {number}",
   "brain.reading.required": "Lesen erforderlich · Beginn bei {offset}",
   "brain.reading.partial": "Teilweise gelesen · Erste Lücke bei {offset}",
+  "brain.reading.comparison": "Vollständigen Text erhalten. Eine frühere Aussage aus dem Wiki wurde zum Vergleich angeboten.",
   "brain.reading.complete": "Vollständigen Text erhalten",
   "brain.reading.unavailable": "In diesem Schritt nicht verfügbar",
   "brain.reading.paged": "Eingabeversionen seitenweise prüfen",

@@ -3,6 +3,7 @@
 
 import { captureDecisionPayloadSubjects } from "../decision-payload.js";
 import { directReadPort, type ReadPort } from "../../scheduler/read-port.js";
+import { selectEarlierFact } from "./earlier-fact.js";
 import { selectLaterEvidence } from "./later-evidence.js";
 import { prepareKnowledgeCues } from "./cue-index.js";
 import { selectSupersededRoutes } from "./route-retention.js";
@@ -57,7 +58,23 @@ export const KNOWLEDGE_ENGINE_READS = {
   knowledgePlanningWork: listKnowledgePlanningWork,
   knowledgeLegacyOwnerPage: selectLegacyOwnerPage,
   knowledgePrepareCues: prepareKnowledgeCues,
-  knowledgeLaterEvidence: selectLaterEvidence,
+  // Prefer an original over an earlier wiki statement. When both are
+  // possible the worker spends at most one round trip on the packet.
+  knowledgeFrontierComparison: (
+    db: Database.Database,
+    input: Parameters<typeof selectEarlierFact>[1] & {
+      parents: { id: string; revision: string }[];
+    },
+  ):
+    | { pair: NonNullable<ReturnType<typeof selectLaterEvidence>>; lead?: never }
+    | { lead: NonNullable<ReturnType<typeof selectEarlierFact>>; pair?: never }
+    | null => {
+    const { parents, ...scope } = input;
+    const pair = selectLaterEvidence(db, { ...scope, originals: parents });
+    if (pair) return { pair };
+    const lead = selectEarlierFact(db, scope);
+    return lead ? { lead } : null;
+  },
   knowledgeReplyProfileReview: selectReplyProfileReview,
   knowledgeSupersededRoutes: selectSupersededRoutes,
   knowledgeRoutePage: readRoutePage,

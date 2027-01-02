@@ -527,6 +527,7 @@ export const ru = {
   "brain.reading.call": "Вызов {number}",
   "brain.reading.required": "Требуется чтение · Начало с позиции {offset}",
   "brain.reading.partial": "Прочитано частично · Первый пропуск с позиции {offset}",
+  "brain.reading.comparison": "Полный текст получен. Для сравнения предложено более раннее утверждение из вики.",
   "brain.reading.complete": "Полный текст получен",
   "brain.reading.unavailable": "На этом этапе недоступно",
   "brain.reading.paged": "Проверять версии входных данных постранично",

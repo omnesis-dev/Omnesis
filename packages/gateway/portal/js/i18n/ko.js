@@ -491,6 +491,7 @@ export const ko = {
   "brain.reading.call": "호출 {number}",
   "brain.reading.required": "읽기 필요 · 시작 위치 {offset}",
   "brain.reading.partial": "일부 읽음 · 첫 미확인 위치 {offset}",
+  "brain.reading.comparison": "전체 텍스트를 받았습니다. 비교할 수 있도록 이전 위키 내용이 제공되었습니다.",
   "brain.reading.complete": "전체 텍스트 수신",
   "brain.reading.unavailable": "이 단계에서 사용할 수 없음",
   "brain.reading.paged": "페이지별로 입력 버전 확인",

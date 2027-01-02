@@ -1049,6 +1049,25 @@ to read the originals and follow ordinary publication and evidence rules.
 This opportunity requires a reading of the earlier original. It does
 not scan the entire archive or guarantee that a later edit is found.
 
+The reverse comparison can help when a new instruction names different
+details without saying what it replaces. On the first eligible reading per
+run, the same worker can check up to two complete, short originals against
+earlier wiki statements. It follows direct replies and uses up to 24 terms
+per original from the local question index, favouring distinctive references
+and uncommon words. It checks at most four candidate pages per original and
+the first 24 claims per page. A tie, conflicting reference, earlier matching
+route or higher-priority `possibleUpdate` can leave the original alone.
+
+A `compareEarlier` hint contains one whole statement, its topic and its
+claim reference. It fits in at most 720 spare characters after the usual
+reading instructions. The gateway rechecks the page revision, visibility and
+support on delivery. The statement must have direct support from one to three
+originals whose recorded creation and modification times precede the new
+record. The editor must check scope and read the originals before relying
+on the hint. It grants no read credit or permission to edit. It creates
+no review, changes no worth decision and cannot on its own suppress or
+replace a fact. The run's tool result shows exactly what was offered.
+
 At most two previously gated replies per page can become due. The writer
 rechecks the ticket, page revision, both originals, any link, prior review
 and deadline. The only change is to the deadline. These limits mean older
@@ -3164,7 +3183,9 @@ the returned text range. Offsets count UTF-16 units from zero. The end of a
 document can leave earlier gaps. Wiki counts distinguish unchanged citations
 from other inputs, which can include links or related pages. A paged list
 counts entries on that page. Neither a source read nor a version check verifies
-a claim. Opening the section makes no new source or model request.
+a claim. When the editor received a `compareEarlier` hint, the source row flags
+that offer. The recorded tool result in **Raw** contains the statement and
+reference. Opening the section makes no new source or model request.
 
 Run details expose recorded decision-model judgements, including synthesis discovery and
 impact gates: model, rubric, normalized score, threshold, input tokens and latency.
