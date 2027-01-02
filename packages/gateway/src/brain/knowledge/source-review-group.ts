@@ -12,9 +12,12 @@ const choice = z.strictObject({
 });
 const additionalReviews = z
   .array(choice)
-  .max(3)
+  .max(
+    3,
+    "Split the group. Submit the first source and up to three more. Keep the remaining reviews for another call.",
+  )
   .describe(
-    "Optional. Group up to four independent, fully reviewed sources. Give each id and review, including the first. Supply one explicit phases array that applies to all. Only phases are shared. targets and inputFingerprint belong to the first id alone. Each additional source must allow omitting its fingerprint. Stop on error and check the frontier. Omit additionalReviews for a single decision.",
+    "Optional. Add up to three independent, fully reviewed sources to the first one. Give each id and review. Only the required phases array is shared. targets and inputFingerprint belong to the first id. The rest need omitFingerprint=true. If nothing was saved and offsets are given, finish those reads. Refresh the frontier after a partial write. Omit for one decision.",
   );
 const group = choice.extend({
   phases: z.array(z.enum(["interpretation", "organization", "conversion"])).max(3),
@@ -30,7 +33,12 @@ const receipt = z.object({
   jointDecisionPending: z.literal(true).optional(),
 });
 
-type Pin = (id: string, use: boolean, inputFingerprint?: string) => (() => boolean) | undefined;
+type MissingRead = { nextOffset: number; revision: string; generation: number };
+type Pin = (
+  id: string,
+  use: boolean,
+  inputFingerprint?: string,
+) => (() => boolean) | MissingRead | undefined;
 
 function stopped(done: number, message: string, code = "review_group_stopped"): ToolResult {
   return {
@@ -50,12 +58,29 @@ export function groupSourceReviews(tool: ToolHandle, pin: Pin): ToolHandle {
   // A model can alternate incompatible optional fields on every retry.
   // Bound the same preflight failure on one primary, even across lookups.
   // Never turn a failed or partial group into an inferred single write.
-  let refused: { id: string; reason: string; count: number } | undefined;
-  const reject = (id: string, code: string, message: string, reason = code): ToolResult => {
+  type Progress = MissingRead & { id: string };
+  let refused: { id: string; reason: string; count: number; read?: Progress } | undefined;
+  const reject = (
+    id: string,
+    code: string,
+    message: string,
+    reason = code,
+    read?: Progress,
+  ): ToolResult => {
+    const prior = refused?.id === id && refused.reason === reason ? refused : undefined;
+    // Compare progress only within the same source version. Replaying
+    // a page or substituting another ID doesn't reset the refusal.
+    const advanced =
+      read &&
+      prior?.read?.id === read.id &&
+      (read.generation !== prior.read.generation ||
+        read.revision !== prior.read.revision ||
+        read.nextOffset > prior.read.nextOffset);
     refused = {
       id,
       reason,
-      count: refused?.id === id && refused.reason === reason ? refused.count + 1 : 1,
+      count: prior && !advanced ? prior.count + 1 : 1,
+      read: advanced ? read : (prior?.read ?? read),
     };
     if (refused.count >= 4)
       return {
@@ -99,14 +124,27 @@ export function groupSourceReviews(tool: ToolHandle, pin: Pin): ToolHandle {
       const checks = entries.map((entry, index) =>
         pin(entry.id, needsRecordedAction(entry), index === 0 ? first.inputFingerprint : undefined),
       );
-      const blocked = checks.findIndex((check) => !check);
-      if (blocked !== -1)
+      if (!checks.every((check) => typeof check === "function")) {
+        const blocked = checks.findIndex((check) => typeof check !== "function");
+        const firstGap = checks[blocked];
+        const hints = checks.flatMap((check, index) =>
+          check && typeof check !== "function"
+            ? [`Review ${index + 1} contentOffset=${check.nextOffset}.`]
+            : [],
+        );
+        const advice = hints.length
+          ? `Finish reading with fetch_many before retrying. ${hints.join(" ")}`
+          : "Check the frontier. All must be open and fully read.";
         return reject(
           first.id,
           "review_group_ineligible",
-          `Nothing saved. Review ${blocked + 1} is ineligible. Check the frontier. All must be open and fully read. Each additional source needs omitFingerprint=true. Record required actions first. Remove additionalReviews to submit one decision.`,
+          `Nothing saved. Review ${blocked + 1} is ineligible. ${advice} Each additional source needs omitFingerprint=true. Record required actions first. Remove additionalReviews to submit one decision.`,
           `ineligible-${blocked}`,
+          firstGap && typeof firstGap !== "function"
+            ? { id: entries[blocked]!.id, ...firstGap }
+            : undefined,
         );
+      }
       refused = undefined;
       const reviews: z.infer<typeof receipt>[] = [];
       for (const [index, decision] of entries.entries()) {

@@ -2211,15 +2211,20 @@ the proposal or action can retain evidence beyond the task's link limit.
 Unrelated links already on the task do not count as new work.
 An empty array of additional reviews is a single decision. Four consecutive
 matching group preflight errors on the same first source trigger the normal
-tool limit, without granting review credit. The gateway checks all members up front, then
+tool limit, without granting review credit. A longer delivered prefix for the
+blocked member resets that count. Each new source revision or privacy
+generation has its own reading position. Repeating a page or receiving
+the same offer again makes no progress. The gateway checks all members up front, then
 commits them one by one through the usual single-source checks. It stops
 at the first refusal. Earlier writes stand. The error records the number
 of confirmed writes in `completedPrefixLength`. Refresh the frontier to
 learn which obligations remain before continuing. Joint organization always requires its own decision.
 
-On the first HTTP maintenance attempt, one malformed group rejected before any write, missing action, unoffered
-reconciliation pair or unread pair leaves the existing tool selection in
-place. These specific refusals leave all prerequisites available. A failed
+On the first HTTP maintenance attempt the gateway keeps the existing tool
+selection for a single group rejected before any write, a missing action,
+or an unoffered or unread reconciliation pair. It also keeps that selection
+when discovery rejects a single incomplete read and `fetch_many` is available.
+Each of these refusals leaves the tools needed to recover in place. A failed
 lookup or mixed response still restores access to the full granted set.
 
 A fresh internal maintenance turn on Chat Completions can finish on
@@ -3638,8 +3643,14 @@ limit stay the same. An exceptionally long original can still exceed a run.
 
 Run-local
 `sourceRead` feedback distinguishes complete, partial, required and unavailable
-reads; partial reads expose the first unread UTF-16 offset. Only actual complete
-reads at the current source and privacy generation authorize discovery coverage.
+reads. If a run tries to finish discovery too early, the refusal gives the
+first unread UTF-16 offset for `fetch_many`. A group refusal identifies
+incomplete reads by position in the submitted group. The agent can continue
+without requesting the frontier again. A replacement, exclusion or erasure
+invalidates the old position. A delayed acknowledgement of an old version
+cannot overwrite newer progress or the current offer. After different
+offers, the agent must still name the exact fingerprint. Only complete reads at the current source and
+privacy generation authorize discovery coverage.
 Deferred reference results never count as reads.
 
 Background sessions stop inference when the first tool-call-budget refusal arrives,

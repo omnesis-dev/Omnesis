@@ -158,6 +158,15 @@ test("keeps prerequisites in place across a single known review refusal", () => 
   };
   expect(initial?.has(missing.name)).toBe(true);
   expect(select([missing])).toEqual(initial);
+  const unread = { ...missing, result: { ...missing.result, code: "source_read_required" } };
+  expect(initial?.has("fetch_many")).toBe(true);
+  expect(select([unread])).toEqual(initial);
+  const withoutFetch = selection({ names: granted.filter((name) => name !== "fetch_many") });
+  withoutFetch([result(frontier, packet)]);
+  expect(withoutFetch([unread])).toBeUndefined();
+  const other = selection();
+  expect(other([result(frontier, packet)])?.has("observation_note")).toBe(true);
+  expect(other([{ ...unread, name: "observation_note" }])).toBeUndefined();
   expect(
     select([{ ...missing, result: { ...missing.result, code: "review_group_ineligible" } }]),
   ).toEqual(initial);
@@ -196,7 +205,12 @@ test("keeps prerequisites in place across a single known review refusal", () => 
     retry()([{ ...malformed, result: { ...malformed.result, completedPrefixLength: 0 } }]),
   ).toEqual(initial);
   expect(retry()([malformed])).toBeUndefined();
-  for (const code of ["invalid_args", "review_group_ineligible", "source_use_required"])
+  for (const code of [
+    "invalid_args",
+    "review_group_ineligible",
+    "source_use_required",
+    "source_read_required",
+  ])
     expect(
       retry()([{ ...missing, result: { ...missing.result, code, completedPrefixLength: 1 } }]),
     ).toBeUndefined();
@@ -209,6 +223,7 @@ test("keeps prerequisites in place across a single known review refusal", () => 
     ]),
   ).toBeUndefined();
   expect(retry()([missing, loopSearch])).toBeUndefined();
+  expect(retry()([unread, loopSearch])).toBeUndefined();
   expect(retry()([{ ...missing, name: "knowledge_reference" }])).toBeUndefined();
   expect(
     retry()([

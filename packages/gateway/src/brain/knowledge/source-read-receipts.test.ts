@@ -1206,10 +1206,90 @@ it("counts only delivered fetch positions, even for pages of the same document",
   expect(await progress(f)).toEqual({ status: "partial", nextOffset: 12 });
   expect(await f.invoke("knowledge_discovery_complete", completion)).toMatchObject({
     code: "source_read_required",
+    message: expect.stringContaining("contentOffset=12"),
   });
   staged.get(1)!();
   expect(await progress(f)).toEqual({ status: "complete" });
 });
+
+it.each(["before", "during"] as const)(
+  "keeps the current offer if an old one arrives %s settlement",
+  async (timing) => {
+    let version = "v1";
+    const f = fixture({ truncated: false, sourceRevision: () => version, stamp: () => version });
+    const delayed: Array<() => void> = [];
+    await f.invoke(
+      "knowledge_next_frontier",
+      {},
+      {
+        structuredReadDelivery: {
+          maxCharacters: 45_000,
+          stage: (_, commit) => delayed.push(commit),
+        },
+      },
+    );
+    expect(delayed.length).toBeGreaterThan(0);
+    version = "v2";
+    db.prepare("UPDATE documents SET content_hash=?").run(version);
+    await f.invoke("knowledge_next_frontier");
+    if (timing === "before") {
+      for (const commit of delayed) commit();
+      for (const args of [{ id: completion.id }, { ...completion, inputFingerprint: "v1" }])
+        expect(await f.invoke("knowledge_discovery_complete", args)).toMatchObject({
+          code: "revision_conflict",
+        });
+    }
+    expect(f.settled).not.toHaveBeenCalled();
+    const current = { ...completion, inputFingerprint: "v2" };
+    const action = Promise.withResolvers<ToolResult>();
+    f.settled.mockImplementationOnce(() => action.promise);
+    const pending = f.invoke("knowledge_discovery_complete", current);
+    expect(f.settled).toHaveBeenCalledOnce();
+    if (timing === "during") for (const commit of delayed) commit();
+    action.resolve(terminal);
+    expect(await pending).toMatchObject({ data: { settled: true, recordedAction: false } });
+    expect(await f.invoke("knowledge_discovery_complete", current)).toMatchObject({
+      code: "revision_conflict",
+    });
+    expect(f.settled).toHaveBeenCalledOnce();
+  },
+);
+
+it.each(["page", "whole read"] as const)(
+  "a delayed %s of an earlier revision cannot replace a newer prefix or complete read",
+  async (late) => {
+    let revision = "v1";
+    let page = late === "page" ? fetchedPage(0, 5) : fetched(body);
+    const f = fixture({ sourceRevision: () => revision, fetch: async () => page });
+    const delayed: Array<() => void> = [];
+    const args = { documents: [{ documentId: "doc" }] };
+    for (let i = 0; i < 2; i++)
+      await f.invoke("fetch_many", args, {
+        deliverDocumentRead: (_, commit) => delayed.push(commit),
+      });
+    expect(delayed).toHaveLength(2);
+    // The content is identical but the input generation has changed.
+    revision = "v2";
+    db.prepare("UPDATE documents SET content_hash=?").run(revision);
+    await f.invoke("knowledge_next_frontier");
+    page = fetchedPage(0, 20);
+    await f.invoke("fetch_many", args);
+    delayed[0]!();
+    expect(await f.invoke("knowledge_discovery_complete", completion)).toMatchObject({
+      code: "source_read_required",
+      message: expect.stringContaining("contentOffset=20"),
+    });
+    page = fetchedPage(20, body.length);
+    await f.invoke("fetch_many", args);
+    expect(f.routeRevision("doc")).toBe("v2");
+    delayed[1]!();
+    expect(f.routeRevision("doc")).toBe("v2");
+    expect(await f.invoke("knowledge_discovery_complete", completion)).toMatchObject({
+      kind: "structured",
+    });
+    expect(f.settled).toHaveBeenCalledOnce();
+  },
+);
 
 it("does not resurrect a staged whole read after a privacy reset", async () => {
   db.exec(
@@ -1438,6 +1518,63 @@ it("requires the delivered offer and rechecks reconciliation after async review 
   expect(await edit()).toMatchObject({ kind: "structured" });
   expect(handoff.mock.calls[0]?.at(-1)).toEqual([{ ...note, sourceRevision: "v1" }]);
 });
+
+it("reports the first gap directly on refusal, even after overlapping and out-of-order pages", async () => {
+  let page = fetchedPage(18, body.length);
+  const f = fixture({ fetch: async () => page });
+  await f.invoke("knowledge_next_frontier");
+  const read = async (start: number, end: number) => {
+    page = fetchedPage(start, end);
+    await f.invoke("fetch_many", { documents: [{ documentId: "doc", contentOffset: start }] });
+  };
+  for (const [start, end, gap] of [
+    [18, body.length, 0],
+    [7, 12, 0],
+    [0, 8, 12],
+    [0, 6, 12],
+    [12, 17, 17],
+  ] as const) {
+    await read(start, end);
+    const refusal = await f.invoke("knowledge_discovery_complete", completion);
+    expect(refusal).toMatchObject({
+      code: "source_read_required",
+      message: expect.stringContaining(`contentOffset=${gap}`),
+    });
+    expect(JSON.stringify(refusal)).not.toContain(body.slice(0, 12));
+    expect(f.settled).not.toHaveBeenCalled();
+  }
+  await read(17, 18);
+  expect(await f.invoke("knowledge_discovery_complete", completion)).toMatchObject({
+    kind: "structured",
+  });
+  expect(f.settled).toHaveBeenCalledOnce();
+});
+
+it.each(["excluded", "revised", "erased", "deleted"] as const)(
+  "withholds the original's read position when %s after a partial read",
+  async (change) => {
+    db.exec(`
+      ALTER TABLE documents ADD COLUMN source_id TEXT DEFAULT 'files:archive';
+      CREATE TABLE IF NOT EXISTS knowledge_decision_privacy(id INTEGER PRIMARY KEY,generation INTEGER NOT NULL);
+      INSERT OR IGNORE INTO knowledge_decision_privacy VALUES(1,0)`);
+    const excluded: string[] = [];
+    const f = fixture({ excluded, fetch: async () => fetchedPage(0, 12) });
+    await f.invoke("knowledge_next_frontier");
+    await f.invoke("fetch_many", { documents: [{ documentId: "doc" }] });
+    if (change === "excluded") excluded.push("files");
+    if (change === "revised") db.exec("UPDATE documents SET content_hash='v2'");
+    if (change === "erased")
+      db.exec("UPDATE knowledge_decision_privacy SET generation=generation+1");
+    if (change === "deleted") db.exec("DELETE FROM documents");
+    const refusal = await f.invoke("knowledge_discovery_complete", completion);
+    expect(refusal).toMatchObject({
+      kind: "error",
+      message: expect.stringContaining("knowledge_next_frontier"),
+    });
+    expect(JSON.stringify(refusal)).not.toContain("contentOffset=");
+    expect(f.settled).not.toHaveBeenCalled();
+  },
+);
 
 it("accepts exact adjacent pages without requiring a second whole-document read", async () => {
   let result = fetchedPage(0, 12);
