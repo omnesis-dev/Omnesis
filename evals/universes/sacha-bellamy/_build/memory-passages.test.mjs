@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { it, expect } from "vitest";
+import { ownerDispatch } from "../../../brain-life/owner-dispatch.mjs";
 import { exercise } from "../../../brain-life/passages.mts";
 import { examples } from "../../../brain-life/passages/cases.mts";
 import { grade, summary } from "../../../brain-life/passages/grade.mts";
@@ -11,6 +12,44 @@ import { readQualifiedKnowledgeSupport } from "@omnesis/gateway/src/brain/knowle
 
 const { scenes, digest } = examples("dev");
 const scene = (family) => scenes.find((s) => s.family === family);
+
+it("counts and generates from separately admitted text and only confirms the sent passage", async () => {
+  const turn = { sessionId: "session", messageId: "question" };
+  const approved = ["counted", "generated"];
+  let receipts = 0;
+  const context = {
+    systemPromptSection: "unused preview",
+    modelNote: "unused hint",
+    guardStart() {
+      const current = approved.shift();
+      return Object.assign(() => !!current, {
+        readSections: () => ({ systemPromptSection: current, modelNote: "note " + current }),
+      });
+    },
+    sourcePassages: () => ({ section: "source detail", confirm: () => receipts++ }),
+  };
+  const delivery = ownerDispatch(context, "question", turn, new AbortController().signal);
+  const counted = await delivery.bind("count");
+  expect(counted).toMatchObject({
+    base: "counted",
+    prompt: "counted\n\nsource detail",
+    modelNote: "note counted",
+  });
+  expect(receipts).toBe(0);
+  const generated = await delivery.bind("generate");
+  expect(generated).toMatchObject({
+    base: "generated",
+    prompt: "generated\n\nsource detail",
+    modelNote: "note generated",
+  });
+  expect(receipts).toBe(0);
+  delivery.confirm(true);
+  expect(receipts).toBe(1);
+  await expect(delivery.bind("generate")).rejects.toThrow("No stable prompt");
+  const missing = ownerDispatch({}, "question", turn, new AbortController().signal);
+  await expect(missing.bind("count")).rejects.toThrow("No stable prompt");
+});
+
 it("retains all development questions with distinct answers and withheld foils", () => {
   expect(digest).toBe("5f45c7429a8b45dabe05b702cfeb1d0a214166dddbdea0fd017187439f037447");
   expect(scenes).toHaveLength(12);

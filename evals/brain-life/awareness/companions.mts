@@ -55,19 +55,24 @@ function collect(
       const items = [...tasks, ...calendar, ...wiki.current];
       // Blank queries cannot open older facts. The directory reads the
       // already captured projection list and never opens another page.
-      const directory = (briefs: View["briefs"]) =>
-        root.text +
-        otherPages(root.linked, {
+      const directory = (briefs: View["briefs"]) => {
+        const { text, refs } = otherPages(root.linked, {
           query: "",
           displayed: [...briefs.today, ...briefs.week],
         });
+        return { overview: root.text + text, directoryRefs: refs };
+      };
       const render = (subset: OrientationCandidate[]) => {
         const { briefs, text } = renderOrientationBriefs(subset, w);
-        const overview = directory(briefs);
-        return { briefs, overview, text: overview + text };
+        const view = directory(briefs);
+        return { briefs, ...view, text: view.overview + text };
       };
       const full = render(items);
-      if (full.text !== capture.text || !isDeepStrictEqual(full.briefs, capture.briefs))
+      if (
+        full.text !== capture.text ||
+        !isDeepStrictEqual(full.briefs, capture.briefs) ||
+        !isDeepStrictEqual(full.directoryRefs, capture.directoryRefs)
+      )
         throw Error("Original packet did not round trip");
       return { items, render, directory };
     }),
@@ -210,9 +215,9 @@ function fourthSlot(
     today: [...kept.briefs.today, ...added.briefs.today],
     week: [...kept.briefs.week, ...added.briefs.week],
   };
-  const overview = directory(briefs);
+  const view = directory(briefs);
   const body = BRIEF_HEADER + JSON.stringify(data);
-  const combined = { briefs, overview, text: overview + body };
+  const combined = { briefs, ...view, text: view.overview + body };
   const issues: string[] = [];
   const wire = visibleRows(body, { request: samples[0]!.row.request, capture: combined }, issues);
   if (

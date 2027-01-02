@@ -77,12 +77,17 @@ function native(
   return enumerate(request.now, form, (mask, { text }) => {
     const today = view.briefs.today.filter((_, i) => mask & (1 << i));
     const week = view.briefs.week.filter((_, i) => mask & (1 << (i + form.cut)));
-    const directory = otherPages(linked, { query: request.query, displayed: [...today, ...week] });
+    const { text: directory, refs: directoryRefs } = otherPages(linked, {
+      query: request.query,
+      displayed: [...today, ...week],
+    });
     const overview = root + directory;
-    const capture = { overview, text: overview + text, briefs: { today, week } };
+    const capture = { overview, directoryRefs, text: overview + text, briefs: { today, week } };
     if (
       mask === form.full &&
-      (capture.text !== view.text || !isDeepStrictEqual(capture.briefs, view.briefs))
+      (capture.text !== view.text ||
+        !isDeepStrictEqual(capture.briefs, view.briefs) ||
+        !isDeepStrictEqual(directoryRefs, view.directoryRefs))
     )
       throw Error("Unpaired native context");
     return { ...score(capture), directory, root };

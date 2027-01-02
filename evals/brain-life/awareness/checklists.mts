@@ -143,7 +143,8 @@ async function capture(db: Database.Database, now: number, query: string, analyt
         schedule: (request, signal) => readAnalyticsSchedule(analytics, request, signal),
         read: async (request, signal) => {
           const value = await readOwnerOrientation(context, request, signal);
-          visible = typeof value === "string" ? value : value.text;
+          const content = typeof value === "string" ? value : value.content;
+          visible = typeof content === "string" ? content : content.text;
           return value;
         },
       },
@@ -159,8 +160,8 @@ async function capture(db: Database.Database, now: number, query: string, analyt
   });
   const dispatch = view.guardStart?.();
   if (
-    visible === undefined ||
-    !view.systemPromptSection?.includes(visible) ||
+    !visible ||
+    !dispatch?.readSections?.().systemPromptSection.includes(visible) ||
     view.sourcePassages ||
     !dispatch?.()
   )

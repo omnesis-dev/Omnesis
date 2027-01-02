@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { CitationReads, dispatchContext } from "@omnesis/agent";
-import { SourcePassageDelivery } from "@omnesis/agent/src/source-passage-delivery.js";
+import { CitationReads } from "@omnesis/agent";
 import { createFetchManyTool } from "@omnesis/agent/src/tools/fetch-many.js";
 import { createAnnotateManyTool } from "@omnesis/agent/src/tools/annotate-many.js";
 import { createFreshTestMemoryDatabase } from "@omnesis/gateway/src/testing/fresh-database.js";
@@ -36,6 +35,7 @@ import {
 } from "@omnesis/gateway/src/brain/knowledge/storage.js";
 import { PreemptBuffer } from "@omnesis/gateway/src/scheduler/preempt.js";
 import { publishPage, writeSource, type Source } from "../awareness/replay.mjs";
+import { ownerDispatch } from "../owner-dispatch.mjs";
 import { questions, type Scene } from "./catalog.mjs";
 
 const owner = { kind: "operator" } as const;
@@ -205,6 +205,7 @@ export async function replay(scene: Scene) {
       const citations = new CitationReads();
       const route = begin(cache, text, citations);
       const turn = { sessionId: "new", messageId: "first" };
+      const signal = new AbortController().signal;
       const context = await prepareTurnContext(
         reads,
         owner,
@@ -212,21 +213,10 @@ export async function replay(scene: Scene) {
         (f) => f === "brain",
         "UTC",
         route,
-      )!(new AbortController().signal, turn);
-      const read = () => ({ systemPrompt: context.systemPromptSection ?? "", userMessage: text });
-      const delivery = new SourcePassageDelivery({
-        ...turn,
-        caller: owner,
-        history: [],
-        tools: [],
-        ...read(),
-        [dispatchContext]: { ...context, read },
-      });
-      const base = read().systemPrompt;
-      const guard = context.guardStart?.();
-      delivery.bind(base, "count");
-      const prompt = delivery.bind(base, "generate");
-      if (guard && !guard()) throw Error("Invalid immutable snapshot");
+      )!(signal, turn);
+      const delivery = ownerDispatch(context, text, turn, signal);
+      await delivery.bind("count");
+      const { base, prompt, modelNote } = await delivery.bind("generate");
       delivery.confirm(true);
       const visible: number[] = [],
         opened: number[] = [],
@@ -234,7 +224,7 @@ export async function replay(scene: Scene) {
       let invalid = false;
       const count = (s: string, b: string) =>
         Math.max(s.split(b).length, s.split(JSON.stringify(b).slice(1, -1)).length) - 1;
-      const input = prompt + "\n" + (context.modelNote ?? "");
+      const input = prompt + "\n" + modelNote;
       for (const [i, { id, body }] of rows) {
         const shown = count(input, body) > 0;
         if (shown) visible.push(i);

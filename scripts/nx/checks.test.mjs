@@ -538,6 +538,21 @@ describe("Nx change selection", () => {
     expect(unrelated.affectedProjects).not.toContain("@omnesis/cloud-relay");
   });
 
+  test("offline evaluations follow the owner context, model dispatch and their own fixtures", async () => {
+    process.chdir(originalCwd);
+    for (const file of [
+      "packages/gateway/src/brain/knowledge/page-directory.ts",
+      "packages/agent/src/backend.ts",
+      "evals/brain-life/standing/timeline.mts",
+      "evals/universes/sacha-bellamy/_build/memory-standing.test.mjs",
+    ]) {
+      const plan = await buildFixturePlan([file]);
+      expect(plan.tasks, file).toContain("omnesis-evals:nx-unit");
+      expect(plan.tasks, file).toContain("omnesis-evals:nx-typecheck");
+      expect(plan.tasks, file).not.toContain("omnesis-workspace:nx-unit-all");
+    }
+  });
+
   test("representative Nx plans narrow leaf, portal, search and native changes", async () => {
     process.chdir(originalCwd);
     const provider = await buildFixturePlan(["packages/providers/google/src/index.ts"]);

@@ -16,6 +16,8 @@ const { createTaskGraph } = require(join(nxRoot, "tasks-runner/create-task-graph
 
 const rootTargets = ["nx-guards", "nx-lint", "nx-typecheck-all"];
 const nestedInputs = [
+  "evals/brain-life/owner-dispatch.mts",
+  "evals/universes/sacha-bellamy/_build/memory-passages.test.mjs",
   "packages/cli/src/commands/connect.ts",
   "packages/cli/src/commands/connect.test.ts",
   "packages/collector/src/e2e/brain-rhythm.e2e.test.ts",
@@ -39,6 +41,39 @@ describe("root-wide Nx cache inputs", () => {
   test("keeps universe validation in the affected repository guard", () => {
     const guard = readFileSync("scripts/nx/run-global-guards.mjs", "utf8");
     expect(guard).toContain('run("npm", ["run", "validate-universes"])');
+  });
+});
+
+describe("offline evaluation inputs", () => {
+  test("covers the same owner context code in scoped and full validation", async () => {
+    process.env.NX_DAEMON = "false";
+    const graph = await createProjectGraphAsync();
+    const name = "omnesis-evals";
+    const targets = ["nx-unit", "nx-typecheck"];
+    const taskGraph = createTaskGraph(graph, {}, [name], targets, undefined, {});
+    const hasher = createTaskHasher(graph, readNxJson());
+    const commands = {
+      "nx-unit": "node scripts/nx/run-project-task.mjs unit evals",
+      "nx-typecheck": "node scripts/nx/run-project-task.mjs typecheck evals/brain-life",
+    };
+    for (const target of targets) {
+      const task = taskGraph.tasks[`${name}:${target}`];
+      expect(graph.nodes[name].data.targets[target].options.command).toBe(commands[target]);
+      const result = await hasher.hashTask(task, taskGraph, process.env, process.cwd(), true);
+      expect(result.inputs.files, target).toEqual(
+        expect.arrayContaining([
+          "evals/brain-life/owner-dispatch.mts",
+          "evals/universes/sacha-bellamy/_build/memory-passages.test.mjs",
+          "packages/agent/src/backend.ts",
+          "packages/gateway/src/brain/knowledge/page-directory.ts",
+          "packages/collector/src/e2e/synth-harness.ts",
+          "packages/providers/browser-history/src/index.ts",
+          "packages/providers/plaid/src/index.ts",
+        ]),
+      );
+    }
+    const solution = JSON.parse(readFileSync("tsconfig.json", "utf8"));
+    expect(solution.references).toContainEqual({ path: "evals/brain-life" });
   });
 });
 

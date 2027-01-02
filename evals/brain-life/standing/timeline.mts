@@ -152,7 +152,8 @@ export async function timeline(row: Scene, publishReplacement: boolean) {
             settings: () => ({ rootMaxChars: 2000, excludedSources: [] }),
             read: async (request, signal) => {
               const value = await readOwnerOrientation(context, request, signal);
-              visible = typeof value === "string" ? value : value.text;
+              const content = typeof value === "string" ? value : value.content;
+              visible = typeof content === "string" ? content : content.text;
               return value;
             },
           },
@@ -168,8 +169,8 @@ export async function timeline(row: Scene, publishReplacement: boolean) {
       });
       const permitted = view.guardStart?.();
       if (
-        visible === undefined ||
-        !view.systemPromptSection?.includes(visible) ||
+        !visible ||
+        !permitted?.readSections?.().systemPromptSection.includes(visible) ||
         view.sourcePassages ||
         !permitted?.()
       )

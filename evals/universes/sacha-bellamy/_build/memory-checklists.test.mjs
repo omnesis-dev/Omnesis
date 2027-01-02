@@ -2,7 +2,21 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { expect, it } from "vitest";
-import { checklistCounts, scoreChecklist } from "../../../brain-life/awareness/checklists.mjs";
+import {
+  checklistCounts,
+  checklists,
+  scoreChecklist,
+} from "../../../brain-life/awareness/checklists.mjs";
+
+it("reads the actual owner prompt at each history depth across all four schedule changes", async () => {
+  const histories = await checklists("closed");
+  expect(histories.map(({ depth }) => depth)).toEqual([0, 3, 4, 11, 12]);
+  for (const history of histories) {
+    expect(history.prompts).toBe(16);
+    expect(history.rows).toBeGreaterThan(0);
+    expect(history.bytes).toBeGreaterThan(0);
+  }
+});
 
 const row = ["2026-04-15 10:00–11:00", "scheduled", "Paper folding workshop", "source:fold"];
 const events = new Map([["fold", { id: "fold", created: "2026-04-10", hash: "v1" }]]);
