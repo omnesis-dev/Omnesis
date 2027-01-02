@@ -6,6 +6,7 @@ import { afterAll, expect, it } from "vitest";
 import { z } from "zod";
 import { createOpenLoop } from "../../../gateway/src/brain/storage/open-loops.js";
 import { convertKnowledgeOwner } from "../../../gateway/src/brain/knowledge/owner-adapters.js";
+import { rootInputs } from "../../../gateway/src/brain/knowledge/root-inputs.js";
 import { scheduleKnowledgeReview } from "../../../gateway/src/brain/knowledge/work-lifecycle.js";
 import {
   BrainBench,
@@ -15,6 +16,7 @@ import {
   preserveCurrentOwner,
   ref,
   structuredData,
+  waitFor,
 } from "./brain-bench/index.js";
 import { knowledgePuppet } from "./brain-bench/knowledge-puppet.js";
 
@@ -43,12 +45,38 @@ it("carries wiki curation purpose into a whole-page rewrite while preserving gro
   const original = () =>
     `<claim id="shelves" refs="source:${sourceId}">The cabinet has three shelves.</claim>` +
     supportMarkup;
+  let interruptedRun = "";
+  const addLabelLoop = () =>
+    bench!.withWriteHandle((db) =>
+      db
+        .transaction(() => {
+          createOpenLoop(
+            db,
+            {
+              id: loopId,
+              title: "Prepare cabinet labels",
+              description: "Prepare labels for the cabinet shelves.",
+              createdByRun: "fixture-seed",
+              docs: [sourceId],
+              importance: 0.4,
+              confidence: 0.9,
+            },
+            Date.now(),
+          );
+          convertKnowledgeOwner(db, "loop", loopId, Date.now());
+        })
+        .immediate(),
+    );
   const maintain = knowledgePuppet({
-    expectedRefusals: () => [
-      { tool: "knowledge_propose_page", code: "reference_invalid" },
-      { tool: "knowledge_propose_page", code: "revision_conflict" },
-      { tool: "knowledge_save", code: "revision_conflict" },
-    ],
+    maxRevisionConflictRetries: 1,
+    expectedRefusals: (item) =>
+      item.source?.title === "Archive cabinet guide"
+        ? [
+            { tool: "knowledge_propose_page", code: "reference_invalid" },
+            { tool: "knowledge_propose_page", code: "revision_conflict" },
+            { tool: "knowledge_save", code: "revision_conflict" },
+          ]
+        : [],
     plan(item, ctx, steps) {
       if (item.source) {
         candidateRevisionRefused ||= steps.some(
@@ -299,7 +327,25 @@ it("carries wiki curation purpose into a whole-page rewrite while preserving gro
       derivationBarrier: "0s",
       knowledge: { soonDelay: "1s", routineDelay: "6h" },
     },
-    behaviors: { dynamic: maintain },
+    behaviors: {
+      dynamic: maintain,
+      async beforeReply(runId, turn) {
+        if (!runId || interruptedRun || turn.kind !== "tool" || turn.name !== "knowledge_save")
+          return;
+        // Change the overview between its offer and save.
+        // The owner can take another tick to become visible in the overview.
+        const overview = z.object({
+          kind: z.literal("root"),
+          inputVersions: z.object({ [`orientation:${pageId}`]: z.number() }),
+        });
+        if (!overview.safeParse(turn.args.node).success) return;
+        interruptedRun = runId;
+        addLabelLoop();
+        await waitFor("the label loop to change the overview inputs", () =>
+          rootInputs(bench!.sql, 64, true, []).some((hint) => hint.id === loopId) ? true : null,
+        );
+      },
+    },
   });
   await bench.pushAndSettle([
     email({
@@ -321,27 +367,7 @@ it("carries wiki curation purpose into a whole-page rewrite while preserving gro
       timeout: 90_000,
     })
     .toMatchObject({ id: pageId });
-  await bench.drainUntilQuiet({ includeUpcoming: false, timeoutMs: 120_000 });
-  bench.withWriteHandle((db) =>
-    db
-      .transaction(() => {
-        createOpenLoop(
-          db,
-          {
-            id: loopId,
-            title: "Prepare cabinet labels",
-            description: "Prepare labels for the cabinet shelves.",
-            createdByRun: "fixture-seed",
-            docs: [sourceId],
-            importance: 0.4,
-            confidence: 0.9,
-          },
-          Date.now(),
-        );
-        convertKnowledgeOwner(db, "loop", loopId, Date.now());
-      })
-      .immediate(),
-  );
+  await expect.poll(() => interruptedRun, { timeout: 90_000 }).toBeTruthy();
   await bench.drainUntilQuiet({ includeUpcoming: false, timeoutMs: 120_000 });
   editorialScheduled = true;
   bench.withWriteHandle((db) => {
@@ -394,14 +420,41 @@ it("carries wiki curation purpose into a whole-page rewrite while preserving gro
   const executed = (
     await Promise.all(runs.map((run) => bench!.obs.executedTools(run.run_id)))
   ).flat();
-  const saves = executed.filter((step) => step.tool === "knowledge_save");
-  const refusedSaves = saves.filter((step) => step.result?.kind === "error");
-  expect(refusedSaves).toHaveLength(1);
-  expect(refusedSaves[0]?.args).toMatchObject({ node: { id: pageId, expectedRevision: 1 } });
-  expect(refusedSaves[0]?.result).toMatchObject({
-    kind: "error",
-    code: "revision_conflict",
-    message: expect.stringContaining("node.expectedRevision: 0"),
+  // A new overview offer, including the loop, must settle in the same run.
+  expect(bench.runRow(interruptedRun)).toMatchObject({ status: "completed", attempts: 1 });
+  const overview = await bench.obs.executedTools(interruptedRun);
+  const stale = overview.findIndex(
+    (step) => step.tool === "knowledge_save" && step.result?.kind === "error",
+  );
+  expect(stale).toBeGreaterThanOrEqual(0);
+  expect(overview[stale]).toMatchObject({
+    args: { node: { kind: "root" }, inputFingerprint: expect.any(String) },
+    result: {
+      code: "revision_conflict",
+      message: expect.stringContaining("Frontier inputs changed"),
+    },
+  });
+  expect(overview[stale + 1]?.tool).toBe("knowledge_next_frontier");
+  const refreshed = overview.slice(stale + 1).find((step) => step.tool === "knowledge_save");
+  expect(refreshed).toMatchObject({
+    args: {
+      node: { kind: "root", inputVersions: { [`orientation:${loopId}`]: expect.any(Number) } },
+      inputFingerprint: expect.any(String),
+    },
+    result: { kind: "structured" },
+  });
+  expect(refreshed?.args.inputFingerprint).not.toBe(overview[stale]?.args.inputFingerprint);
+
+  const refusedSaves = executed.filter(
+    (step) => step.tool === "knowledge_save" && step.result?.kind === "error",
+  );
+  expect(refusedSaves).toHaveLength(2);
+  const candidate = refusedSaves.find((step) =>
+    step.result?.message?.includes("node.expectedRevision: 0"),
+  );
+  expect(candidate).toMatchObject({
+    args: { node: { id: pageId, expectedRevision: 1 } },
+    result: { kind: "error", code: "revision_conflict" },
   });
   const node = bench.sql
     .prepare<[string], { markdown: string; revision: number }>(
