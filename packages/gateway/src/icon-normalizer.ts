@@ -6,13 +6,14 @@ import dns from "node:dns/promises";
 import http from "node:http";
 import https from "node:https";
 import net from "node:net";
-import { Worker } from "node:worker_threads";
 import { classifyInferenceIp, createLogger, resolveWorkerEntry } from "@omnesis/core";
+import { AddonSafeWorker } from "@omnesis/core/addon-safe-worker";
 import { SOURCE_ICON_MAX_BYTES, SOURCE_ICON_MAX_INPUT_CHARS } from "./icon-limits.js";
 import { pinnedLookup } from "./pinned-lookup.js";
 import type { IncomingHttpHeaders, RequestOptions } from "node:http";
 import type { SourceSyncMeta } from "@omnesis/source-sdk";
 import type { LookupAddress } from "node:dns";
+import type { Worker } from "node:worker_threads";
 
 const log = createLogger("gateway:icon-normalizer");
 
@@ -515,7 +516,7 @@ function getRasterizeWorker(): Worker {
     import.meta.url,
     "./workers/register-tsx.mjs",
   );
-  rasterizeWorker = new Worker(entry.url, { execArgv: entry.execArgv });
+  rasterizeWorker = new AddonSafeWorker(entry.url, { execArgv: entry.execArgv });
   rasterizeWorker.on("message", (reply: RasterizeWorkerReply) => {
     const pending = pendingRasterizes.get(reply.id);
     if (!pending) return;

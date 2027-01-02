@@ -3,7 +3,7 @@
 
 /** Retained ownership of the host security audit and its Native-capable worker. */
 
-import { Worker } from "node:worker_threads";
+import { AddonSafeWorker } from "../addon-safe-worker.js";
 import { resolveWorkerEntry } from "../worker-entry.js";
 import { ownedProcessCleanupReceipt } from "../owned-process-cleanup.js";
 import type { SecurityData } from "./types.js";
@@ -11,6 +11,7 @@ import type {
   DoctorSecurityWorkerInput,
   DoctorSecurityWorkerMessage,
 } from "./security-worker-protocol.js";
+import type { Worker } from "node:worker_threads";
 
 export const SECURITY_SCAN_TIMEOUT_MS = 30_000;
 export interface CollectSecurityDataInWorkerOptions {
@@ -104,7 +105,7 @@ export class DoctorSecurityScanner {
         component: this.options.component ?? "gateway",
       };
       if (performance.now() >= deadline) throw deadlineError();
-      worker = new Worker(entry.url, { workerData: input, execArgv: entry.execArgv });
+      worker = new AddonSafeWorker(entry.url, { workerData: input, execArgv: entry.execArgv });
     } catch (error) {
       this.current = undefined;
       resolveJoin();

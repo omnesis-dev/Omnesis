@@ -72,8 +72,8 @@
  * avoid. Each worker holds its own models, a few tens of megabytes.
  */
 
-import { Worker } from "node:worker_threads";
 import { assertNever, createLogger } from "@omnesis/core";
+import { AddonSafeWorker } from "@omnesis/core/addon-safe-worker";
 import { ambientAnswerProfiler, type AnswerProfiler } from "../privacy/answer-profile.js";
 import { workIsBackground } from "../priority.js";
 import { shutdownWorker } from "./shutdown-worker.js";
@@ -83,6 +83,7 @@ import type { CandidateGenRequest, CandidateGenResult } from "../search/candidat
 import type { TemporalIntent, TemporalIntentOptions } from "../search/temporal-intent.js";
 import type { RowReaderPool } from "./row-reader-pool.js";
 import type { MainToSearch, SearchInit, SearchToMain } from "./search-protocol.js";
+import type { Worker } from "node:worker_threads";
 
 const log = createLogger("gateway:search-pool");
 
@@ -633,7 +634,7 @@ export class SearchWorkerPool {
 
   /** Boot a worker into `slot` — at start and again after a crash. */
   private spawn(slot: WorkerSlot): void {
-    const worker = new Worker(this.opts.workerUrl, { execArgv: this.opts.workerExecArgv });
+    const worker = new AddonSafeWorker(this.opts.workerUrl, { execArgv: this.opts.workerExecArgv });
     slot.worker = worker;
     slot.ready = false;
     slot.readySince = null;

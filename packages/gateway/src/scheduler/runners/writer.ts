@@ -40,8 +40,8 @@
  *     set: the atomic flips, but no current op polls it.
  */
 
-import { Worker } from "node:worker_threads";
 import { createLogger } from "@omnesis/core";
+import { AddonSafeWorker } from "@omnesis/core/addon-safe-worker";
 import { TaskExecutionError } from "../types.js";
 import type { TaskRunner } from "../runner.js";
 import type { Task, TaskContext, TaskOutcome } from "../types.js";
@@ -49,6 +49,7 @@ import type { PreemptBuffer } from "../preempt.js";
 import type { MainToWriter, WriterToMain, WriterInit } from "../../workers/protocol.js";
 import type { WalCheckpointRun } from "../../workers/wal-checkpoint.js";
 import type { WalCheckpointMetrics } from "../metrics.js";
+import type { Worker } from "node:worker_threads";
 
 const log = createLogger("gateway:scheduler:writer");
 
@@ -168,7 +169,7 @@ export class WriterTaskRunner implements TaskRunner {
 
   async start(): Promise<void> {
     if (this.worker) return this.ready;
-    this.worker = new Worker(this.opts.workerUrl, {
+    this.worker = new AddonSafeWorker(this.opts.workerUrl, {
       execArgv: this.opts.workerExecArgv,
     });
     this.worker.on("message", (msg: WriterToMain) => this.handleMessage(msg));

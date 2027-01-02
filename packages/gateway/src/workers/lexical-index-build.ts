@@ -12,7 +12,7 @@
  * every search worker.
  */
 
-import { Worker } from "node:worker_threads";
+import { AddonSafeWorker } from "@omnesis/core/addon-safe-worker";
 import type { LexicalIndexData, LexicalIndexSource } from "../search/lexical-index-data.js";
 
 /** Everything the build thread needs, handed over as `workerData`. */
@@ -48,7 +48,7 @@ export interface LexicalIndexBuild {
 export function startLexicalIndexBuild(opts: LexicalIndexBuildOptions): LexicalIndexBuild {
   const { workerUrl, workerExecArgv, ...init } = opts;
   const workerData: LexicalIndexBuildInit = init;
-  const worker = new Worker(workerUrl, { execArgv: workerExecArgv ?? [], workerData });
+  const worker = new AddonSafeWorker(workerUrl, { execArgv: workerExecArgv ?? [], workerData });
   worker.unref();
 
   let settled = false;

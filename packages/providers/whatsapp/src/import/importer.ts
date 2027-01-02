@@ -1,16 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { Worker } from "node:worker_threads";
 import {
   createLogger,
   resolveWorkerEntry,
   createPrivateScratch,
   ownedProcessCleanupReceipt,
 } from "@omnesis/core";
+import { AddonSafeWorker } from "@omnesis/core/addon-safe-worker";
 import { type ImportCallbacks, type ImportSummary } from "@omnesis/source-sdk";
 import type { MessageStore } from "../message-store.js";
 import type { BackupKind, ImportWorkerData, WorkerMessage } from "./import-worker.js";
+import type { Worker } from "node:worker_threads";
 
 export type { BackupKind };
 
@@ -67,7 +68,7 @@ export async function importWhatsAppHistory(opts: ImportOptions): Promise<Import
       cancel: new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT)),
     };
     const entry = resolveWorkerEntry("./import-worker.ts", import.meta.url, "./register-tsx.mjs");
-    const worker = new Worker(entry.url, { execArgv: entry.execArgv, workerData });
+    const worker = new AddonSafeWorker(entry.url, { execArgv: entry.execArgv, workerData });
     workerJoined = false;
     const exited = new Promise<number>((resolve) => worker.once("exit", resolve));
     let exitCode: number | undefined;

@@ -23,8 +23,9 @@
  */
 
 import { url as inspectorUrl } from "node:inspector";
-import { Worker } from "node:worker_threads";
+
 import { createLogger, resolveWorkerEntry } from "@omnesis/core";
+import { AddonSafeWorker } from "@omnesis/core/addon-safe-worker";
 import { WATCHDOG_ARMED, type WatchdogWorkerData } from "./event-loop-watchdog-shared.js";
 
 const log = createLogger("collector").child("watchdog");
@@ -77,7 +78,7 @@ export function startEventLoopWatchdog(options: EventLoopWatchdogOptions = {}): 
     checkIntervalMs: Math.max(250, Math.min(10_000, Math.floor(stallLimitMs / 10))),
     captureTimeoutMs: 10_000,
   };
-  const worker = new Worker(entry.url, { workerData, execArgv: entry.execArgv });
+  const worker = new AddonSafeWorker(entry.url, { workerData, execArgv: entry.execArgv });
   worker.unref();
   worker.once("message", (message) => {
     if (message !== WATCHDOG_ARMED) return;

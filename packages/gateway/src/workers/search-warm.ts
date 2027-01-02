@@ -17,7 +17,7 @@
  * and `terminate()` lets shutdown stop one that is still scanning.
  */
 
-import { Worker } from "node:worker_threads";
+import { AddonSafeWorker } from "@omnesis/core/addon-safe-worker";
 import type { PrewarmOutcome } from "../indexer/db.js";
 
 /** Everything the warm thread needs, handed over as `workerData`. */
@@ -60,7 +60,7 @@ export interface SearchCacheWarm {
 export function startSearchCacheWarm(opts: SearchCacheWarmOptions): SearchCacheWarm {
   const { workerUrl, workerExecArgv, ...init } = opts;
   const workerData: SearchWarmInit = init;
-  const worker = new Worker(workerUrl, { execArgv: workerExecArgv ?? [], workerData });
+  const worker = new AddonSafeWorker(workerUrl, { execArgv: workerExecArgv ?? [], workerData });
   worker.unref();
 
   let resolveDone!: (outcome: SearchCacheWarmOutcome) => void;

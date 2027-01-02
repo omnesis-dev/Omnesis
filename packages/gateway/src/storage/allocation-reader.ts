@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
-import { Worker, type WorkerOptions } from "node:worker_threads";
 import { resolveWorkerEntry, createLogger } from "@omnesis/core";
+import { AddonSafeWorker, type AddonSafeWorkerOptions } from "@omnesis/core/addon-safe-worker";
 import { shutdownWorker } from "../workers/shutdown-worker.js";
 import { DEFAULT_BACKGROUND_WORKER_NICE } from "../workers/worker-priority.js";
 import type {
@@ -10,13 +10,14 @@ import type {
   AllocationStoreOptions,
   StorageAllocationSnapshot,
 } from "./physical-accounting.js";
+import type { Worker } from "node:worker_threads";
 export type { AllocationStore, StorageAllocationSnapshot } from "./physical-accounting.js";
 const log = createLogger("gateway:storage:allocation");
 export interface StorageAllocationReaderOptions extends AllocationLimits {
   gatewayStore: AllocationStoreOptions;
   indexStore: AllocationStoreOptions;
   backgroundWorkerNice?: number;
-  createWorker?: (url: URL, options: WorkerOptions) => Worker;
+  createWorker?: (url: URL, options: AddonSafeWorkerOptions) => Worker;
   onProgress?: (store: AllocationStore, snapshot: StorageAllocationSnapshot) => void;
 }
 interface Pending {
@@ -56,14 +57,17 @@ export class StorageAllocationReader {
         "../workers/register-tsx.mjs",
       );
       const { onProgress, createWorker, ...options } = this.options;
-      const worker = (createWorker ?? ((url, options) => new Worker(url, options)))(entry.url, {
-        execArgv: entry.execArgv,
-        workerData: {
-          ...options,
-          backgroundWorkerNice: options.backgroundWorkerNice ?? DEFAULT_BACKGROUND_WORKER_NICE,
-          cancel: this.cancel.buffer,
+      const worker = (createWorker ?? ((url, options) => new AddonSafeWorker(url, options)))(
+        entry.url,
+        {
+          execArgv: entry.execArgv,
+          workerData: {
+            ...options,
+            backgroundWorkerNice: options.backgroundWorkerNice ?? DEFAULT_BACKGROUND_WORKER_NICE,
+            cancel: this.cancel.buffer,
+          },
         },
-      });
+      );
       this.worker = worker;
       worker.on(
         "message",

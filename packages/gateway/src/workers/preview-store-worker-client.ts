@@ -8,9 +8,10 @@
  * which reads its state back from the store.
  */
 
-import { Worker } from "node:worker_threads";
 import { resolveWorkerEntry, type Logger } from "@omnesis/core";
+import { AddonSafeWorker } from "@omnesis/core/addon-safe-worker";
 import { PendingRequest } from "./pending-request.js";
+import type { Worker } from "node:worker_threads";
 
 /** Longer than reading a large index into memory on the first call takes. */
 const CALL_TIMEOUT_MS = 120_000;
@@ -81,7 +82,10 @@ export function createPreviewStoreWorkerClient<Operations>(opts: {
 
   const start = (): Worker => {
     const entry = resolveWorkerEntry(opts.entry, import.meta.url, "./register-tsx.mjs");
-    const started = new Worker(entry.url, { execArgv: entry.execArgv, workerData: opts.data });
+    const started = new AddonSafeWorker(entry.url, {
+      execArgv: entry.execArgv,
+      workerData: opts.data,
+    });
     started.unref();
     started.on("message", (message: PreviewStoreWorkerToMain) => {
       if (message.type === "log") {

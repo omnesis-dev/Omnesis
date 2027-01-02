@@ -27,9 +27,8 @@
  * reports event-loop-delay percentiles only.
  */
 
-import { Worker } from "node:worker_threads";
-
 import { createLogger, type WorkerEntry } from "@omnesis/core";
+import { AddonSafeWorker } from "@omnesis/core/addon-safe-worker";
 
 import { Ring } from "../ring-buffer.js";
 import { listProfileSummaries } from "./flight-recorder.js";
@@ -54,6 +53,7 @@ import {
   type StallWatchdogMessage,
 } from "./stall-protocol.js";
 import type { StallSettings } from "./stall-settings.js";
+import type { Worker } from "node:worker_threads";
 
 const log = createLogger("gateway:stalls");
 
@@ -196,7 +196,7 @@ export class StallMonitor {
       profileDir: this.opts.profileDir,
       codeRoot: this.opts.codeRoot,
     };
-    const worker = new Worker(this.opts.workerEntry.url, {
+    const worker = new AddonSafeWorker(this.opts.workerEntry.url, {
       workerData,
       execArgv: this.opts.workerEntry.execArgv,
     });

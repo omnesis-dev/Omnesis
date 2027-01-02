@@ -40,7 +40,6 @@
  * is rejected with a 409.
  */
 
-import { Worker } from "node:worker_threads";
 import { existsSync, mkdirSync, readdirSync, rmSync, statSync, statfsSync } from "node:fs";
 import { lstat, opendir } from "node:fs/promises";
 import { join } from "node:path";
@@ -69,6 +68,7 @@ import {
   type ListedBackup,
   type SecretStoreBackend,
 } from "@omnesis/core";
+import { AddonSafeWorker } from "@omnesis/core/addon-safe-worker";
 import { backupCleanupAdapter } from "../../storage/history-cleanup-backups.js";
 import { GATEWAY_VERSION } from "../../version.js";
 import { ConflictError, InsufficientStorageError, ServiceUnavailableError } from "../errors.js";
@@ -577,7 +577,10 @@ export class BackupService {
     // whole directories.
     const destByName = new Map(input.vacuums.map((job) => [job.name, job.destPath]));
     return new Promise<void>((resolve, reject) => {
-      const worker = new Worker(entry.url, { workerData: input, execArgv: entry.execArgv });
+      const worker = new AddonSafeWorker(entry.url, {
+        workerData: input,
+        execArgv: entry.execArgv,
+      });
       let settled = false;
       const settle = (fn: () => void) => {
         if (settled) return;

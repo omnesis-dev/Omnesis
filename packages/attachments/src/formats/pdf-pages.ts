@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { Worker } from "node:worker_threads";
 import { createLogger, resolveWorkerEntry } from "@omnesis/core";
+import { AddonSafeWorker } from "@omnesis/core/addon-safe-worker";
 import type { PdfPagesReply, PdfPagesRequest } from "./pdf-worker.js";
+import type { Worker } from "node:worker_threads";
 
 const log = createLogger("attachments:pdf");
 
@@ -47,7 +48,7 @@ export function readPdfPages(
 
 function spawn(): PdfWorker {
   const entry = resolveWorkerEntry("./pdf-worker.ts", import.meta.url, "../register-tsx.mjs");
-  const thread = new Worker(entry.url, { execArgv: entry.execArgv });
+  const thread = new AddonSafeWorker(entry.url, { execArgv: entry.execArgv });
   // An idle parser must not keep the collector alive on shutdown.
   thread.unref();
   const handle: PdfWorker = { thread, online: false };

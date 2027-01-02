@@ -23,13 +23,14 @@
  * worker down cleanly (no leaked thread, no orphaned model).
  */
 
-import { Worker } from "node:worker_threads";
 import { createLogger, resolveWorkerEntry } from "@omnesis/core";
+import { AddonSafeWorker } from "@omnesis/core/addon-safe-worker";
 import { shutdownWorker } from "./shutdown-worker.js";
 import { PendingRequest } from "./pending-request.js";
 import type { EmbedderEncoding } from "../indexer/embedder-prefixes.js";
 import type { Embedder } from "../indexer/types.js";
 import type { BuildEmbedderInit, BuildEmbedderToMain, MainToBuildEmbedder } from "./protocol.js";
+import type { Worker } from "node:worker_threads";
 
 const log = createLogger("gateway:build-embedder");
 
@@ -72,7 +73,8 @@ export class BuildWorkerEmbedder implements Embedder {
       import.meta.url,
       "./register-tsx.mjs",
     );
-    this.worker = opts.createWorker?.() ?? new Worker(entry.url, { execArgv: entry.execArgv });
+    this.worker =
+      opts.createWorker?.() ?? new AddonSafeWorker(entry.url, { execArgv: entry.execArgv });
     this.worker.on("message", (msg: BuildEmbedderToMain) => this.handleMessage(msg));
     this.worker.on("error", (err) => {
       this.disposed = true;

@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { Worker } from "node:worker_threads";
 import { createLogger, isCompiledModule, resolveWorkerEntry } from "@omnesis/core";
+import { AddonSafeWorker } from "@omnesis/core/addon-safe-worker";
+import type { Worker } from "node:worker_threads";
 
 const log = createLogger("gateway:startup:modules");
 
@@ -48,7 +49,7 @@ export function startModulePrewarm(root: string, signal: AbortSignal): ModulePre
     // The worker loads modules through this thread's own loader options, so
     // it resolves and transforms them exactly as the import it warms will.
     const loaderOptions = moduleLoaderOptions(process.execArgv);
-    worker = new Worker(entry.url, {
+    worker = new AddonSafeWorker(entry.url, {
       execArgv: loaderOptions.length > 0 ? loaderOptions : entry.execArgv,
       workerData: { prewarmRoot: root },
     });
