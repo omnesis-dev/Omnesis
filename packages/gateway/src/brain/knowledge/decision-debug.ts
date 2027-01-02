@@ -6,7 +6,11 @@ import {
   recordDecisionPayload,
   type DecisionPayload,
 } from "../decision-payload.js";
-import { scheduleKnowledgeChange, type UrgencyPolicy } from "./planner.js";
+import {
+  KNOWLEDGE_AWAITING_URGENCY,
+  scheduleKnowledgeChange,
+  type UrgencyPolicy,
+} from "./planner.js";
 import { KnowledgeStorageError } from "./types.js";
 import type { KnowledgeWork, EnqueueKnowledgeWork } from "./work.js";
 import type Database from "better-sqlite3";
@@ -90,7 +94,7 @@ export function associateKnowledgeUrgency(
       anchorAt: link.anchorAt,
       proposed,
       applied: { tier: work.tier, dueAt: work.dueAt },
-      awaitingVerdict: row.score === null,
+      awaitingVerdict: work.status === "pending" && work.lastError === KNOWLEDGE_AWAITING_URGENCY,
       explicitOverride: false,
     }),
     link.id,

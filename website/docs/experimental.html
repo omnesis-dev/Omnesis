@@ -2729,9 +2729,9 @@
           prioritize proactive review. The decision model supplies typed scores rather than prose. A
           low relevance score can settle a work item without a synthesis turn; uncertainty or an
           unavailable judgement keeps the conservative repair path. Without an urgency verdict, new
-          evidence waits at routine priority and is judged again once the decision model answers, so
-          an outage does not move a backlog ahead of judged work. Existing invalidated time-index
-          entries still receive their evidence review.
+          evidence waits at routine priority. After an outage the Brain checks its urgency again. If
+          the model says the input is too large, the Brain keeps routine priority and skips that
+          retry. Existing invalidated time-index entries still receive their evidence review.
         </p>
         <p>
           Unrelated routine source changes share one maintenance run, up to
@@ -2741,6 +2741,8 @@
           <code>brain.knowledge.soonDelay</code>, for at most
           <code>brain.knowledge.routineDelay</code> of continuous outage; then, as for immediate and
           hourly work and when no decision model is assigned, the batch goes to the agent unjudged.
+          If one item exceeds the model's input limit, the agent can read the original evidence and
+          the Brain continues checking the other items without waiting.
         </p>
         <p>
           These checks send the selected evidence context to the decision model. A hosted model

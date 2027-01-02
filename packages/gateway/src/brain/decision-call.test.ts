@@ -3,6 +3,7 @@
 
 import { expect, it, vi } from "vitest";
 import { createLogger, type DecisionCapability, type DecisionRequest } from "@omnesis/core";
+import { DecisionHttpError } from "../inference/decision/errors.js";
 import { askScore } from "./decision-call.js";
 
 const request: DecisionRequest = {
@@ -65,6 +66,29 @@ it("keeps a failed call's request but does not invent a response or usage", asyn
   expect(JSON.parse(result.requestJson).state).toEqual(request.state);
   expect(recordSpend).not.toHaveBeenCalled();
 });
+
+it.each([400, 413, 529])(
+  "keeps reflected text out of logs and the recorded HTTP %i failure",
+  async (status) => {
+    const diagnostic = vi.fn();
+    const recordSpend = vi.fn(async () => {});
+    const decision: DecisionCapability = {
+      modelId: "scripted",
+      decide: () => Promise.reject(new DecisionHttpError(status, "reflected workshop text")),
+      dispose() {},
+    };
+    const result = await askScore(decision, request, "useful", {
+      recordSpend,
+      log: { ...log, info: diagnostic, warn: diagnostic },
+    });
+    expect(result.inputTooLarge === true).toBe(status === 413);
+    expect(result.error).toContain(`HTTP ${status}`);
+    expect(result.error).not.toContain("reflected");
+    expect(diagnostic).toHaveBeenCalledExactlyOnceWith(expect.not.stringContaining("reflected"));
+    expect(recordSpend).not.toHaveBeenCalled();
+    expect(result.score).toBeNull();
+  },
+);
 
 it.each([-0.01, 1.01])(
   "rejects score %s outside the requested scale while retaining the answer and spend",

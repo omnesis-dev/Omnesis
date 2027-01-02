@@ -30,8 +30,8 @@ import { replyTicketsCurrent, type ReplyTicket } from "./reply-links.js";
 import { assertKnowledgeDiscoveryComplete } from "./discovery-completion.js";
 import { KnowledgeStorageError } from "./types.js";
 import { KNOWLEDGE_OFFER_BACKOFF, KNOWLEDGE_WORK_PARKED } from "./work-retry.js";
+import type { KNOWLEDGE_AWAITING_URGENCY, MaintenanceTier } from "./planner.js";
 import type Database from "better-sqlite3";
-import type { MaintenanceTier } from "./planner.js";
 
 export type KnowledgeWorkReason = "change" | "discovery" | "review" | "root" | "upgrade";
 export interface EnqueueKnowledgeWork {
@@ -54,8 +54,6 @@ export interface EnqueueKnowledgeWork {
     | typeof KNOWLEDGE_AWAITING_URGENCY
     | typeof KNOWLEDGE_OFFER_BACKOFF;
 }
-/** `last_error` of pending source work scheduled without an urgency verdict. */
-export const KNOWLEDGE_AWAITING_URGENCY = "awaiting_urgency";
 export interface KnowledgeWork extends EnqueueKnowledgeWork {
   inputChangedAt: number;
   generation: number;

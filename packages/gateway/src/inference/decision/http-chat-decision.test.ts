@@ -176,6 +176,37 @@ describe("HttpChatDecision", () => {
     expect(fetchFn).toHaveBeenCalledTimes(3);
   });
 
+  it.each([400, 413, 422])(
+    "does not learn options from a size refusal (HTTP %i)",
+    async (status) => {
+      const fetchFn = vi.fn<typeof fetch>().mockResolvedValue(
+        jsonResponse(status, {
+          error: {
+            code: "prompt_too_long",
+            message: "echo: Invoice due, top_logprobs, reasoning_effort",
+          },
+        }),
+      );
+      const decision = client(fetchFn);
+      const one = {
+        state: request.state,
+        questions: { worth_score: request.questions.worth_score! },
+      };
+      await expect(decision.decide(one)).rejects.toMatchObject({
+        status,
+        inputTooLarge: true,
+        message: expect.not.stringContaining("Invoice"),
+      });
+      expect(fetchFn).toHaveBeenCalledTimes(1);
+      fetchFn.mockResolvedValueOnce(jsonResponse(200, logprobsReply({ "2": 1 })));
+      await decision.decide(one);
+      expect(JSON.parse(String(fetchFn.mock.calls[1]![1]?.body))).toMatchObject({
+        top_logprobs: 20,
+        reasoning_effort: "none",
+      });
+    },
+  );
+
   it("sends no authorization header without a key", async () => {
     const fetchFn = scriptedFetch();
     await client(fetchFn).decide(request);

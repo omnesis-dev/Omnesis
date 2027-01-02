@@ -57,6 +57,7 @@ describe("verifyDecisionModel", () => {
       "The API key was refused (HTTP 401)",
     ],
     [new DecisionHttpError(402, "HTTP 402"), "refused", 402, "cannot pay"],
+    [new DecisionHttpError(413, "HTTP 413"), "refused", 413, "HTTP 413"],
     [new DecisionHttpError(400, "HTTP 400: blocked"), "refused", 400, "HTTP 400"],
     [
       new DecisionHttpError(403, "HTTP 403: forbidden"),

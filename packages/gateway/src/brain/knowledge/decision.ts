@@ -155,16 +155,16 @@ export async function judgeKnowledge(
   return (await judgeKnowledgeVerdict(deps, purpose, state, association)).score;
 }
 /**
- * A judgement with why it has no score. `failed` means a decision model was
- * asked and gave no usable verdict (unreachable, refused, or an invalid
- * answer); an unassigned role or a bypassed request is not a failure.
+ * A judgement with why it has no score. Only a model failure may delay
+ * other work. Input limits are specific to this request. An unassigned role
+ * or a bypass before dispatch has neither kind of failure.
  */
 export async function judgeKnowledgeVerdict(
   deps: KnowledgeDecisionDeps,
   purpose: KnowledgeDecisionPurpose,
   state: Record<string, unknown>,
   association: KnowledgeDecisionAssociation = {},
-): Promise<{ score: number | null; failed: boolean }> {
+): Promise<{ score: number | null; failure?: "input_limit" | "unavailable" }> {
   const decision = deps.getDecision?.();
   const request = knowledgeDecisionRequest(purpose, state);
   if (purpose === "discovery") {
@@ -190,7 +190,7 @@ export async function judgeKnowledgeVerdict(
         inputTokens: 0,
         bypass: { reason, inputBytes, budgetBytes: DISCOVERY_INPUT_MAX_BYTES },
       });
-      return { score: null, failed: false };
+      return { score: null };
     }
   }
   if (!decision) {
@@ -205,7 +205,7 @@ export async function judgeKnowledgeVerdict(
         latencyMs: 0,
         inputTokens: null,
       });
-    return { score: null, failed: false };
+    return { score: null };
   }
   const result = await askScore(decision, request, purpose, {
     recordSpend: deps.recordSpend,
@@ -240,5 +240,7 @@ export async function judgeKnowledgeVerdict(
         }
       : {}),
   });
-  return { score, failed: score === null };
+  return score === null
+    ? { score, failure: result.inputTooLarge ? "input_limit" : "unavailable" }
+    : { score };
 }

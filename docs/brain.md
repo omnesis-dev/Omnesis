@@ -639,7 +639,9 @@ The `decision` role scores urgency, discovery relevance, dependency impact and
 proactive review. Its ordered-level answers are normalized to 0–1. Missing or
 invalid judgements take the conservative path; they do not establish that
 content is irrelevant or verified. For urgency that path is the routine tier:
-work without a verdict never outranks judged work. It is marked
+work without a verdict never outranks judged work. An explicit input limit
+keeps that schedule without retrying the same oversized urgency request.
+Other work without an urgency verdict is marked
 `awaiting_urgency` (shown as "Awaiting urgency verdict" in pending maintenance)
 and judged again while it waits once the decision model answers; after a
 failed retry the planner waits `soonDelay` before asking again. If no verdict
@@ -811,8 +813,13 @@ deferred, without spending an attempt, and the model is asked again after
 always for immediate and soon batches, for checks made during an agent turn,
 and when no decision model is assigned, the gate fails open as before. The
 outage is tracked in memory, so a restart asks again.
-Sources too large to judge in full also retain the interpretation path. Skipped
-history remains eligible for bounded reconsideration during organization.
+Sources too large to judge in full retain the interpretation path. An HTTP
+413, a structured context limit on HTTP 400 or 422, or a local token count
+that leaves no room for an answer affects only that request. The Brain
+records a missing score, keeps the original evidence available and continues
+checking other items. Such a refusal neither starts nor clears a model outage
+or a model health warning. Skipped history remains eligible for bounded
+reconsideration during organization.
 
 A batch completes only when its whole frontier settles. When its run exhausts
 its attempts first, or the batch is interrupted, the batch is abandoned but what

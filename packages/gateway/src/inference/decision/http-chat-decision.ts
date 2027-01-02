@@ -46,6 +46,7 @@ import {
   renderDecisionPrompt,
   type TokenProbability,
 } from "./chat-decision.js";
+import { readDecisionErrorBody } from "./transport.js";
 import type { ModelBehaviorValues, ModelControls } from "@omnesis/core/models";
 import type { ConcurrencyLimiter } from "./limiter.js";
 
@@ -170,9 +171,8 @@ export class HttpChatDecision implements DecisionCapability {
       res = await this.post(body, signal);
       if (res.ok) break;
       // Never echo the body: a backend can reflect the prompt (the user's
-      // content) into its error, which would then land in logs. It is only
-      // searched for the names of the fields it refused.
-      const text = await res.text().catch(() => "");
+      // content) into its error. Detect input limits before trying options.
+      const text = await readDecisionErrorBody(res);
       if (adjustments < MAX_ADJUSTMENTS && this.adjustToRefusal(res.status, text)) continue;
       throw new Error(
         `Decision backend ${this.opts.backendKey} HTTP ${res.status} (model=${this.opts.model}, ${text.length} bytes)`,

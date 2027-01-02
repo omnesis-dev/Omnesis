@@ -7,6 +7,8 @@
  *
  * - routine changes the gate scores low settle together with no agent turn;
  * - routine changes worth reading are interpreted by one run, not one each;
+ * - an input limit on one source leaves it readable and its siblings eligible
+ *   for a verdict in that same run;
  * - while the decision model is unreachable, the batch waits for it instead
  *   of failing open into an agent turn, and runs once it answers;
  * - a source a failed batch left unfinished retries alone, while what the
@@ -48,6 +50,14 @@ const worth = [
   mail("plan-choir", "Choir rehearsal moved", "Choir rehearsal moves to Wednesdays from May."),
   mail("plan-garden", "Allotment plot assigned", "Jamie was assigned allotment plot 14."),
 ];
+const inventory = mail(
+  "long-inventory",
+  "Observatory inventory",
+  Array.from({ length: 50 }, (_, i) => `Cabinet ${i + 1} contains a set of star charts.`).join(
+    "\n",
+  ) + "\nLoan the last set to the robotics club.",
+);
+const reminder = mail("notice-d", `${NOTICE} locker d renewed`, "Locker d renewed as usual.");
 const outage = [
   mail("hold-bike", "Bike fitting booked", "A bike fitting is booked for Saturday morning."),
   mail("hold-flat", "Flat inspection notice", "The landlord inspects the flat next Tuesday."),
@@ -68,17 +78,19 @@ beforeAll(async () => {
     entailment: "accept-all",
     clock: "virtual",
     decision: {
-      policy: (request) =>
-        Object.fromEntries(
+      policy: (request) => {
+        const title = (request.state as { source?: { title?: string } }).source?.title ?? "";
+        if (request.questions.discovery && title === inventory.title) return { httpError: 413 };
+        return Object.fromEntries(
           Object.entries(request.questions).map(([key, question]) => {
             if (question.type !== "score") throw new Error(`Unexpected decision ${key}`);
-            const title = (request.state as { source?: { title?: string } }).source?.title ?? "";
             const top = question.criteria.length - 1;
             const score =
               key === "urgency" || (key === "discovery" && title.startsWith(NOTICE)) ? 0 : top;
             return [key, { type: "score" as const, score, confidence: 1 }];
           }),
-        ),
+        );
+      },
     },
     brain: {
       bootstrap: { enabled: false },
@@ -192,6 +204,55 @@ it("interprets unrelated routine changes in one run", async () => {
   await allCompleted(ids);
   const runs = await Promise.all(ids.map((id) => bench.obs.interpretationsForSource(id)));
   for (const found of runs) expect(found.map((run) => run.id)).toEqual([runOf(batch).id]);
+}, 300_000);
+
+it("reads a size-refused source in full while gating a sibling in the same routine batch", async () => {
+  const ids = await pushDue([inventory, reminder]);
+  const batch = await sharedBatch(ids);
+  // Leave the clock frozen. A shared outage would otherwise hide the delay.
+  const run = await waitFor("the size refusal to settle or hold the run", () => {
+    const row = runOf(batch);
+    return row.status === "completed" || row.lastError?.includes("decision model") ? row : null;
+  });
+  expect(run.status).toBe("completed");
+  await allCompleted(ids);
+  const discovery = bench.decision.calls.filter(({ request }) => request.questions.discovery);
+  for (const [doc, status] of [
+    [inventory, 413],
+    [reminder, 200],
+  ] as const) {
+    expect(discovery).toContainEqual(
+      expect.objectContaining({
+        status,
+        request: expect.objectContaining({
+          state: expect.objectContaining({
+            source: expect.objectContaining({ title: doc.title }),
+          }),
+        }),
+      }),
+    );
+  }
+  expect(
+    bench.sql
+      .prepare(
+        "SELECT status FROM knowledge_discovery_coverage WHERE subject_id=? AND phase='interpretation'",
+      )
+      .get(ids[1]),
+  ).toEqual({ status: "gated" });
+  const steps = await bench.obs.executedTools(run.id);
+  const read = steps.findIndex((step) => step.tool === "fetch_many");
+  expect(steps[read]?.result).toMatchObject({
+    kind: "document.batch",
+    items: [{ document: { id: ids[0], content: inventory.content } }],
+  });
+  expect(
+    steps.findIndex(
+      (step) =>
+        step.tool === "knowledge_discovery_complete" &&
+        step.args.id === `source:${ids[0]}` &&
+        step.result?.kind === "structured",
+    ),
+  ).toBeGreaterThan(read);
 }, 300_000);
 
 it("holds a routine batch while the decision model is unreachable, then runs it once", async () => {

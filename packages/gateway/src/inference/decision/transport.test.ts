@@ -9,6 +9,7 @@ import {
   decisionAuthHeaders,
   errorDetail,
 } from "./transport.js";
+import { isDecisionInputTooLarge } from "./errors.js";
 
 describe("DecisionTransport", () => {
   const URL_ON_HOST = "http://127.0.0.1:9/v1/systemone";
@@ -39,6 +40,69 @@ describe("DecisionTransport", () => {
     expect(failure).toBeInstanceOf(DecisionHttpError);
     expect(failure).toMatchObject({ status: 502, message: "Box reply is not JSON" });
     expect(fetchFn).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [413, "untrusted text"],
+    [400, { error: { code: "context_length_exceeded", message: "untrusted text" } }],
+    [
+      400,
+      {
+        error:
+          "The prompt is longer than the context length available to the model. untrusted text",
+      },
+    ],
+    [422, { type: "input_too_long", message: "untrusted text" }],
+    [400, { error: { code: "bad_request", type: "context_window_exceeded" } }],
+    [400, { message: "This model's maximum context length is 2000 tokens. You requested 3000." }],
+    [400, { message: "Input exceeds the model's context window." }],
+    [422, { error: { message: "Prompt is too long. untrusted text" } }],
+  ] as const)(
+    "recognizes HTTP %i input limits without retaining reflected text",
+    async (status, body) => {
+      const fetchFn = vi.fn<typeof fetch>().mockResolvedValue(
+        Response.json(body, {
+          status,
+          statusText: "untrusted text",
+          headers: { "x-request-id": "untrusted text" },
+        }),
+      );
+      const failure = await transport(fetchFn)
+        .post(URL_ON_HOST, {})
+        .catch((err: unknown) => err);
+      expect(failure).toBeInstanceOf(DecisionHttpError);
+      expect(isDecisionInputTooLarge(failure)).toBe(true);
+      expect(failure).toMatchObject({ status, message: expect.not.stringContaining("untrusted") });
+      expect(fetchFn).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each([
+    [400, '{"error":"Missing model"}'],
+    [
+      400,
+      '{"error":{"code":"invalid_model","message":"Unknown model. Input excerpt: prompt is too long"}}',
+    ],
+    [400, '{"error":{"code":1234,"message":false}}'],
+    [400, "Prompt is too long"],
+    [
+      400,
+      JSON.stringify({ error: { code: "context_length_exceeded", message: "x".repeat(70_000) } }),
+    ],
+    [422, '{"error":"Response was too long"}'],
+    [401, '{"code":"context_length_exceeded"}'],
+    [429, '{"error":"Prompt is too long"}'],
+    [529, '{"code":"input_too_long"}'],
+  ] as const)("keeps other HTTP %i failures on the normal outage path", async (status, body) => {
+    const failure = await transport(() => Promise.resolve(new Response(body, { status })))
+      .post(URL_ON_HOST, {})
+      .catch((err: unknown) => err);
+    expect(failure).toBeInstanceOf(DecisionHttpError);
+    expect(isDecisionInputTooLarge(failure)).toBe(false);
+  });
+
+  it("does not treat arbitrary exception text as a size refusal", () => {
+    expect(isDecisionInputTooLarge(new Error("HTTP 413: prompt is too long"))).toBe(false);
   });
 });
 

@@ -7,6 +7,7 @@ import { join } from "node:path";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createLogger, type DecisionCapability } from "@omnesis/core";
+import { DecisionHttpError } from "../../inference/decision/transport.js";
 import { createLabTable, setLabFlag } from "../../lab/store.js";
 import { CognitionRunDriver } from "../run-driver.js";
 import { FsCognitionTranscriptStore } from "../transcripts.js";
@@ -6216,12 +6217,13 @@ it("refreshes changed parent topology and retains a successor review when a link
 });
 
 it.each([
-  { available: true, coalesce: false },
-  { available: false, coalesce: false },
-  { available: true, coalesce: true },
+  { available: true, coalesce: false, oversized: false },
+  { available: false, coalesce: false, oversized: false },
+  { available: true, coalesce: true, oversized: false },
+  { available: true, coalesce: false, oversized: true },
 ])(
-  "records source urgency through engine intake ($available, coalesce=$coalesce)",
-  async ({ available, coalesce }) => {
+  "records source urgency through engine intake ($available, coalesce=$coalesce, oversized=$oversized)",
+  async ({ available, coalesce, oversized }) => {
     createKnowledgeDecisionTable(db);
     source("urgency-source", "v1", "The reserved workshop starts tomorrow.");
     if (coalesce)
@@ -6241,6 +6243,7 @@ it.each([
       modelId: "scripted",
       dispose() {},
       async decide(request) {
+        if (oversized) throw new DecisionHttpError(413, "input too large");
         return {
           model: "scripted",
           answers: Object.fromEntries(
@@ -6275,12 +6278,13 @@ it.each([
       )
       .get()!;
     expect(row.workId).toBeTruthy();
+    const scored = available && !oversized;
     expect(readKnowledgeDecisionAudit(db, row.id)).toMatchObject({
-      score: available ? 0.5 : null,
+      score: scored ? 0.5 : null,
       scheduling: {
         status: "scheduled",
-        // A missing verdict never outranks judged work: routine, judged again later.
-        applied: { tier: coalesce ? "immediate" : available ? "soon" : "routine" },
+        // Both missing scores default to routine. Only an absent role waits for a retry.
+        applied: { tier: coalesce ? "immediate" : scored ? "soon" : "routine" },
         awaitingVerdict: !available,
       },
       input: available
@@ -7107,9 +7111,11 @@ describe("rewrites of unread history", () => {
 
 describe("urgency without a verdict", () => {
   let available: boolean, failing: boolean, asked: number;
+  let oversized: boolean;
   beforeEach(() => {
     available = false;
     failing = false;
+    oversized = false;
     asked = 0;
     const decision: DecisionCapability = {
       modelId: "scripted",
@@ -7117,6 +7123,7 @@ describe("urgency without a verdict", () => {
       async decide(request) {
         asked++;
         if (failing) throw new Error("decision backend unreachable");
+        if (oversized && asked === 1) throw new DecisionHttpError(413, "input too large");
         return {
           model: "scripted",
           answers: Object.fromEntries(
@@ -7168,6 +7175,30 @@ describe("urgency without a verdict", () => {
     expect(pending()).toMatchObject({ tier: "immediate", status: "batched", lastError: null });
   });
 
+  it.each([true, false])(
+    "keeps a size refusal routine without retrying it (assigned at intake: %s)",
+    async (assigned) => {
+      available = assigned;
+      oversized = true;
+      source();
+      await engine.tick();
+      if (!assigned) {
+        expect(pending()).toMatchObject({ lastError: "awaiting_urgency" });
+        available = true;
+      }
+      await engine.tick();
+      expect(pending()).toEqual({
+        tier: "routine",
+        status: "pending",
+        lastError: null,
+        dueAt: now + settings.knowledge.routineDelayMs,
+      });
+      now += settings.knowledge.soonDelayMs;
+      await engine.tick();
+      expect(asked).toBe(1);
+    },
+  );
+
   it("asks an unreachable model again only after a soon delay, and still runs the work as routine", async () => {
     available = true;
     failing = true;
@@ -7191,7 +7222,7 @@ describe("urgency without a verdict", () => {
 });
 
 describe("unrelated routine source changes", () => {
-  let mode: "up" | "down" | "unassigned";
+  let mode: "up" | "down" | "unassigned" | "firstTooLarge";
   let scores: Record<string, number>;
   let asked: string[];
   beforeEach(() => {
@@ -7205,6 +7236,10 @@ describe("unrelated routine source changes", () => {
       async decide(request) {
         asked.push(...Object.keys(request.questions));
         if (mode === "down") throw new Error("decision backend unreachable");
+        if (mode === "firstTooLarge") {
+          mode = "up";
+          throw new DecisionHttpError(413, "input too large");
+        }
         return {
           model: "scripted",
           answers: Object.fromEntries(
@@ -7427,6 +7462,17 @@ describe("unrelated routine source changes", () => {
     const retried = ids.map((id) => batchFor(id).id);
     expect(new Set(retried).size).toBe(ids.length);
     expect(retried).not.toContain(pack.id);
+  });
+
+  it("offers an oversized source for interpretation and still gates its siblings", async () => {
+    const batch = await dueRoutine();
+    mode = "firstTooLarge";
+    scores.discovery = 0;
+    asked = [];
+    const view = await engine.next(batch.id, batch.runId, { preflight: true });
+    expect(view.heldUntil).toBeUndefined();
+    expect(offeredSources(view)).toHaveLength(1);
+    expect(asked).toEqual(["discovery", "discovery", "discovery"]);
   });
 
   it("holds a routine batch during a decision outage and asks once per retry", async () => {

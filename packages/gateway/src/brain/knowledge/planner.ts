@@ -5,6 +5,9 @@
 
 export type MaintenanceTier = "immediate" | "soon" | "routine";
 
+/** Pending source work the planner should check again for urgency. */
+export const KNOWLEDGE_AWAITING_URGENCY = "awaiting_urgency";
+
 export interface MaintenanceSeed {
   id: string;
   revision: string;
