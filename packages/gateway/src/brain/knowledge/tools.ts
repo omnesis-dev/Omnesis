@@ -13,6 +13,7 @@ import {
 import { recordSourceUse, usedPageSources, type RecordSourceUse } from "./source-use.js";
 import { echoKeyError, knowledgeNodeView } from "./node-view.js";
 import { KnowledgeReadPages } from "./node-read-pages.js";
+import { editingReminder } from "./editing-reminder.js";
 import { FrontierEditingReceipts, FrontierReceiptMissing } from "./frontier-editing-receipts.js";
 import { assertCurationDeferral } from "./curation-deferral.js";
 import { PersonEditorialReview } from "./person-review.js";
@@ -60,6 +61,7 @@ import { LOOP_FIELD_REFERENCE_GUIDANCE } from "./references.js";
 import { claimInstant as epochMs } from "./evidence-chronology.js";
 import { assertKnowledgeSavePreflight } from "./save-preflight.js";
 import { applyWikiEdits, WikiEditError } from "./wiki-edit.js";
+import { WIKI_REVIEW_REQUEST } from "./wiki-authoring.js";
 import { WIKI_RETIREMENT_REASON_MAX } from "./wiki-retirement.js";
 import { getKnowledgeNode, getKnowledgeNodeContent } from "./storage.js";
 import { ClaimMarkupError, parseClaimMarkup } from "./claims.js";
@@ -694,10 +696,28 @@ export function buildKnowledgeTools(
       node.kind === "wiki" && reconciliation && node.expectedRevision > 0
         ? reconciliation.nodeFence(node.id, node.expectedRevision)
         : runFence;
-    const inputFingerprint =
-      context.batchId && context.engine && node.expectedRevision > 0
-        ? frontierEditing.resolve(node, input.inputFingerprint)
-        : input.inputFingerprint;
+    // Only explain how to request a review when an offer check failed.
+    // A missing local receipt is never evidence that the page exists.
+    const { batchId, engine } = context;
+    const maintenance = batchId && engine && node.expectedRevision > 0;
+    const checkOffer = <T>(check: () => T): T => {
+      try {
+        return check();
+      } catch (error) {
+        if (
+          maintenance &&
+          node.kind === "wiki" &&
+          error instanceof KnowledgeStorageError &&
+          (error.code === "revision_conflict" || error.code === "claim_invalid") &&
+          !frontierEditing.offerToken(node.id)
+        )
+          error.message += " " + WIKI_REVIEW_REQUEST;
+        throw error;
+      }
+    };
+    const inputFingerprint = maintenance
+      ? checkOffer(() => frontierEditing.resolve(node, input.inputFingerprint))
+      : input.inputFingerprint;
 
     // Reject an unread pair before the quality checks. Recheck after their
     // awaits, just before the service captures its own evidence scope.
@@ -715,7 +735,7 @@ export function buildKnowledgeTools(
       );
     };
     const routeScope = input.reconciliationReasons?.length ? readScope() : undefined;
-    if (routeScope) routeReads();
+    if (routeScope) checkOffer(() => routeReads());
     if (input.curationDeferral)
       assertCurationDeferral(service.deps.db, {
         ...node,
@@ -751,12 +771,9 @@ export function buildKnowledgeTools(
       (!candidate || candidate.status !== "proposed")
     )
       publicationReads.refuseUnproposed(candidate?.id);
-    if (context.batchId && context.engine && node.expectedRevision > 0)
-      context.engine.preflightSaveNode(
-        context.batchId,
-        context.runId,
-        node.id,
-        inputFingerprint ?? "",
+    if (maintenance)
+      checkOffer(() =>
+        engine.preflightSaveNode(batchId, context.runId, node.id, inputFingerprint ?? ""),
       );
     assertKnowledgeSavePreflight(
       service.deps.db,
@@ -921,6 +938,38 @@ export function buildKnowledgeTools(
       );
     return result;
   };
+  // A splice can fail before checking the frontier. An await can invalidate
+  // the offer or evict its read. Confirm both before suggesting any reuse.
+  const stillCurrent = (
+    request: { id: string; expectedRevision?: number; inputFingerprint?: string },
+    base: ReturnType<KnowledgeDependencyReceipts["editingRead"]>,
+    scope: string | undefined,
+  ) => {
+    if (
+      !base ||
+      (base.kind !== "wiki" && base.kind !== "root") ||
+      (base.kind === "root" && context.parallel) ||
+      (request.expectedRevision !== undefined && base.revision !== request.expectedRevision) ||
+      dependencyReceipts.editingRead(request.id) !== base ||
+      scope !== readScope() ||
+      getKnowledgeNodeContent(service.deps.db, request.id)?.revision !== base.revision
+    )
+      return false;
+    try {
+      assertKnowledgeRunFence(service.deps.db, runFence);
+      if (context.batchId && context.engine) {
+        const fingerprint = frontierEditing.resolve(
+          { id: request.id, kind: base.kind, expectedRevision: base.revision },
+          request.inputFingerprint,
+        );
+        context.engine.preflightSaveNode(context.batchId, context.runId, request.id, fingerprint);
+      }
+    } catch (error) {
+      if (error instanceof KnowledgeStorageError) return false;
+      throw error;
+    }
+    return true;
+  };
   /** Splice targeted edits into this run's editing read, then save it exactly as knowledge_save would. */
   const editWiki = async (
     input: z.output<typeof knowledgeEditArgs>,
@@ -931,35 +980,6 @@ export function buildKnowledgeTools(
     const ops = edits.map((edit) => edit.op).join(",") || "unchanged";
     const base = dependencyReceipts.editingRead(fields.id);
     const scope = base && readScope();
-    // A splice can fail before saveNode checks the frontier. A later check
-    // can also fail after an await invalidated the offer or evicted the read.
-    // Verify both before suggesting reuse, preserving the original refusal.
-    const stillCurrent = () => {
-      if (
-        !base ||
-        (base.kind !== "wiki" && base.kind !== "root") ||
-        (base.kind === "root" && context.parallel) ||
-        (fields.expectedRevision !== undefined && base.revision !== fields.expectedRevision) ||
-        dependencyReceipts.editingRead(fields.id) !== base ||
-        scope !== readScope() ||
-        getKnowledgeNodeContent(service.deps.db, fields.id)?.revision !== base.revision
-      )
-        return false;
-      try {
-        assertKnowledgeRunFence(service.deps.db, runFence);
-        if (context.batchId && context.engine) {
-          const fingerprint = frontierEditing.resolve(
-            { id: fields.id, kind: base.kind, expectedRevision: base.revision },
-            input.inputFingerprint,
-          );
-          context.engine.preflightSaveNode(context.batchId, context.runId, fields.id, fingerprint);
-        }
-      } catch (error) {
-        if (error instanceof KnowledgeStorageError) return false;
-        throw error;
-      }
-      return true;
-    };
     try {
       if (
         !base ||
@@ -1012,8 +1032,25 @@ export function buildKnowledgeTools(
         wikiWrites.info(
           `Wiki edit refused on ${fields.id} (${error instanceof KnowledgeOutcomeRejected ? "not_saved" : error.code}): ${ops}`,
         );
-        if (base && correctableEdit(error) && stillCurrent())
-          error.message += ` Nothing was saved, and this run's editing read of revision ${base.revision} is still the current page: any retry edits it at the same expectedRevision without fetching the page again.`;
+        if (
+          base &&
+          correctableEdit(error) &&
+          stillCurrent(
+            {
+              id: fields.id,
+              expectedRevision: fields.expectedRevision,
+              inputFingerprint: input.inputFingerprint,
+            },
+            base,
+            scope,
+          )
+        ) {
+          const reuse = `Nothing was saved, and this run's editing read of revision ${base.revision} is still the current page: any retry edits it at the same expectedRevision without fetching the page again.`;
+          error.message =
+            error instanceof DependencyVersionConflict
+              ? `${reuse} A page read cannot supply the source versions. ${error.message}`
+              : `${error.message} ${reuse}`;
+        }
       }
       throw error;
     }
@@ -1150,12 +1187,20 @@ export function buildKnowledgeTools(
     ),
     tool(
       "knowledge_fetch",
-      "Read a synthesis node. A complete fetch records exact whole-node and returned claim versions for knowledge_save support; it does not read their original source evidence. Set editing=true only to repair its tagged claims; normal reading strips tags. Its metadata and claims hold exactly the fields knowledge_save accepts on node.metadata and node.claims; references, verification and review state are under readOnly and are never sent back. When jsonPart appears, concatenate the parts in order. Repeat with the same id and editing mode and cursor=nextCursor until null. A partial read grants no editing rights.",
+      "Read a synthesis node. A complete fetch records exact whole-node and returned claim versions for knowledge_save support; it does not read their original source evidence. Set editing=true only to repair its tagged claims; normal reading strips tags. Its metadata and claims hold exactly the fields knowledge_save accepts on node.metadata and node.claims; references, verification and review state are under readOnly and are never sent back. When jsonPart appears, concatenate the parts in order. Repeat with the same id and editing mode and cursor=nextCursor until null. A partial read grants no editing rights." +
+        (maintenance
+          ? " After a complete paged edit read you may get alreadyRead instead of the same page. With editing:true use focusClaimId for an exact tagged tree or replay:true for all parts."
+          : ""),
       z
-        .object({ id, editing: z.boolean().default(false), cursor: z.string().uuid().optional() })
+        .object({
+          id,
+          editing: z.boolean().default(false),
+          cursor: z.string().uuid().optional(),
+          ...(maintenance ? { replay: z.boolean().optional(), focusClaimId: id.optional() } : {}),
+        })
         .strict(),
       false,
-      (input, { structuredReadDelivery: delivery }) => {
+      (input, { structuredReadDelivery: delivery, timeZone }) => {
         const { snapshot, node } = service.deps.db.transaction(() => {
           const snapshot = input.editing ? service.editingSnapshot(input.id) : null;
           return {
@@ -1164,19 +1209,48 @@ export function buildKnowledgeTools(
           };
         })();
         if (!node) return null;
+        if (
+          maintenance &&
+          snapshot &&
+          delivery &&
+          Number.isFinite(delivery.maxCharacters) &&
+          !input.cursor &&
+          !input.replay &&
+          !readPages.hasEditingPrefix(node.id)
+        ) {
+          const scope = readScope();
+          if (
+            (node.kind !== "wiki" || publicationReads.hasWikiRead(node.id, node.revision)) &&
+            dependencyReceipts.matchesPagedEditing(snapshot, scope) &&
+            stillCurrent({ id: node.id }, dependencyReceipts.editingRead(node.id), scope)
+          ) {
+            const reminder = editingReminder(
+              node,
+              typeof input.focusClaimId === "string" ? input.focusClaimId : undefined,
+              delivery.maxCharacters,
+              timeZone,
+            );
+            if (reminder) return reminder;
+          }
+        }
         return readPages.read(
           knowledgeNodeView(node),
           input.editing,
           input.cursor,
           delivery,
           readScope,
-          () => {
+          (pagedAudience, firstOffer) => {
             placementReads?.readNode(() => node);
             publicationReads.nodeRead(node);
             dependencyReceipts.rememberNode(node);
             if (!snapshot) return;
-            dependencyReceipts.rememberEditing(snapshot);
-            if (context.engine && context.batchId)
+            dependencyReceipts.rememberEditing(snapshot, pagedAudience);
+            if (
+              context.engine &&
+              context.batchId &&
+              firstOffer &&
+              firstOffer === frontierEditing.offerToken(node.id)
+            )
               frontierEditing.editing(snapshot, (fingerprint) => {
                 context.engine!.preflightSaveNode(
                   context.batchId!,
@@ -1186,6 +1260,8 @@ export function buildKnowledgeTools(
                 );
               });
           },
+          timeZone,
+          snapshot && maintenance ? frontierEditing.offerToken(node.id) : undefined,
         );
       },
       (input) => nodeTitle(input.id),
@@ -1425,7 +1501,7 @@ export function buildKnowledgeTools(
       [
         "Change part of a wiki or root page. Update the current state in place. Adding another date-named section to a mostly date-named page is refused. Use knowledge_save only to create a page or to restructure most of it.",
         "First read knowledge_fetch({id,editing:true}). For one claim prefer replace_claim with its claimId and the complete claim in markdown, including both tags, refs and retained nested claims. Use replace_section or delete_section for whole sections, insert_section for a new tagged section, replace_text for one exact passage. A missing or ambiguous target or a section boundary inside a claim fails without saving. Check the returned headings or occurrence count.",
-        "Every knowledge_save check applies to the result. Give node.claimRemovals for dropped claims, node.navigationRemovals for dropped root links and knowledge_reference reads or node.inputVersions for new refs. Untouched claims keep their versions. Maintenance uses the same frontier, fingerprint and review fields.",
+        "Every knowledge_save check applies to the result. Give node.claimRemovals for dropped claims, node.navigationRemovals for dropped root links and knowledge_reference reads or node.inputVersions for every ref in a changed top-level claim tree, including reused refs in parents and siblings. Untouched trees keep their versions. Maintenance uses the same frontier, fingerprint and review fields.",
         "Success returns revision and changed sections without the page. Fetch again with editing:true before further edits. A refusal saves nothing. Retry without fetching only if the error confirms the editing read is still current.",
         claimGuidance,
       ].join(" "),

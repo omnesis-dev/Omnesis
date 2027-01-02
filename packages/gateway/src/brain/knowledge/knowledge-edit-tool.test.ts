@@ -358,7 +358,7 @@ describe("knowledge_edit", () => {
       kind: "error",
       code: "revision_conflict",
       message: expect.stringMatching(
-        /Missing dependency version for "source:doc-d".*editing read of revision 1 is still the current page/s,
+        /^Nothing was saved.*editing read of revision 1 is still the current page.*Missing dependency version for "source:doc-d"/s,
       ),
     });
     expect(getKnowledgeNode(db, "garden")!.revision).toBe(1);

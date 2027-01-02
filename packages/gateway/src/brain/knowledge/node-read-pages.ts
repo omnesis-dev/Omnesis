@@ -15,6 +15,7 @@ type Progress = {
   compact: boolean;
   next: number;
   confirmed: boolean;
+  firstOffer?: symbol;
 };
 
 // Use the same projection on every backend and across changes of delivery
@@ -29,14 +30,19 @@ const LONG_EDITING_VIEW = 12_000;
 export class KnowledgeReadPages {
   private readonly reads = new Map<string, Progress>();
 
+  hasEditingPrefix(id: string): boolean {
+    return this.reads.has(JSON.stringify([id, true]));
+  }
+
   read(
     view: KnowledgeNodeView | KnowledgeReferenceView,
     editing: boolean,
     cursor: string | undefined,
     delivery: Delivery,
     scope: () => string,
-    remember: () => void,
+    remember: (pagedAudience?: string, firstOffer?: symbol) => void,
     timeZone?: string,
+    offer?: symbol,
   ) {
     const reference = "ref" in view;
     const original = reference && view.ref.startsWith("source:");
@@ -53,6 +59,9 @@ export class KnowledgeReadPages {
       createHash("sha256").update(audience).update("\0").update(json).digest("hex");
     const full = cursor ? JSON.stringify(view) : undefined;
     const progress = cursor ? active : undefined;
+    // Do not adopt an offer that arrived between parts, even if the
+    // first part had none. A complete ordinary read is still valid.
+    const firstOffer = progress ? progress.firstOffer : offer;
     if (
       cursor &&
       (!delivery || !full || progress?.cursor !== cursor || progress.version !== digest(full))
@@ -68,7 +77,7 @@ export class KnowledgeReadPages {
     const done = () => {
       if (scope() !== audience) return;
       if (this.reads.get(key) === active) this.reads.delete(key);
-      remember();
+      remember(progress && tagged ? audience : undefined, firstOffer);
     };
     if (
       !delivery ||
@@ -146,6 +155,7 @@ export class KnowledgeReadPages {
           compact: reply !== view,
           next: end,
           confirmed: false,
+          firstOffer,
         },
         scope,
         audience,

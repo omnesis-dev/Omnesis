@@ -79,9 +79,11 @@ const UNRELATED = [
 it("refuses a near-duplicate new page beyond the first library page and merges into the existing one", async () => {
   const ids = { booking: "", bookingRevision: "", schedule: "", scheduleRevision: "" };
   let candidateId = "";
+  let scheduleRun = "";
   const page = knowledgePuppet({
     plan(item, ctx, steps) {
       if (item.source?.title === SCHEDULE) {
+        scheduleRun ||= ctx.runId;
         const schedule = item.source;
         ids.schedule = schedule.id;
         ids.scheduleRevision = schedule.contentHash;
@@ -115,8 +117,20 @@ it("refuses a near-duplicate new page beyond the first library page and merges i
                 },
               },
             }),
-            // The refusal names the existing page; read it before deciding.
-            call("knowledge_fetch", { id: existingId }),
+            // Even an editing read of the suggested page cannot assign it.
+            call("knowledge_fetch", { id: existingId, editing: true }),
+            call("knowledge_edit", {
+              node: {
+                id: existingId,
+                edits: [
+                  {
+                    op: "replace_text",
+                    old: bookingClaim,
+                    new: bookingClaim.replace("evenings", "nights"),
+                  },
+                ],
+              },
+            }),
           ],
         };
       }
@@ -128,7 +142,7 @@ it("refuses a near-duplicate new page beyond the first library page and merges i
         calls: [
           call("knowledge_list", { kind: "wiki" }),
           call("knowledge_save", {
-            inputFingerprint: item.inputFingerprint,
+            ...(enriched ? { inputFingerprint: item.inputFingerprint } : {}),
             placementAssessment: {
               status: "standalone",
               reason: "A self-contained rehearsal page.",
@@ -148,7 +162,12 @@ it("refuses a near-duplicate new page beyond the first library page and merges i
       };
     },
     expectedRefusals: (item) =>
-      item.source?.title === SCHEDULE ? [{ tool: "knowledge_save", code: "claim_invalid" }] : [],
+      item.source?.title === SCHEDULE
+        ? [
+            { tool: "knowledge_save", code: "claim_invalid" },
+            { tool: "knowledge_edit", code: "claim_invalid" },
+          ]
+        : [],
     targets: (item) => (item.source?.title === SCHEDULE ? [existingId] : []),
   });
   bench = await BrainBench.start({
@@ -218,7 +237,14 @@ it("refuses a near-duplicate new page beyond the first library page and merges i
         const proposed = steps.find((step) => step.name === "knowledge_propose_page");
         if (proposed && !candidateId)
           candidateId = z.object({ id: z.string() }).parse(structuredData(proposed.result)).id;
-        return page(ctx, steps);
+        const turn = page(ctx, steps);
+        if (
+          turn?.kind === "tool" &&
+          turn.name === "knowledge_discovery_complete" &&
+          turn.args.id === `source:${ids.schedule}`
+        )
+          return { ...turn, args: { ...turn.args, review: "use" } };
+        return turn;
       },
     },
   });
@@ -319,6 +345,51 @@ it("refuses a near-duplicate new page beyond the first library page and merges i
       candidates: { items: expect.any(Array) },
     });
     expect(JSON.stringify(listed?.result?.data)).not.toContain(existingId);
+    const calls = await bench.obs.executedTools(scheduleRun, 1);
+    const premature = calls.findIndex((step) => step.tool === "knowledge_edit");
+    expect(premature).toBeGreaterThan(0);
+    const read = {
+      tool: "knowledge_fetch",
+      args: { id: existingId, editing: true },
+      result: { data: { id: existingId, revision: 1 } },
+    };
+    // The first read did not grant the assignment. The second can now
+    // supply the offered fingerprint. Only the final save wrote a revision.
+    const recovery = calls.slice(premature - 1, premature + 6);
+    expect(recovery).toMatchObject([
+      read,
+      {
+        tool: "knowledge_edit",
+        result: {
+          code: "claim_invalid",
+          message: expect.stringMatching(/knowledge_discovery_complete.*targets/),
+        },
+      },
+      {
+        tool: "knowledge_discovery_complete",
+        args: { id: `source:${ids.schedule}`, review: "use", targets: [existingId] },
+        result: { data: { targetsRequested: 1 } },
+      },
+      {
+        tool: "knowledge_next_frontier",
+        result: {
+          data: {
+            items: expect.arrayContaining([expect.objectContaining({ id: existingId })]),
+          },
+        },
+      },
+      read,
+      { tool: "knowledge_list" },
+      { tool: "knowledge_save", result: { data: { node: { id: existingId, revision: 2 } } } },
+    ]);
+    expect(recovery.at(-1)?.args.inputFingerprint).toBeUndefined();
+    expect(
+      bench.sql
+        .prepare(
+          "SELECT 1 FROM knowledge_dependencies WHERE node_id=? AND claim_id='sunday' AND target_kind='source' AND target_id=?",
+        )
+        .get(existingId, ids.schedule),
+    ).toBeDefined();
     const refused = all.filter(
       (step) =>
         step.tool === "knowledge_save" &&

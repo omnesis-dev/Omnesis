@@ -40,6 +40,26 @@ const offer = {
   depth: 0,
 };
 
+it("only remembers delivered page offers within the same privacy generation", () => {
+  let generation = 0;
+  const receipts = new FrontierEditingReceipts(() => generation);
+  let deliver = () => {};
+  receipts.offered([offer], (commit) => {
+    deliver = commit;
+  });
+  expect(receipts.offerToken(offer.id)).toBeUndefined();
+  deliver();
+  const initial = receipts.offerToken(offer.id);
+  expect(initial).toBeDefined();
+  receipts.offered([offer]);
+  expect(receipts.offerToken(offer.id)).toBe(initial);
+  receipts.offered([{ ...offer, inputFingerprint: "changed" }]);
+  receipts.offered([offer]);
+  expect(receipts.offerToken(offer.id)).not.toBe(initial);
+  generation++;
+  expect(receipts.offerToken(offer.id)).toBeUndefined();
+});
+
 it("points to every unoffered explanation before consulting any source receipt", () => {
   let generation = 0;
   const receipts = new FrontierEditingReceipts(() => generation);

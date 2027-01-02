@@ -19,7 +19,7 @@ export class FrontierReceiptMissing extends KnowledgeStorageError {
 /** Run-local observations, never reconstructed from the database's current frontier. */
 export class FrontierEditingReceipts {
   private readonly routes = new Map<string, ReadonlyMap<string, string | number | undefined>>();
-  private readonly offers = new Map<string, string>();
+  private readonly offers = new Map<string, { fingerprint: string; token: symbol }>();
   private readonly reads = new Map<
     string,
     {
@@ -43,6 +43,13 @@ export class FrontierEditingReceipts {
     }
   }
 
+  // A token identifies a continuous offer. An evicted or replaced offer
+  // cannot be recovered just because a later fingerprint looks the same.
+  offerToken(id: string): symbol | undefined {
+    this.refreshPrivacy();
+    return this.offers.get(id)?.token;
+  }
+
   offered(items: KnowledgeFrontierView["items"], deliver?: (commit: () => void) => void): void {
     this.refreshPrivacy();
     if (!deliver) return this.acceptOffers(items);
@@ -55,9 +62,14 @@ export class FrontierEditingReceipts {
   private acceptOffers(items: KnowledgeFrontierView["items"]): void {
     for (const item of items) {
       if (item.source || item.id.startsWith("source:")) continue;
-      if (this.offers.get(item.id) !== item.inputFingerprint) this.reads.delete(item.id);
+      const previous = this.offers.get(item.id);
+      const same = previous?.fingerprint === item.inputFingerprint;
+      if (!same) this.reads.delete(item.id);
       this.offers.delete(item.id);
-      this.offers.set(item.id, item.inputFingerprint);
+      this.offers.set(
+        item.id,
+        same ? previous : { fingerprint: item.inputFingerprint, token: Symbol() },
+      );
       this.routes.delete(item.id);
       if (item.reconciliation?.length)
         this.routes.set(
@@ -91,10 +103,10 @@ export class FrontierEditingReceipts {
   ): RouteRead[] {
     this.refreshPrivacy();
     if (!notes.length) return [];
-    if (!fingerprint || fingerprint !== this.offers.get(id))
+    if (!fingerprint || fingerprint !== this.offers.get(id)?.fingerprint)
       throw new KnowledgeStorageError(
         "revision_conflict",
-        "No matching offered revision. Request knowledge_next_frontier before explaining a reconciliation.",
+        "No matching offered revision. Only explain pairs from this node's own knowledge_next_frontier offer.",
       );
     // Validate the entire bounded list before consulting any reads. Report
     // positions in the caller's list, never source IDs or unseen alternatives.
@@ -147,7 +159,7 @@ export class FrontierEditingReceipts {
     this.refreshPrivacy();
     const node = snapshot.node;
     this.reads.delete(node.id);
-    const fingerprint = this.offers.get(node.id);
+    const fingerprint = this.offers.get(node.id)?.fingerprint;
     if (!fingerprint || "contentTruncated" in node || "fetchRequired" in node) return;
     // A stale offer must not prevent an ordinary editing read, but grants no save receipt.
     try {
@@ -175,7 +187,7 @@ export class FrontierEditingReceipts {
       const read = this.reads.get(node.id);
       if (
         read &&
-        read.fingerprint === this.offers.get(node.id) &&
+        read.fingerprint === this.offers.get(node.id)?.fingerprint &&
         read.revision === node.expectedRevision &&
         read.kind === node.kind &&
         read.ownerId === (node.ownerId ?? null)

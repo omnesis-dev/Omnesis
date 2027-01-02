@@ -480,7 +480,9 @@ it("enriches an existing page with targeted edits and refuses each unsafe edit",
     message: expect.stringContaining(`Stale dependency version for "source:${supportId}"`),
   });
   expect(edits[3]!.result).toMatchObject({
-    message: expect.stringContaining("without fetching the page again"),
+    message: expect.stringMatching(
+      /^Nothing was saved.*without fetching the page again.*knowledge_reference/s,
+    ),
   });
   expect(edits[4]!.result).toMatchObject({
     message: expect.stringMatching(/<claim id="labels" refs=.*without fetching the page again/),

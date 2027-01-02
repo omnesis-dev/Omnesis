@@ -289,7 +289,11 @@ describe("model tool-result presentation", () => {
 
 it("leaves knowledge edit ranges and serialized continuations byte-exact in a local time zone", () => {
   const markdown = "The bell rang at 2026-02-07T08:14:00Z.";
-  for (const data of [{ markdown, readOnly: {} }, { jsonPart: JSON.stringify({ markdown }) }]) {
+  for (const data of [
+    { markdown, readOnly: {} },
+    { jsonPart: JSON.stringify({ markdown }) },
+    { alreadyRead: true, revision: 1, taggedClaim: markdown },
+  ]) {
     const result = { kind: "structured" as const, resultType: "knowledge_fetch", data };
     expect(serializeToolResultForModel(result, { timeZone: "Asia/Tokyo" })).toBe(
       JSON.stringify(result),

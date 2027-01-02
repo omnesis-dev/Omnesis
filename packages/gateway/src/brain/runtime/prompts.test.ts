@@ -1547,6 +1547,8 @@ describe("Brain run prompts", () => {
       expect(prompt).not.toContain("On a revision conflict, request a fresh frontier");
       expect(prompt).not.toContain("Refresh after progress or a conflict");
       expect(prompt).toContain("Set review on its knowledge_discovery_complete call");
+      expect(prompt).toContain("Wait for the page's own offer");
+      expect(prompt).not.toContain("First save the grounded work");
       expect(prompt).toContain(
         "use for an independently useful fact, unchanged for information already covered by another record, wait for missing context or unrelated for noise",
       );

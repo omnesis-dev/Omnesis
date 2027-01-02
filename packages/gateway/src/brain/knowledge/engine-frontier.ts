@@ -121,17 +121,17 @@ export function guideFrontier<T extends KnowledgeFrontierView>(
   let nextAction: string;
   if (first?.source || first?.id.startsWith("source:")) {
     nextAction = [
-      "Finish incomplete reads and check later evidence. What would the owner lose if nothing were saved?",
+      "Finish reads. Check later evidence. What would be lost if nothing were saved?",
       tasksEnabled &&
         !packet.organization &&
         "Use open_loop_search. Update or resolve a match when warranted. An empty search finds no duplicate. Use open_loop_create only for a distinct, supported obligation still open after reconciliation.",
       packet.organization
-        ? "After comparing the originals, what would still matter after each action is complete? Check the shared subject, roles, timing, place and conditions against knowledge_list (mode=inventory includes knowledge_candidates). Preserve a supported enduring connection on its page, or use knowledge_propose_page then knowledge_save for a distinct one. Shared wording alone is insufficient."
-        : "What do related records establish together? For enduring context check knowledge_list (mode=inventory includes knowledge_candidates), then target an existing page or use knowledge_propose_page and knowledge_save for a new one when warranted.",
+        ? "What matters after the actions are complete? Compare the originals' subject, roles, timing, place and conditions with knowledge_list (mode=inventory includes knowledge_candidates). Keep enduring context on its page, or use knowledge_propose_page then knowledge_save for a distinct one. Shared wording alone is insufficient."
+        : "What do related records establish together? Check knowledge_list (mode=inventory includes knowledge_candidates). For a distinct enduring subject use knowledge_propose_page then knowledge_save.",
       tasksEnabled &&
         packet.organization &&
         "A task records an action. Check for context it leaves out. Target a task only for an actual change or gap.",
-      "Skip noise. Only then call knowledge_discovery_complete for each reviewed id. Omit inputFingerprint for stable offers.",
+      "Skip noise. Call knowledge_discovery_complete per source. Request repairs in targets, then await the page's offer. Omit inputFingerprint for stable offers.",
     ]
       .filter(Boolean)
       .join(" ");

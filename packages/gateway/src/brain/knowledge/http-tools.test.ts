@@ -401,7 +401,12 @@ test("never relies on a missing or misdeclared read, or hides an unmarked handle
 
 test("only a potentially complete editing read expands the page tools", () => {
   const select = selection();
-  const offered = select([result(frontier, packet)]);
+  const offered = select([
+    result(frontier, {
+      ...packet,
+      items: [{ id: "overview", inputFingerprint: "m", fetchRequired: { id: "overview" } }],
+    }),
+  ]);
   const view = {
     id: "overview",
     revision: 3,
@@ -416,6 +421,59 @@ test("only a potentially complete editing read expands the page tools", () => {
   expect(select([result("knowledge_fetch", { ...view, nextCursor: null })])).toEqual(
     new Set([...sourceTools, ...editing]),
   );
+});
+
+test("an adjacent page read alone cannot expose edit, but can expose retirement", () => {
+  const select = selection({ parallel: true });
+  const offer = (id: string) =>
+    result(frontier, { ...packet, items: [{ id, inputFingerprint: "k", node: { id } }] });
+  const read = result("knowledge_fetch", { id: "clay", kind: "wiki" });
+  select([result(frontier, packet)]);
+  const adjacent = select([read]);
+  expect(adjacent?.has("knowledge_retire")).toBe(true);
+  expect(adjacent?.has("knowledge_save")).toBe(true);
+  expect(adjacent?.has("knowledge_edit")).toBe(false);
+  expect(select([read])?.has("knowledge_edit")).toBe(false);
+  expect(select([offer("glaze")])?.has("knowledge_edit")).toBe(false);
+  expect(select([offer("clay")])?.has("knowledge_edit")).toBe(true);
+  expect(select([result(frontier, packet)])?.has("knowledge_edit")).toBe(true);
+  expect(adjacent?.has("knowledge_edit")).toBe(false);
+});
+
+test("root, cursor and mixed results require a matching offer and a possible editing read", () => {
+  const assignment = result(frontier, {
+    ...packet,
+    items: [{ id: "p", inputFingerprint: "k", fetchRequired: { id: "p" } }],
+  });
+  const read = result("knowledge_fetch", { id: "p", kind: "root" });
+  const cursor = result("knowledge_fetch", {
+    id: "p",
+    editing: true,
+    jsonPart: "part",
+    nextCursor: null,
+  });
+  for (const first of [read, cursor]) {
+    const select = selection();
+    select([result(frontier, packet)]);
+    const opened = select([first]);
+    expect(opened?.has("knowledge_edit")).toBe(false);
+    expect(opened?.has("knowledge_retire")).toBe(first === cursor);
+    expect(select([assignment])?.has("knowledge_edit")).toBe(true);
+  }
+  for (const pair of [
+    [read, assignment],
+    [assignment, read],
+  ]) {
+    const select = selection();
+    select([result(frontier, packet)]);
+    expect(select(pair)?.has("knowledge_edit")).toBe(true);
+  }
+  const select = selection();
+  select([assignment]);
+  expect(
+    select([result("knowledge_fetch", { id: "p", kind: "loop" })])?.has("knowledge_edit"),
+  ).toBe(false);
+  expect(select([read])?.has("knowledge_edit")).toBe(true);
 });
 
 test("does not infer discovery from a lookup or continue on errors and unfamiliar shapes", () => {

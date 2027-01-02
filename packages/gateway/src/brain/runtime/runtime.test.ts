@@ -1613,6 +1613,7 @@ describe("createCognitionRuntime prompt wiring", () => {
     expect(user).toContain("Maintain the evidence-backed synthesis graph for this batch.");
     expect(user).toContain("Before settling, act on any commitments or changes");
     expect(user).toContain("knowledge_discovery_complete for each reviewed source");
+    expect(user).toMatch(/targets.*own offer before editing/);
     expect(user).toContain("Finish only after done=true");
     expect(user).not.toContain("Independent maintenance runs can execute concurrently");
     expect(user).not.toContain("ZZOPERATOR");

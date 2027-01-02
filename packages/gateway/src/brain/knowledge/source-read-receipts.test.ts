@@ -1498,7 +1498,9 @@ it("requires the delivered offer and rechecks reconciliation after async review 
   await read();
   expect(await edit()).toMatchObject({
     code: "revision_conflict",
-    message: expect.stringContaining("No matching offered revision"),
+    message: expect.stringMatching(
+      /No matching offered revision.*knowledge_discovery_complete.*targets/,
+    ),
   });
   expect(preflight).not.toHaveBeenCalled();
   for (const { data, commit } of staged) {
