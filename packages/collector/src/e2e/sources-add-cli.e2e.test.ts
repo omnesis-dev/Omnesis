@@ -217,7 +217,11 @@ describe("sources add with no terminal, through the CLI binary", () => {
     };
     try {
       const r = await cli(["sources", "add", "obsidian", "--set", `vaultPath=${second}`]);
-      expect(r.exitCode, r.stderr).toBe(0);
+      // Distinguish an absent collector from one still in setup without dumping its logs.
+      const grace = harness
+        .getGatewayOutput()
+        .match(/Collector reconnect grace elapsed: commands missing=\d+ inSetup=\d+/g);
+      expect(r.exitCode, [r.stderr, ...(grace ?? [])].join("\n")).toBe(0);
       expect(r.stdout).toContain("added successfully");
     } finally {
       onReceived = undefined;

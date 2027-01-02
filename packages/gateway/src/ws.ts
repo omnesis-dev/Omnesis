@@ -22,7 +22,7 @@ import {
   PROTOCOL_VERSION,
   type WsCommand,
   type WsCommandType,
-  type WsCorrelationId,
+  WsCorrelationId,
   type WsEnvelope,
   type WsEvent,
   type WsRequestPayload,
@@ -143,6 +143,10 @@ interface PendingOutbound {
    * full `commandTimeoutMs` (30s by default) to learn that a device is gone.
    */
   ws: WsHandle | null;
+  /** Matching hellos still in setup. None can answer before becoming ready. */
+  returning?: Set<WsHandle>;
+  /** Only the departure that parked this command can keep it waiting. */
+  parkedIn?: Departure;
   deviceId: DeviceId;
   /** Token of the connection it was dispatched on; only that token can take it over. */
   tokenId: TokenId | null;
@@ -150,7 +154,8 @@ interface PendingOutbound {
 
 /** A collector whose last socket closed moments ago and which may be back at once. */
 interface Departure {
-  timer: ReturnType<typeof setTimeout>;
+  /** A ready socket can release fresh requests before this grace expires. */
+  timer: ReturnType<typeof setTimeout> | undefined;
   waiters: Set<() => void>;
 }
 
@@ -393,6 +398,7 @@ export class DeviceWsServer {
     // Reject any pending commands so callers don't hang.
     for (const [, p] of this.pending) {
       clearTimeout(p.timer);
+      clearTimeout(p.parkedIn?.timer);
       p.reject(new Error("gateway shutting down"));
     }
     this.pending.clear();
@@ -531,6 +537,13 @@ export class DeviceWsServer {
       if (isWsCommand(parsed) && parsed.type === "hello") {
         void this.handleHello(ws, state, parsed).catch((err) => {
           log.error(`handleHello threw: ${err instanceof Error ? err.message : String(err)}`);
+          if (
+            this.connections.get(ws) === state &&
+            state.deviceKind === "collector" &&
+            !state.ready
+          ) {
+            this.closeConnection(ws, "collector setup failed");
+          }
         });
         return;
       }
@@ -645,11 +658,20 @@ export class DeviceWsServer {
     // that answers after a reconnection keeps its commands for the grace: they
     // may have been carried out, so they are neither failed nor sent again
     // before it says which ones it still has.
-    const parked = expected && state.answersAfterReconnect && this.departures.has(deviceId);
+    const resumable = expected && state.answersAfterReconnect;
+    const departure = resumable ? this.departures.get(deviceId) : undefined;
     for (const [id, pending] of this.pending) {
-      if (pending.ws !== ws) continue;
-      if (parked) pending.ws = null;
-      else this.rejectPending(id, pending, reason);
+      if (pending.ws === ws) {
+        if (resumable && (departure || pending.returning?.size)) {
+          pending.ws = null;
+          pending.parkedIn = departure;
+        } else this.rejectPending(id, pending, reason);
+      } else if (pending.returning?.delete(ws) && pending.ws === null && !pending.returning.size) {
+        // Setup failed. Only the remainder of the original grace is available.
+        if (pending.parkedIn?.timer === undefined) {
+          this.rejectPending(id, pending, reason);
+        }
+      }
     }
   }
 
@@ -659,45 +681,99 @@ export class DeviceWsServer {
     pending.reject(new Error(reason));
   }
 
-  /** Fail the commands waiting for a device to come back. */
-  private rejectAwaitingReturn(deviceId: DeviceId, reason: string): void {
+  /** Count commands, never identifiers or payloads, when diagnosing a late return. */
+  private rejectAwaitingReturn(deviceId: DeviceId, reason: string, expired?: Departure) {
+    let missing = 0;
+    let inSetup = 0;
     for (const [id, pending] of this.pending) {
-      if (pending.ws === null && pending.deviceId === deviceId) {
+      if (pending.ws !== null || pending.deviceId !== deviceId) continue;
+      if (expired && pending.parkedIn !== expired) continue;
+      if (pending.returning?.size) inSetup++;
+      else {
         this.rejectPending(id, pending, reason);
+        missing++;
       }
     }
+    return { missing, inSetup };
   }
 
   private beginDeparture(deviceId: DeviceId): void {
     this.endDeparture(deviceId);
     const timer = setTimeout(() => {
-      this.endDeparture(deviceId);
-      this.rejectAwaitingReturn(deviceId, "device disconnected");
+      if (this.departures.get(deviceId) === departure) this.endDeparture(deviceId);
+      departure.timer = undefined;
+      const { missing, inSetup } = this.rejectAwaitingReturn(
+        deviceId,
+        "device disconnected",
+        departure,
+      );
+      if (missing || inSetup) {
+        log.warn(
+          `Collector reconnect grace elapsed: commands missing=${missing} inSetup=${inSetup}`,
+        );
+      }
     }, this.reconnectGraceMs);
     timer.unref?.();
-    this.departures.set(deviceId, { timer, waiters: new Set() });
+    const departure: Departure = { timer, waiters: new Set() };
+    this.departures.set(deviceId, departure);
   }
 
-  /** Stop expecting the device, back or not, and release whoever waits for it. */
-  private endDeparture(deviceId: DeviceId): void {
+  /** Release fresh requests as soon as any socket is ready. A hello that
+   * began before this drop cannot speak for commands dispatched since then.
+   * Keep just their original deadline, independent of the next departure. */
+  private endDeparture(deviceId: DeviceId, seenAtHello?: Departure | null): void {
     const departure = this.departures.get(deviceId);
     if (!departure) return;
-    clearTimeout(departure.timer);
     this.departures.delete(deviceId);
     for (const release of departure.waiters) release();
+    if (seenAtHello !== undefined && seenAtHello !== departure) {
+      for (const pending of this.pending.values()) {
+        if (pending.parkedIn === departure) return;
+      }
+    }
+    clearTimeout(departure.timer);
+    departure.timer = undefined;
   }
 
   /**
-   * Hand a returning device's unanswered commands to its new socket. One it
-   * does not list never reached it, or its answer was lost with the old
-   * socket, or it restarted since: nothing will ever answer it.
+   * A matching hello meets the reconnect deadline as soon as the gateway
+   * accepts it. Publishing capabilities and presence can take longer than the
+   * grace. Keep the original command timer and socket until setup completes.
    */
-  private resumeCommands(ws: WsHandle, state: ConnectionState, open: readonly string[]): void {
-    const listed = new Set(open);
+  private noteReturningCommands(
+    ws: WsHandle,
+    state: ConnectionState,
+    open?: readonly string[],
+  ): void {
+    if (!open?.length || !this.pending.size) return;
+    for (const id of open) {
+      const pending = this.pending.get(WsCorrelationId(id));
+      if (pending && pending.deviceId === state.deviceId && pending.tokenId === state.tokenId) {
+        (pending.returning ??= new Set()).add(ws);
+      }
+    }
+  }
+
+  /** Only a ready socket can answer. A concurrent hello may still be in setup. */
+  private resumeCommands(
+    ws: WsHandle,
+    state: ConnectionState,
+    arrival: Departure | undefined,
+  ): void {
     for (const [id, pending] of this.pending) {
       if (pending.deviceId !== state.deviceId) continue;
-      if (listed.has(id) && pending.tokenId === state.tokenId) pending.ws = ws;
-      else if (pending.ws === null) this.rejectPending(id, pending, "device disconnected");
+      if (pending.returning?.has(ws)) {
+        // Set order is hello acceptance order. An older socket whose setup
+        // finishes later must never reclaim the command from this one.
+        for (const candidate of pending.returning) {
+          pending.returning.delete(candidate);
+          if (candidate === ws) break;
+        }
+        pending.ws = ws;
+        pending.parkedIn = undefined;
+      } else if (pending.ws === null && !pending.returning?.size && pending.parkedIn === arrival) {
+        this.rejectPending(id, pending, "device disconnected");
+      }
     }
   }
 
@@ -1027,6 +1103,8 @@ export class DeviceWsServer {
     existing.add(ws);
     this.byDevice.set(auth.deviceId, existing);
     this.epochs.set(auth.deviceId, ++this.lastEpoch);
+    const arrival = this.departures.get(auth.deviceId);
+    this.noteReturningCommands(ws, state, payload.openCommands);
 
     // If the client declared capabilities, update the device record.
     // touchDevice on the no-caps branch is fire-and-forget — it's a
@@ -1075,7 +1153,7 @@ export class DeviceWsServer {
     // From here to the connect hook below runs without yielding, so no
     // command can be dispatched to this socket ahead of what that hook sends.
     state.ready = true;
-    this.resumeCommands(ws, state, payload.openCommands ?? []);
+    this.resumeCommands(ws, state, arrival);
     this.paths.open(ws, auth.deviceId, state.upgradeAuth?.connectionPath);
     this.sendRaw(
       ws,
@@ -1111,7 +1189,7 @@ export class DeviceWsServer {
       }
     }
     // Last, so that a command held for the device follows its initial state.
-    this.endDeparture(auth.deviceId);
+    this.endDeparture(auth.deviceId, arrival ?? null);
   }
 
   private async handleCommand(ws: WsHandle, state: ConnectionState, cmd: WsCommand): Promise<void> {
