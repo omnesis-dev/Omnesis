@@ -3,8 +3,8 @@
 
 // Ownership and mode checks for the study's private scratch. POSIX reports an
 // owner uid and permission bits, so both are checked there. Windows reports
-// neither: every entry reads as uid 0 with mode 0o666 or 0o777, and access is
-// governed by the ACL inherited from the caller's profile directory instead.
+// neither: every entry reads as uid 0, its permission bits reflect only the
+// read-only attribute, and access is governed by the entry's ACL instead.
 // On Windows these two checks therefore hold, while the callers' checks that
 // apply everywhere (absolute, canonical, not a symlink, one link, the expected
 // kind of entry) still refuse what they refuse on POSIX.
