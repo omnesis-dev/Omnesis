@@ -214,6 +214,9 @@ export const zh = {
     "other": "{number} 个批次{more}。打开批次可追踪其输入和结果。"
   },
   "brain.activity.maintenance.batchError": "无法加载此批次。{error}",
+  "brain.activity.maintenance.recentSource": "近期更改",
+  "brain.activity.maintenance.lastStart": "上次启动于 {date}",
+  "brain.activity.maintenance.recentWindow": "此批次在规划时符合条件。每四次启动中，最多只有一次可以优先处理仍待处理的近期更改。此批次的截止时间为 {date}。",
   "brain.activity.maintenance.batchId": "批次 {id}",
   "brain.activity.maintenance.batchList": "维护批次列表",
   "brain.activity.maintenance.batchSection": "维护批次",
@@ -226,7 +229,7 @@ export const zh = {
   "brain.activity.maintenance.details": "批次详情",
   "brain.activity.maintenance.eligible": "{date} 起可处理",
   "brain.activity.maintenance.filters": "维护筛选条件",
-  "brain.activity.maintenance.finishedAt": " · 完成于 {date}",
+  "brain.activity.maintenance.finishedAt": "完成于 {date}",
   "brain.activity.maintenance.history": "历史",
   "brain.activity.maintenance.incomplete": "历史决策关联不完整。",
   "brain.activity.maintenance.inputChecks": "输入检查",

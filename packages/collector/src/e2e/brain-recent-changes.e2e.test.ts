@@ -41,14 +41,15 @@ it("reads a current arrival between two older routine changes without skipping e
         `a routine batch for ${title}`,
         () =>
           bench.sql
-            .prepare<[string], { id: string; tier: string }>(
-              `SELECT b.run_id id,b.tier FROM knowledge_work w JOIN knowledge_batches b ON b.id=w.batch_id
+            .prepare<[string], { id: string; tier: string; batchId: string; createdAt: number }>(
+              `SELECT b.run_id id,b.tier,b.id batchId,b.created_at createdAt
+         FROM knowledge_work w JOIN knowledge_batches b ON b.id=w.batch_id
          WHERE w.subject_kind='source' AND w.subject_id=? AND w.reason='change' AND w.status='batched'`,
             )
             .get(doc) ?? null,
       );
       expect(row.tier).toBe("routine");
-      return { doc, run: row.id };
+      return { doc, run: row.id, batch: row.batchId, createdAt: row.createdAt };
     };
     // Hold the only worker until the other two batches have distinct, past
     // deadlines. Their actual claim order must come from the gateway.
@@ -61,12 +62,33 @@ it("reads a current arrival between two older routine changes without skipping e
     await bench.clock.advance(1_000);
     const current = await queue("volunteer", "Weekend workshop roster", now);
     expect(offered).toEqual([first.run]);
+    const path = "/admin/brain/knowledge/batches";
+    const { items } = await bench.harness.gatewayJson<{ items: { id: string }[] }>(
+      `${path}?status=all`,
+    );
+    const marker = {
+      id: current.batch,
+      recentSourceUntil: current.createdAt + 86_400_000,
+      lastAttemptAt: null,
+    };
+    expect(items.find((item) => item.id === second.batch)).toMatchObject({
+      recentSourceUntil: null,
+      lastAttemptAt: null,
+    });
+    const pending = items.find((item) => item.id === current.batch);
+    expect(pending).toMatchObject(marker);
+    expect(pending).not.toHaveProperty("recentSourceWorkId");
+    const inspect = () => bench.harness.gatewayJson(`${path}/${current.batch}`);
+    expect(await inspect()).toMatchObject(marker);
     release.resolve();
     await bench.drainUntilQuiet({ includeUpcoming: false });
     const expected = [first, current, second];
     expect(offered.filter((run) => expected.some((row) => row.run === run))).toEqual(
       expected.map((row) => row.run),
     );
+    const settled = await inspect();
+    expect(settled).toMatchObject({ ...marker, lastAttemptAt: expect.any(Number) });
+    expect(settled).not.toHaveProperty("recentSourceWorkId");
     for (const row of expected)
       expect((await bench.obs.interpretationsForSource(row.doc)).map((run) => run.id)).toEqual([
         row.run,

@@ -104,7 +104,10 @@
 .brain-workbench .km-detail-header h2 { margin: 0; font-size: 18px; }
 .km-detail-state-line { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin-top: 8px; }
 .brain-workbench .km-detail-body { padding: 16px 0; }
-.brain-workbench .km-detail-date { margin: 8px 0; }
+.brain-workbench .km-detail-date { margin: 8px 0; display: flex; flex-wrap: wrap; gap: 4px 18px; }
+.km-batch-name > .km-recent-label { color: var(--accent); font-weight: 500; }
+.km-recent { margin: 12px 0; padding: 12px 14px; background: var(--kn-soft); border-inline-start: 2px solid var(--accent); overflow-wrap: anywhere; }
+.brain-workbench .km-recent p { margin: 4px 0 0; color: var(--text-secondary); line-height: 1.5; }
 .brain-workbench .km-section-heading h2 { font-size: 18px; }
 .brain-workbench .km-queue { background: transparent; border: 0; border-radius: 0; padding: 12px 0; }
 .brain-workbench .km-count { padding: 0; border-radius: 0; background: transparent; color: var(--text-secondary); font-weight: 400; }

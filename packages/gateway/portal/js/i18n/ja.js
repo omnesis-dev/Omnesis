@@ -214,6 +214,9 @@ export const ja = {
     "other": "{number}件のバッチ{more}。バッチを開くと入力と結果を追跡できます。"
   },
   "brain.activity.maintenance.batchError": "このバッチを読み込めませんでした。{error}",
+  "brain.activity.maintenance.recentSource": "最近の変更",
+  "brain.activity.maintenance.lastStart": "最終開始 {date}",
+  "brain.activity.maintenance.recentWindow": "このバッチは計画時に対象となりました。未処理の最近の変更を優先できるのは、開始4回につき最大1回です。このバッチの期限は{date}です。",
   "brain.activity.maintenance.batchId": "バッチ {id}",
   "brain.activity.maintenance.batchList": "メンテナンスのバッチ一覧",
   "brain.activity.maintenance.batchSection": "メンテナンスのバッチ",
@@ -226,7 +229,7 @@ export const ja = {
   "brain.activity.maintenance.details": "バッチの詳細",
   "brain.activity.maintenance.eligible": "{date}から実行可能",
   "brain.activity.maintenance.filters": "メンテナンスのフィルター",
-  "brain.activity.maintenance.finishedAt": " · {date}に完了",
+  "brain.activity.maintenance.finishedAt": "{date}に完了",
   "brain.activity.maintenance.history": "履歴",
   "brain.activity.maintenance.incomplete": "過去の判定の関連付けは不完全です。",
   "brain.activity.maintenance.inputChecks": "入力の確認",

@@ -11,22 +11,26 @@ import { internalKnowledgeHref } from "./knowledge-claim-markdown.js";
 // Quoted markup, external destinations and model-provided HTML stay text.
 export function RefLink({ target, children, icon = true, sources }) {
   if (!/^(wiki|loop|source|annotation):[A-Za-z0-9_-]+(?:#(?:claim|field|evidence):[A-Za-z0-9_-]+)?$/.test(target)) return children;
+  const kind = target.split(":", 1)[0];
+  if (icon && kind === "source")
+    return html`<${BrainSourceLink} target=${target} sourceId=${sources?.get(target.split("#", 1)[0])}>${children}</${BrainSourceLink}>`;
   const href = internalKnowledgeHref(target);
   if (!href) return children;
-  const kind = target.split(":", 1)[0];
-  if (icon && kind === "source") {
-    const id = sources?.get(target.split("#", 1)[0]);
-    const family = sourceTypeOf(id);
-    // Some accounts have a label but inherit their family's artwork.
-    // Keep account identifiers out of the link if no logo is registered.
-    const artwork = sourceIconResolves(id) ? id : sourceIconResolves(family) ? family : null;
-    const label = /^[a-zA-Z0-9_-]+$/.test(family) ? sourceLabel(family) : null;
-    return html`<a href=${href} title=${label}>
-      ${artwork && html`<${KnowledgeIcon} kind=${kind} sourceId=${artwork} />`}
-      ${label && html`<span class=${artwork ? "sr-only" : "bi-origin"}>${label} · </span>`}${children}
-    </a>`;
-  }
   return html`<a href=${href}>${icon && html`<${KnowledgeIcon} kind=${kind} />`}${children}</a>`;
+}
+
+export function BrainSourceLink({ target, sourceId: id, children }) {
+  const href = internalKnowledgeHref(target);
+  if (!href) return children;
+  const family = sourceTypeOf(id);
+  // Some accounts have a label but inherit their family's artwork.
+  // Keep account identifiers out of the link if no logo is registered.
+  const artwork = sourceIconResolves(id) ? id : sourceIconResolves(family) ? family : null;
+  const label = /^[a-zA-Z0-9_-]+$/.test(family) ? sourceLabel(family) : null;
+  return html`<a href=${href} title=${label}>
+    ${artwork && html`<${KnowledgeIcon} kind="source" sourceId=${artwork} />`}
+    ${label && html`<span class=${artwork ? "sr-only" : "bi-origin"}>${label} · </span>`}${children}
+  </a>`;
 }
 
 // The dispatch view preserves the full string, including JSON punctuation.

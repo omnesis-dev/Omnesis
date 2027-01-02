@@ -223,6 +223,9 @@ export const ru = {
     "other": "{number} пакета{more}. Откройте пакет, чтобы проследить входные данные и результаты."
   },
   "brain.activity.maintenance.batchError": "Не удалось загрузить этот пакет. {error}",
+  "brain.activity.maintenance.recentSource": "Недавнее изменение",
+  "brain.activity.maintenance.lastStart": "Последний запуск {date}",
+  "brain.activity.maintenance.recentWindow": "При планировании пакет отвечал условиям. Не чаще чем раз в четыре запуска можно дать приоритет недавним изменениям, которые ещё ждут обработки. Крайний срок для этого пакета — {date}.",
   "brain.activity.maintenance.batchId": "Пакет {id}",
   "brain.activity.maintenance.batchList": "Список пакетов обслуживания",
   "brain.activity.maintenance.batchSection": "Пакеты обслуживания",
@@ -238,7 +241,7 @@ export const ru = {
   "brain.activity.maintenance.details": "Подробности пакета",
   "brain.activity.maintenance.eligible": "Доступно с {date}",
   "brain.activity.maintenance.filters": "Фильтры обслуживания",
-  "brain.activity.maintenance.finishedAt": " · Завершён {date}",
+  "brain.activity.maintenance.finishedAt": "Завершён {date}",
   "brain.activity.maintenance.history": "История",
   "brain.activity.maintenance.incomplete": "Исторические связи решений неполны.",
   "brain.activity.maintenance.inputChecks": "Проверки входных данных",

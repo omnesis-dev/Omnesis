@@ -214,6 +214,9 @@ export const ko = {
     "other": "배치 {number}개{more}. 배치를 열어 입력과 결과를 추적하세요."
   },
   "brain.activity.maintenance.batchError": "이 배치를 불러올 수 없습니다. {error}",
+  "brain.activity.maintenance.recentSource": "최근 변경",
+  "brain.activity.maintenance.lastStart": "마지막 시작 {date}",
+  "brain.activity.maintenance.recentWindow": "이 배치는 계획 시점에 우선 처리 조건을 충족했습니다. 아직 처리하지 않은 최근 변경 사항은 시작 네 번 중 최대 한 번까지 우선 처리할 수 있습니다. 이 배치의 기한은 {date}입니다.",
   "brain.activity.maintenance.batchId": "배치 {id}",
   "brain.activity.maintenance.batchList": "유지 관리 배치 목록",
   "brain.activity.maintenance.batchSection": "유지 관리 배치",
@@ -226,7 +229,7 @@ export const ko = {
   "brain.activity.maintenance.details": "배치 세부 정보",
   "brain.activity.maintenance.eligible": "{date}부터 실행 가능",
   "brain.activity.maintenance.filters": "유지 관리 필터",
-  "brain.activity.maintenance.finishedAt": " · {date} 완료",
+  "brain.activity.maintenance.finishedAt": "{date} 완료",
   "brain.activity.maintenance.history": "기록",
   "brain.activity.maintenance.incomplete": "과거 판정 연결 정보가 완전하지 않습니다.",
   "brain.activity.maintenance.inputChecks": "입력 검사",

@@ -17,7 +17,8 @@ import { Segmented } from "../components/segmented.js";
 import { BrainSplitView, InspectorClose, InspectorSections } from "./cognition-layout.js";
 import { KnowledgeIcon } from "../lib/knowledge-link-icons.js";
 import { getKnowledgeStatus, getKnowledgeBatches, getKnowledgeBatch } from "../api.js";
-import { knowledgeReferenceHref, knowledgePath, readable } from "./knowledge-reader.js";
+import { BrainSourceLink } from "./brain-links.js";
+import { knowledgePath, readable } from "./knowledge-reader.js";
 import { summarizeMaintenance, batchStatusLabel, maintenanceTierLabel, maintenanceReasonLabel } from "./knowledge-maintenance-model.js";
 
 const maintenancePath = (id) => `/portal/debug/brain/maintenance${id ? `/${encodeURIComponent(id)}` : ""}`;
@@ -122,7 +123,12 @@ export function BatchDetail({ id, closeHref }) {
     <header class="km-detail-header">
       <div class="cognition-detail-titlebar"><h2>${t("brain.activity.maintenance.batchId", { id: id.slice(-8) })}</h2>${closeHref && html`<${InspectorClose} href=${closeHref} />`}</div>
       <div class="km-detail-state-line"><${BatchBadge} status=${result.status} /><${MaintenancePills} tier=${result.tier} reasons=${result.reasons ?? []} /></div>
-      ${result.createdAt != null && html`<p class="km-detail-date">${t("brain.activity.maintenance.createdAt", {date:timestamp(result.createdAt)})}${result.finishedAt != null ? t("brain.activity.maintenance.finishedAt", {date:timestamp(result.finishedAt)}) : ""}</p>`}
+      ${result.createdAt != null && html`<p class="km-detail-date">
+        <span>${t("brain.activity.maintenance.createdAt", {date:timestamp(result.createdAt)})}</span>
+        ${result.lastAttemptAt != null && html`<span>${t("brain.activity.maintenance.lastStart", {date:timestamp(result.lastAttemptAt)})}</span>`}
+        ${result.finishedAt != null && html`<span>${t("brain.activity.maintenance.finishedAt", {date:timestamp(result.finishedAt)})}</span>`}
+      </p>`}
+      ${result.recentSourceUntil != null && html`<div class="km-recent"><strong>${t("brain.activity.maintenance.recentSource")}</strong><p>${t("brain.activity.maintenance.recentWindow", {date:timestamp(result.recentSourceUntil)})}</p></div>`}
       <div class="km-identifiers">
         <span>${t("brain.activity.maintenance.batch")} <code>${id}</code></span>
       ${result.runId ? html`<a class="km-transcript" href=${runPath(result.runId)}>${t("brain.library.agentRun")} <code>${result.runId}</code></a>` : html`<p class="kn-caption">${t("brain.activity.maintenance.noRun")}</p>`}
@@ -134,10 +140,12 @@ export function BatchDetail({ id, closeHref }) {
       ${result.decisions?.legacyIncomplete && html`<p class="cognition-dim">${t("brain.activity.maintenance.incomplete")}</p>`}
       <h3>${t("brain.activity.maintenance.inputOutcomes")}</h3>
       ${frontier.length > 0 ? html`<ul class="km-node-list">${frontier.map((item) => html`<li key=${`${item.nodeId}:${item.inputFingerprint}`}>
-        <a href=${item.nodeId.startsWith("source:") ? knowledgeReferenceHref(item.nodeId) : knowledgePath(item.nodeId)}><${KnowledgeIcon} ...${item.subjectRef ?? {}} />${item.subjectRef?.title ?? (item.nodeId.startsWith("source:") ? t("brain.activity.maintenance.sourceDoc") : t("brain.activity.maintenance.knowledgePage"))}</a>
+        ${item.nodeId.startsWith("source:")
+          ? html`<${BrainSourceLink} target=${item.nodeId} sourceId=${item.subjectRef?.sourceId}>${item.subjectRef?.title?.trim() || t("brain.activity.maintenance.sourceDoc")}</${BrainSourceLink}>`
+          : html`<a href=${knowledgePath(item.nodeId)}><${KnowledgeIcon} ...${item.subjectRef ?? {}} />${item.subjectRef?.title?.trim() || t("brain.activity.maintenance.knowledgePage")}</a>`}
         <span class=${`km-node-result ${item.status === "changed" ? "is-changed" : ""}`}>${resultLabel(frontierOutcome(item))}</span>
         <${FrontierTrace} item=${item} />
-        <${DecisionContextDetails} flat key=${item.inputFingerprint} contextKey=${item.nodeId} title=${item.subjectRef?.title ?? t("brain.activity.maintenance.inputChecks")} decisions=${decisionsForFrontierItem(result.decisions?.items ?? [], frontier, item)} />
+        <${DecisionContextDetails} flat key=${item.inputFingerprint} contextKey=${item.nodeId} title=${item.subjectRef?.title?.trim() || t("brain.activity.maintenance.inputChecks")} decisions=${decisionsForFrontierItem(result.decisions?.items ?? [], frontier, item)} />
       </li>`)}</ul>` : html`<p class="kn-caption">${t("brain.activity.maintenance.noChecks")}</p>`}
       ${(result.decisions?.items ?? []).some((decision) => !frontier.some((item) => decisionsForFrontierItem([decision], frontier, item).length)) && html`<${DecisionList} title=${t("brain.activity.maintenance.otherChecks")} decisions=${result.decisions.items.filter((decision) => !frontier.some((item) => decisionsForFrontierItem([decision], frontier, item).length))} audit=${result.decisions} />`}
     </div>
@@ -152,6 +160,7 @@ export function MaintenanceBatchRow({ item, selectedId }) {
       <span class="km-batch-name" title=${item.id}>
         <strong>${reasons.length ? reasons.join(" · ") : batch}</strong>
         ${reasons.length > 0 && html`<span>${batch}</span>`}
+        ${item.recentSourceUntil != null && html`<span class="km-recent-label">${t("brain.activity.maintenance.recentSource")}</span>`}
       </span>
       <span class="km-batch-state"><${BatchBadge} status=${item.status} /></span>
       <span class="km-batch-reasons">${tierLabel(item.tier)}</span>

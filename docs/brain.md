@@ -701,6 +701,14 @@ The admission history survives a restart. Other batches continue in due order
 and a paid continuation loses the preference. The rule changes neither
 historical consent nor the budget, retry delays, or checks on evidence.
 
+Debug → Brain → Maintenance labels a routine batch **Recent change** when
+its current run carries the planning marker. Open it to see the latest
+recorded start and the cutoff calculated from batch creation. A retry can
+replace the start time. The cutoff is an upper bound. The label alone cannot
+tell whether this batch actually moved ahead. A continuation or a pruned
+run has no such label. The new timing fields include neither the work key
+behind this label nor the source dates.
+
 The preflight checks whether work needs an agent. It can prepare an offer
 without including it in a tool response. For a row in the `offered` state,
 zero attempts means no fitted response included that exact input yet. The

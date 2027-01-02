@@ -10,6 +10,8 @@ vi.mock("../api.js", async (original) => ({ ...(await original<Record<string, un
 import { KnowledgeMaintenanceTab } from "./cognition-maintenance.js";
 // @ts-expect-error — portal modules are plain JavaScript.
 import { __setLocaleForTest } from "../lib/i18n.js";
+// @ts-expect-error — portal modules are plain JavaScript.
+import { setSourceMeta } from "../lib/format.js";
 let host: HTMLElement;
 beforeEach(() => {
   for (const mock of Object.values(api)) mock.mockReset();
@@ -26,7 +28,7 @@ beforeEach(() => {
   api.getKnowledgePendingWork.mockResolvedValue({items:[],nextCursor:null});
   api.getKnowledgeDecisionAudit.mockResolvedValue({items:[],nextCursor:null});
 });
-afterEach(() => { render(null, host); vi.unstubAllGlobals(); });
+afterEach(() => { render(null, host); setSourceMeta({}); vi.unstubAllGlobals(); });
 async function mount(selectedId: string | null = null) {
   await act(async () => render(h(KnowledgeMaintenanceTab, { selectedId }), host));
   await settle();
@@ -84,6 +86,54 @@ it("renders batch titles from the snapshot without fetching individual inputs", 
   expect(api.getKnowledgeNode).not.toHaveBeenCalled();
 });
 
+it("uses the family logo for a label-only account and a readable fallback without a logo", async () => {
+  setSourceMeta({
+    books: { icon: "/icons/books.png", label: "Books" },
+    "books:studio": { label: "Private studio" },
+    prints: { label: "Prints" },
+  });
+  api.getKnowledgeBatch.mockResolvedValueOnce({
+    status: "completed", tier: "routine",
+    frontier: [
+      { nodeId: "source:ledger", inputFingerprint: "fp1", status: "changed",
+        subjectRef: { kind: "source", title: "Binding supplies", sourceId: "books:studio" } },
+      { nodeId: "source:folder", inputFingerprint: "fp2", status: "unchanged",
+        subjectRef: { kind: "source", title: "Workshop patterns", sourceId: "prints:private" } },
+      { nodeId: "source:blank", inputFingerprint: "fp3", status: "unchanged",
+        subjectRef: { kind: "source", title: "  " } },
+    ],
+  });
+  await mount("batch_example");
+  const links = host.querySelectorAll(".km-node-list li > a");
+  expect(links[0]?.querySelector("img")?.getAttribute("src")).toBe("/icons/books.png");
+  expect(links[1]?.textContent).toContain("Prints · Workshop patterns");
+  expect(links[2]?.textContent?.trim()).toBe("Source document");
+  expect(links[2]?.getAttribute("href")).toBe("/portal/doc/blank");
+  expect(host.querySelector(".km-node-list")?.innerHTML).not.toMatch(/📄|[Pp]rivate/);
+  expect(api.getDocumentSummariesBulk).not.toHaveBeenCalled();
+});
+
+it("distinguishes a recent change at planning from a recorded start, including on refresh", async () => {
+  const row = {
+    id: "batch_example", tier: "routine", status: "pending", reasons: ["change"],
+    createdAt: Date.UTC(2032, 0, 10), recentSourceUntil: Date.UTC(2032, 0, 11), lastAttemptAt: null,
+  };
+  const continued = {
+    ...row, status: "running", lastAttemptAt: Date.UTC(2032, 0, 12), recentSourceUntil: null,
+  };
+  api.getKnowledgeBatches.mockResolvedValueOnce({ items: [row], nextCursor: null })
+    .mockResolvedValueOnce({ items: [continued], nextCursor: null });
+  api.getKnowledgeBatch.mockResolvedValueOnce(row).mockResolvedValueOnce(continued);
+  await mount(row.id);
+  expect(host.querySelector(".km-batch-name")?.textContent).toContain("Recent change");
+  expect(host.querySelector(".km-recent")?.textContent).toMatch(/one in four.*2032/);
+  expect(host.querySelector(".km-detail-date")?.textContent).not.toContain("Last start");
+  await click("Refresh");
+  await settle();
+  expect(host.querySelector(".km-recent")).toBeNull();
+  expect(host.querySelector(".km-batch-name")?.textContent).not.toContain("Recent change");
+  expect(host.querySelector(".km-detail-date")?.textContent).toMatch(/Last start.*2032/);
+});
 it("keeps timing and identifiers when a deep link points outside the first batch page", async () => {
   api.getKnowledgeBatch.mockResolvedValueOnce({
     createdAt: Date.UTC(2024, 7, 1), finishedAt: Date.UTC(2025, 3, 1),

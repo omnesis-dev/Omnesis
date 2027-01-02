@@ -46,6 +46,7 @@ import { policyRepairAdmissionSql } from "./policy-repair-admission.js";
 import {
   getCognitionEngineState,
   RECENT_SOURCE_ADMISSION_KEY,
+  RECENT_SOURCE_PREFERENCE_MS,
   setCognitionEngineState,
 } from "./engine-state.js";
 import { recordCognitionSpend } from "./spend.js";
@@ -733,7 +734,7 @@ const RECENT_SOURCE_SQL = `kind='synthesis'
   AND json_extract(payload_json,'$.focus')='knowledge-maintenance'
   AND json_extract(payload_json,'$.continuedFromRunId') IS NULL
   AND EXISTS(SELECT 1 FROM knowledge_batches b WHERE ${BOUND_MAINTENANCE_BATCH_SQL}
-    AND b.tier='routine' AND b.created_at BETWEEN @now-86400000 AND @now
+    AND b.tier='routine' AND b.created_at BETWEEN @now-${RECENT_SOURCE_PREFERENCE_MS} AND @now
     AND EXISTS(SELECT 1 FROM knowledge_work w
       WHERE w.id=json_extract(cognition_runs.payload_json,'$.recentSourceWorkId')
         AND w.batch_id=b.id AND w.reason='change' AND w.subject_kind='source' AND w.status='batched' AND w.due_at<=@now
