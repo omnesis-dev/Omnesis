@@ -5,6 +5,7 @@
  * alternate story, question set, reference, or gateway on this boundary. */
 import { lstatSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
+import { callerOwns, modeLacks } from "../private-stat.mjs";
 import { checkedEpisodes, stagedEpisodes, type Options } from "./records.mjs";
 import { transferFailure, transferPhase } from "./transfer-phase.mjs";
 
@@ -63,8 +64,8 @@ async function main() {
   if (
     !dir.isDirectory() ||
     realpathSync(root) !== root ||
-    dir.uid !== process.getuid?.() ||
-    dir.mode & 0o077
+    !callerOwns(dir) ||
+    !modeLacks(dir, 0o077)
   )
     throw Error("Private transfer directory required");
   process.env.OMNESIS_LOG_LEVEL = "error";

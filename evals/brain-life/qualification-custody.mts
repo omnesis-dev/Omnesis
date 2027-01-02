@@ -15,6 +15,7 @@ import {
 } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import Database from "better-sqlite3";
+import { callerOwns, modeLacks } from "./private-stat.mjs";
 
 const checkout = resolve(import.meta.dirname, "../..");
 const sha = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
@@ -69,7 +70,7 @@ function guardStamp(path: string) {
   accessSync(path, constants.X_OK);
   const real = realpathSync(path);
   const stat = lstatSync(real);
-  if (!stat.isFile() || stat.mode & 0o022) throw Error("Invalid qualification guard");
+  if (!stat.isFile() || !modeLacks(stat, 0o022)) throw Error("Invalid qualification guard");
   // A resume must use the same profile as the frozen guard and model.
   // Keep the local paths out of the journal.
   const { HOME, CODEX_HOME } = process.env;
@@ -82,8 +83,8 @@ function privatePath(path: string, folder: boolean) {
   const stat = lstatSync(path, { bigint: true });
   if (
     realpathSync(path) !== path ||
-    Number(stat.uid) !== process.getuid?.() ||
-    stat.mode & 0o077n ||
+    !callerOwns(stat) ||
+    !modeLacks(stat, 0o077) ||
     (folder ? !stat.isDirectory() : !stat.isFile() || stat.nlink !== 1n)
   )
     throw Error("Expected private qualification storage");

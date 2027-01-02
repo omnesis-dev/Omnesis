@@ -20,7 +20,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import {
   createLogger,
-  SecretFileRootKeyUnavailableError,
+  isSecretFileUnreadableNow,
   readSecretJsonFile,
   writeSecretTextFile,
 } from "@omnesis/core";
@@ -268,10 +268,7 @@ export class ChatFileStore {
     } catch (err) {
       // A file that cannot be read now is not a damaged one: taking it for
       // absent would have the next write erase what it holds.
-      const unavailable =
-        err instanceof SecretFileRootKeyUnavailableError ||
-        typeof (err as NodeJS.ErrnoException).code === "string";
-      if (unavailable) throw err;
+      if (isSecretFileUnreadableNow(err)) throw err;
       // The parser's message can quote the record, so it is not logged.
       this.log.warn("A record of a chat-day's files is damaged; reading them again");
     }

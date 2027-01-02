@@ -14,6 +14,7 @@ import {
 import { join } from "node:path";
 import { HttpEmbedder } from "@omnesis/gateway/src/indexer/http-embedder.js";
 import { getEmbedderPrefixes } from "@omnesis/gateway/src/indexer/embedder-prefixes.js";
+import { modeLacks } from "../private-stat.mjs";
 import { digest } from "./schema.mjs";
 import type { Embedder } from "@omnesis/gateway/src/indexer/types.js";
 
@@ -102,7 +103,7 @@ export class VectorBank implements Embedder {
   ) {
     if (!existsSync(root)) mkdirSync(root, { recursive: true, mode: 0o700 });
     const dir = lstatSync(root);
-    if (!dir.isDirectory() || dir.mode & 0o077)
+    if (!dir.isDirectory() || !modeLacks(dir, 0o077))
       throw Error("Use a private cache directory with mode 0700");
     if (server) {
       const opts = {

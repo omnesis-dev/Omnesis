@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { mkdtempDisposableSync, realpathSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { describe, it, expect } from "vitest";
 import {
@@ -240,8 +240,8 @@ describe("One matched synthetic topic under the existing report", () => {
 describe("Manual calibration admission and one-shot receipts", () => {
   it("requires a separate explicit opt-in, bounded batch, clean SHA and private path arguments", () => {
     const sha = "a".repeat(40),
-      root = "/scratch/grades",
-      guard = "/scratch/example-guard";
+      root = resolve("/scratch/grades"),
+      guard = resolve("/scratch/example-guard");
     const fee = "--manual-gpt-6-luna";
     const start = ["freeze", fee, root, sha, guard];
     const live = ["grade", fee, root, sha, guard, "1"];

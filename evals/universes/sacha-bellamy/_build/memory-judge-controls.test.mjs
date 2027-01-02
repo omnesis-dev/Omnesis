@@ -445,9 +445,11 @@ it("rejects a same-key capture transplanted from another run of the identical ro
 
 it("refuses non-private directories, redirected evidence, unknown keys and changed assignments before invocation", () => {
   const root = scratch();
-  chmodSync(root, 0o755);
-  expect(() => runControls(["dry", root], never)).toThrow(/private/);
-  chmodSync(root, 0o700);
+  if (process.platform !== "win32") {
+    chmodSync(root, 0o755);
+    expect(() => runControls(["dry", root], never)).toThrow(/private/);
+    chmodSync(root, 0o700);
+  }
   runControls(["dry", root], never);
   let calls = 0;
   const invoke = () => calls++;

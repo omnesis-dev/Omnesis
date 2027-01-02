@@ -73,6 +73,20 @@ export function isSecretFileRootKeyUnavailableError(
   );
 }
 
+/**
+ * Whether a failed secret-file read means the file cannot be read now (no root
+ * key, no access, an I/O error) rather than that its contents are damaged. A
+ * caller that rebuilds a damaged record must not rebuild one it could not read,
+ * or its next write would erase what that file holds.
+ */
+export function isSecretFileUnreadableNow(err: unknown): boolean {
+  return (
+    isSecretFileRootKeyUnavailableError(err) ||
+    err instanceof SecretPathUnreadableError ||
+    typeof (err as NodeJS.ErrnoException | null)?.code === "string"
+  );
+}
+
 type RootKeyScope = Required<
   Pick<CreateSecretStoreOptions, "configDir" | "service" | "platform" | "backend">
 > &

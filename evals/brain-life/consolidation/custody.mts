@@ -13,6 +13,7 @@ import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { collect, hash } from "../packet-study.mjs";
 import { exclusive } from "../qualification-custody.mjs";
 import { sealedTrials } from "../sealed-trials.mjs";
+import { callerOwns, modeLacks } from "../private-stat.mjs";
 import type { packetCommand, Plan, Reading } from "../packet-study.mjs";
 
 type Command = ReturnType<typeof packetCommand>;
@@ -78,8 +79,8 @@ export function vectorStore(path: string, split: string, origin: string, create 
     const stat = lstatSync(file);
     if (
       realpathSync(file) !== file ||
-      stat.uid !== process.getuid?.() ||
-      stat.mode & 0o077 ||
+      !callerOwns(stat) ||
+      !modeLacks(stat, 0o077) ||
       (file === path ? !stat.isDirectory() : !stat.isFile() || stat.nlink !== 1)
     )
       throw Error("Expected private cache");

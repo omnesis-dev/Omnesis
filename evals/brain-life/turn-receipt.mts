@@ -6,6 +6,7 @@
 import { createHash } from "node:crypto";
 import { lstatSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { callerOwns } from "./private-stat.mjs";
 
 const file = "turn-completion.json";
 const hash = (bytes: string | Buffer) => createHash("sha256").update(bytes).digest("hex");
@@ -16,12 +17,7 @@ export const turnReservation = (meta: Meta) => ({ ...meta, exitProtocol: "succes
 function bytes(dir: string, name: string) {
   const path = join(dir, name);
   const stat = lstatSync(path);
-  if (
-    !stat.isFile() ||
-    stat.nlink !== 1 ||
-    stat.uid !== process.getuid?.() ||
-    stat.size > 32 * 1024 * 1024
-  )
+  if (!stat.isFile() || stat.nlink !== 1 || !callerOwns(stat) || stat.size > 32 * 1024 * 1024)
     throw Error("Invalid model turn artifact");
   return readFileSync(path);
 }

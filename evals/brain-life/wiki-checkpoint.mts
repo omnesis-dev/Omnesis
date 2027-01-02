@@ -34,6 +34,7 @@ import {
   type Snapshot,
 } from "./wiki-state.mjs";
 import { windows, scopeWindow, applyWindow, missedContributions } from "./wiki-windows.mjs";
+import { callerOwns, modeLacks } from "./private-stat.mjs";
 
 const variants = z.enum([
   "full",
@@ -81,19 +82,14 @@ export const snapshotDigest = (base: Snapshot, previous: string) =>
 function directory(path: string, create = false) {
   if (create) mkdirSync(path, { recursive: true, mode: 0o700 });
   const stat = lstatSync(path);
-  if (!stat.isDirectory() || stat.uid !== process.getuid?.() || stat.mode & 0o077)
+  if (!stat.isDirectory() || !callerOwns(stat) || !modeLacks(stat, 0o077))
     throw Error("Invalid writer directory");
   return path;
 }
 
 function contents(path: string) {
   const stat = lstatSync(path);
-  if (
-    !stat.isFile() ||
-    stat.nlink !== 1 ||
-    stat.uid !== process.getuid?.() ||
-    stat.size > 32 * 1024 * 1024
-  )
+  if (!stat.isFile() || stat.nlink !== 1 || !callerOwns(stat) || stat.size > 32 * 1024 * 1024)
     throw Error("Invalid writer artifact");
   return readFileSync(path, "utf8");
 }

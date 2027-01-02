@@ -23,6 +23,7 @@ import {
   reserveModelAttempt,
   verifiedModelFailure,
 } from "./reader-receipt.mjs";
+import { callerOwns, modeLacks } from "./private-stat.mjs";
 
 const cases = controls();
 const manifest = {
@@ -49,17 +50,12 @@ const output = [
 type Invoke = Parameters<Parameters<typeof withInference>[1]>[0];
 function directory(path: string) {
   const stat = lstatSync(path);
-  if (!stat.isDirectory() || stat.uid !== process.getuid?.() || stat.mode & 0o077)
+  if (!stat.isDirectory() || !callerOwns(stat) || !modeLacks(stat, 0o077))
     throw Error("Use a private control directory");
 }
 function file(path: string) {
   const stat = lstatSync(path);
-  if (
-    !stat.isFile() ||
-    stat.uid !== process.getuid?.() ||
-    stat.nlink !== 1 ||
-    stat.size > 32 * 1024 * 1024
-  )
+  if (!stat.isFile() || !callerOwns(stat) || stat.nlink !== 1 || stat.size > 32 * 1024 * 1024)
     throw Error("Unsafe control file");
 }
 function read(path: string) {

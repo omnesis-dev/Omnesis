@@ -13,9 +13,9 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it, vi, onTestFinished } from "vitest";
+import { beforeEach, expect, it, vi, onTestFinished } from "vitest";
 import { convertHistoryToOpenAI, convertToolsToOpenAI } from "@omnesis/agent/src/http-backend.js";
 import { serializeToolResultForModel } from "@omnesis/agent/src/tool-result-text.js";
 import { modelResult } from "@omnesis/agent/src/cited-reply.js";
@@ -82,6 +82,11 @@ vi.mock("../../../watch/codex.ts", async (load) => {
     }),
   };
 });
+// The quota guard requires an absolute HOME, which Windows does not set.
+beforeEach(() => {
+  if (!process.env.HOME) vi.stubEnv("HOME", homedir());
+});
+
 it("checks the exact prepared model identity before a guarded batch", async () => {
   const frozen = await modelStamp();
   expect(frozen).toBe("e".repeat(64));
@@ -746,12 +751,15 @@ it("resumes without re-billing completed or interrupted questions or mixing mani
       p50ChatMs: 25,
       withEvidence: 0,
     });
-    expect(statSync(join(root, "two.result.json")).mode & 0o077).toBe(0);
+    if (process.platform !== "win32")
+      expect(statSync(join(root, "two.result.json")).mode & 0o077).toBe(0);
     expect(() => open("live")).toThrow();
     expect(() => open("dry", ["changed"])).toThrow();
     expect(() => open().select("not-a-dev-question", 1)).toThrow();
-    chmodSync(root, 0o755);
-    expect(() => open()).toThrow();
+    if (process.platform !== "win32") {
+      chmodSync(root, 0o755);
+      expect(() => open()).toThrow();
+    }
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

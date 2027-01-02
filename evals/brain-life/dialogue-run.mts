@@ -19,6 +19,7 @@ import { selectPool } from "./gateway.mjs";
 import { questions } from "./stream-replay.mjs";
 import { expected } from "./recall.mjs";
 import { MAX_ROUNDS, MODEL, type Round } from "./dialogue-protocol.mjs";
+import { callerOwns, modeLacks } from "./private-stat.mjs";
 import type { Trace, score } from "./dialogue-trace.mjs";
 import type { Split } from "./qualification-plan.mjs";
 
@@ -121,8 +122,8 @@ export function readPrivate(path: string): unknown {
   if (
     !stat.isFile() ||
     stat.nlink !== 1 ||
-    stat.uid !== process.getuid?.() ||
-    stat.mode & 0o077 ||
+    !callerOwns(stat) ||
+    !modeLacks(stat, 0o077) ||
     stat.size > 8 * 1024 * 1024
   )
     throw Error("Invalid private dialogue artifact");
@@ -279,8 +280,8 @@ export function journal(
   const stat = lstatSync(root);
   if (
     !stat.isDirectory() ||
-    stat.uid !== process.getuid?.() ||
-    stat.mode & 0o077 ||
+    !callerOwns(stat) ||
+    !modeLacks(stat, 0o077) ||
     realpathSync(root) !== root
   )
     throw Error("Use a private directory owned by the caller");

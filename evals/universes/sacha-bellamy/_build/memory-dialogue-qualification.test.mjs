@@ -13,7 +13,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { expect, it, onTestFinished, vi } from "vitest";
 import {
   admission,
@@ -38,7 +38,8 @@ import {
 import { aggregate } from "../../../brain-life/qualification-report.mts";
 
 const head = "a".repeat(40);
-const live = ["live", "/private/fiction", head, "/private/quota"];
+// Canonical absolute paths on this platform: a bare "/x" is not one on Windows.
+const live = ["live", resolve("/private/fiction"), head, resolve("/private/quota")];
 function scratch() {
   const dir = mkdtempSync(join(realpathSync(tmpdir()), "fictional-qualification-"));
   onTestFinished(() => rmSync(dir, { force: true, recursive: true }));
@@ -196,8 +197,10 @@ it("holds one scratch lock, binds the guard and refuses forks or repeat reservat
   });
   symlinkSync(root, join(dir, "copy"));
   await expect(exclusive(join(dir, "copy"), false, async () => {})).rejects.toThrow();
-  chmodSync(root, 0o755);
-  await expect(exclusive(root, false, async () => {})).rejects.toThrow();
+  if (process.platform !== "win32") {
+    chmodSync(root, 0o755);
+    await expect(exclusive(root, false, async () => {})).rejects.toThrow();
+  }
 });
 
 it.each(["result", "grade-result"])(

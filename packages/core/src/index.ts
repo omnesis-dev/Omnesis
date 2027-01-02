@@ -440,6 +440,7 @@ export {
   readSecretJsonFileSync,
   SecretFileRootKeyUnavailableError,
   isSecretFileRootKeyUnavailableError,
+  isSecretFileUnreadableNow,
   writeSecretTextFile,
   serializeSecretFileValue,
   writeSecretTextFileSync,
