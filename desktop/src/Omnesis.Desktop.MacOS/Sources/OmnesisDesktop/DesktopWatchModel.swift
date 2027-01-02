@@ -8,7 +8,7 @@ import Omnesis
 /// One watch as its page reads it, with its latest matches, and what the owner does with it there.
 @MainActor @Observable
 final class DesktopWatchModel {
-    enum Change: Equatable { case pause, remove, notify, destination, confirmTask, declineTask }
+    enum Change: Equatable { case pause, restamp, remove, notify, destination, confirmTask, declineTask }
 
     static let step = 25
     /// The most matches the library lists at once.
@@ -104,6 +104,13 @@ final class DesktopWatchModel {
     func setPaused(_ paused: Bool, context: DesktopAPIContext) async throws {
         try await change(.pause, "This watch could not be changed.", context) { client in
             _ = try await client.setWatchPaused(paused, watchId: self.watchId)
+        }
+    }
+
+    /// Accepts what changed under a watch that stopped for it, and lets it go on.
+    func restamp(context: DesktopAPIContext) async throws {
+        try await change(.restamp, "This watch could not be resumed.", context) { client in
+            try await client.restampWatch(watchId: self.watchId)
         }
     }
 

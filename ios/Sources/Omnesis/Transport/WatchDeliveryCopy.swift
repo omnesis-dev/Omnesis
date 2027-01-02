@@ -249,7 +249,7 @@ func watchFiringEstimateText(_ estimate: WatchFiringEstimate?, locale: Locale = 
 
 /// Whether Omnesis stopped the watch because what it reads changed. An older
 /// gateway names no cause, and says so in the note instead.
-func isDriftedWatch(status: String, stoppedCause: String?, note: String?) -> Bool {
+public func isDriftedWatch(status: String, stoppedCause: String?, note: String?) -> Bool {
     guard status == "paused" else { return false }
     if let stoppedCause { return stoppedCause == "drifted" }
     return note?.hasPrefix("the ontology it reads has changed:") == true || note?.hasPrefix("no longer validates:") == true
@@ -265,7 +265,7 @@ func watchOwnerPausable(_ page: WatchPage) -> Bool {
 }
 
 /// What changed under a drifted watch, one sentence per change, each said once.
-func watchDriftSentences(_ drift: WatchDrift?) -> [String] {
+public func watchDriftSentences(_ drift: WatchDrift?) -> [String] {
     var said: [String] = []
     for sentence in (drift?.changedEntries ?? []).flatMap(driftEntrySentences) where !said.contains(sentence) {
         said.append(sentence)

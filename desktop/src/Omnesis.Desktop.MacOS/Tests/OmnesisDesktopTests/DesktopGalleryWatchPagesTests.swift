@@ -149,6 +149,23 @@ final class DesktopGalleryWatchPagesTests: XCTestCase {
         }
     }
 
+    func testOneWhoseSourceChanged() async throws {
+        try await photographOne("drifted", [Self.page: Fixtures.drifted()]) { page, _ in
+            try await page.shows(id: "watch-drift-resume")
+            try await page.hides("Open the Web Page")
+        }
+        try await photographOne("drifted-resumed", [Self.page: Fixtures.drifted()]) { page, library in
+            library.answer("POST " + Fixtures.path + "/restamp", .json("{}"))
+            library.answer(Self.page, Fixtures.detail())
+            try await page.press("watch-drift-resume")
+            try await page.shows(id: "watch-pause")
+            XCTAssertTrue(library.wasAsked("POST " + Fixtures.path + "/restamp"))
+        }
+        try await photographOne("drifted-gone", [Self.page: Fixtures.drifted(validates: false)]) { page, _ in
+            try await page.shows(id: "watch-repair")
+        }
+    }
+
     func testOneThatCannotBeRead() async throws {
         let gone = [Self.page: PortalFixture.Reply.status(404), Self.page + "/firings": .status(404)]
         try await photograph("one-gone", gone) { page, _ in

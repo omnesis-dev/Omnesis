@@ -20,6 +20,8 @@ struct DesktopWatchSummary: Identifiable, Equatable {
     var status = ""
     var pausedBy: String?
     var needsYou = false
+    /// Whether it stopped because what it reads changed, rather than because checking it failed.
+    var drifted = false
     var matches = 0
     var keeper: Keeper?
 
@@ -34,6 +36,7 @@ struct DesktopWatchSummary: Identifiable, Equatable {
         status = watch.status
         pausedBy = watch.pausedBy
         needsYou = watch.awaitingTaskConfirmation == true || watch.instructionsChange != nil
+        drifted = isDriftedWatch(status: watch.status, stoppedCause: watch.stoppedCause, note: watch.note)
         matches = watch.firings
         keeper = Self.keeper(watch.externalAgent, watch.disclosure)
     }
@@ -44,6 +47,7 @@ struct DesktopWatchSummary: Identifiable, Equatable {
         status = watch.status
         pausedBy = watch.pausedBy
         needsYou = watch.awaitingTaskConfirmation == true
+        drifted = isDriftedWatch(status: watch.status, stoppedCause: watch.stoppedCause, note: watch.note)
         keeper = Self.keeper(watch.externalAgent, watch.disclosure)
     }
 
@@ -74,7 +78,7 @@ struct DesktopWatchSummary: Identifiable, Equatable {
 
     /// A watch that runs needs no word for it.
     func badge(_ features: DesktopApprovalFeatures) -> (DesktopStatusKind, String)? {
-        if needsYou { return (.attention, "Needs you") }
+        if needsYou || (drifted && stopped(features)) { return (.attention, "Needs you") }
         switch status {
         case "active", "": return nil
         case "paused":
