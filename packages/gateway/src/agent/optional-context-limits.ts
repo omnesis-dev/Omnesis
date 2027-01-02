@@ -24,25 +24,25 @@ const supplied: Limit[] = [
   words(/stick to|limit yourself to/u, /here|below|above/u),
   words(
     /uniquement|seulement|exclusivement|limite-toi|limitez-vous|tenez-vous-en|tiens-t'en|(?:t'|vous )en tenant|te limitant/u,
-    /(?:^ (?:(?:à partir de|d'après|selon|sur) )?(?:le |l')|ce |cet |du )(?:(?:seul )?texte|message|passage|extrait)|ce que (?:je|j')\s?(?:viens de|vous donne|ai écrit|fournis)|ce qu'\p{L}+ vient d'écrire/u,
+    /(?:^ (?:(?:à partir de|d'après|selon|sur) )?(?:le |l')|ce |cet |cette |du )(?:(?:seul )?texte|message|passage|extrait|phrase)|la phrase (?:suivante|fournie|ci-dessous)|ce que (?:je|j')\s?(?:viens de|vous donne|ai écrit|fournis)|ce qu'\p{L}+ vient d'écrire/u,
   ),
   words(
     /s[oó]lo|só|solamente|apenas|[uú]nicamente|exclusiv[ae]mente|somente|soltanto|limítate|attieniti/u,
-    /(?:d?est[ae]|quest[oa]|el siguiente|il seguente) (?:mensajes?|mensagem|messaggio|texto|testo|passagem)|lo que (?:escribo|puse|he escrito) aqu[ií]|qui sotto|quello che ti (?:mando|scrivo)|(?:texto|material) (?:abaixo|aquí)/u,
+    /(?:d?est[ae]|quest[oa]|(?:el|la) siguiente|(?:il|la) seguente) (?:mensajes?|mensagem|messaggio|texto|testo|passagem|trecho|frase|oración)|lo que (?:escribo|puse|he escrito) aqu[ií]|qui sotto|quello che ti (?:mando|scrivo)|(?:texto|material|trecho|frase) (?:abaixo|aquí|a seguir)/u,
   ),
   words(/el siguiente|esta|este/u, /como única fuente/u),
   words(/único (?:trecho|texto|fragmento)/u, /(?:considerar|utilizar|usar)/u),
   words(
     /nur|ausschließlich|ausschliesslich|allein|alleen|uitsluitend|enkel/u,
-    /(?:dies(?:e|em|es|er|en)|dit|deze|^ (?:auf |anhand |aus )?(?:d(?:e|er|en|em|as)|het)|(?:d(?:e|er|en|em|as)|het) (?:folgend\p{L}*|volgende)) (?:(?:folgend\p{L}*|volgende) )?(?:text(?:es|s)?|nachricht|abschnitt|satz|bericht|tekst|woorden)|wat hier staat/u,
+    /(?:dies(?:e|em|es|er|en)|dit|deze|^ (?:auf |anhand |aus )?(?:d(?:e|er|en|em|as)|het)|(?:d(?:e|er|en|em|as)|het) (?:folgend\p{L}*|volgende)) (?:(?:folgend\p{L}*|volgende) )?(?:text(?:es|s)?|nachricht|abschnitt|satz|bericht|tekst|woorden)|(?:deze|de volgende) zin|de zin (?:hieronder|hierboven)|wat hier staat/u,
   ),
   words(
     /μόνο|αποκλειστικά/u,
-    /(?:^ (?:από )?(?:το|στο) |(?:αυτό το|στο|το) παρακάτω |αυτό το )(?:μήνυμα|κείμενο)|αυτού του (?:μηνύματος|κειμένου)|που παραθέτω/u,
+    /(?:^ (?:από )?(?:το|στο) |(?:αυτό το|στο|το) παρακάτω |αυτό το )(?:μήνυμα|κείμενο)|αυτού του (?:μηνύματος|κειμένου)|(?:αυτή(?:ν)? την|σ?την (?:εξής|παρακάτω|ακόλουθη)) πρόταση|που παραθέτω/u,
   ),
   words(
     /только|исключительно/u,
-    /(?:это[тмгу]?|этого|следующ\p{L}*) (?:сообщени[еяию]|текст[аеу]?)/u,
+    /(?:это(?:т|го|м|му)?|следующ\p{L}*) (?:сообщени[еяию]|текст[аеу]?|предложени[еяию])/u,
   ),
 ];
 
@@ -91,11 +91,11 @@ const exclude: Limit[] = [
   ),
   words(
     /no (?:recurras|tengas en cuenta|utilices|uses|emplees|consultes)|sin|deja de lado|prescinde de|ignora/u,
-    /(?:sobre|de) m[ií]|(?:datos?|información) personal(?:es)?|(?:mi|mis) (?:perfil|datos|historial|archivos)|nuestras conversaciones|memoria/u,
+    /(?:sobre|de) m[ií]|(?:datos?|información) personal(?:es)?|(?:mi|mis) (?:perfil|datos|historial|archivos|recuerdos|vida personal)|nuestras conversaciones|memoria/u,
   ),
   words(
     /sem|não (?:considere|use|utilize|aproveite|consulte)|deixe|desconsidere|ignore/u,
-    /(?:sobre|de) mim|informações pessoais|(?:meu|minha|meus|minhas|nossas) (?:perfil|histórico|dados|informações|conversas)|memória/u,
+    /(?:sobre|de) mim|informações pessoais|(?:dado|informação|dados|informações) (?:meu|minha)s?|(?:meu|minha|meus|minhas|nossas) (?:perfil|histórico|dados|informações|conversas)|memória/u,
   ),
   words(
     /senza|non (?:prendere|tenere|usare|utilizzare|considerare|attingere|servirti)|ignora|escludi|metti da parte/u,
@@ -111,7 +111,7 @@ const exclude: Limit[] = [
     /persoonlijke gegevens|persoonsgegevens|(?:over|van) mij|mijn (?:profiel|gegevens|geschiedenis)|(?:onze|eerdere) (?:oude |vorige )?(?:gesprekken|chats)/u,
   ),
   words(
-    /χωρίς|μην? (?:χρησιμοποι\p{L}*|λάβεις|συμβουλευτείς|βασιστείς)|αγνόησε|άφησε στην άκρη/u,
+    /χωρίς|μην? (?:(?:χρησιμοποι|αξιοποι)\p{L}*|λάβεις|συμβουλευτείς|βασιστείς)|αγνόησε|άφησε στην άκρη/u,
     /προσωπικ\p{L}*|για (?:ε)?μένα|(?:αρχεία|προφίλ|δεδομένα) μου|συζητήσεις μας|(?:παλιές |προηγούμενες )(?:μας )?συνομιλίες/u,
   ),
   words(
@@ -125,7 +125,7 @@ const exclude: Limit[] = [
 const eastAsian: Limit[] = [
   [
     /只(?:能|要|可|允许)?(?:依据|根据|用|使用|参考|看|按|基于|从)/gu,
-    /^(?:我(?:现在)?(?:发的|提供的|给出的))?(?:(?:本条?|这[条段份个篇]?|以下|下面的?)(?:消息|信息|文本|内容|文字|材料)|条件|原文)/u,
+    /^(?:我(?:现在)?(?:发的|提供的|给出的))?(?:(?:本条?|这[条段份个篇]?|以下这?|下面(?:的|这)?)(?:消息|信息|文本|内容|文字|材料|句子|句话)|条件|原文)/u,
   ],
   [
     /(?:不要|请勿|别|禁止|不)(?:使用|用|依据|参考|利用|引入|查询|读取|查看|考虑|调取)|忽略|撇开/gu,
@@ -133,7 +133,7 @@ const eastAsian: Limit[] = [
   ],
   [/(?:你记得的|关于我的)/gu, /放在一边|忽略/u],
   [
-    /(?:この|以下の|次の|ここに書いた)(?:メッセージ|文章|文面|本文|テキスト|一文|予定)/gu,
+    /(?:この|以下の|次の|ここに書いた)(?:メッセージ|文章|文面|本文|テキスト|一文|文|予定)/gu,
     /^(?:に(?:ある|書いてある|書かれた)(?:情報|こと|内容)|の内容)?(?:だけ|のみ)(?:で|を|に|から|使|見)/u,
   ],
   [

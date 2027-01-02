@@ -37,7 +37,7 @@ export function withoutOwnerContext(message: string) {
   // Find the source first so "only the time" cannot reach across a
   // sentence to an unrelated "this message". Check both word orders.
   for (const scope of text.matchAll(
-    /(?<!\p{L})(?:(?:this|my current) (?:chat|conversation|message)|the (?:supplied|provided|attached|following|given) (?:material|information|data|notes)|(?:this |the (?:(?:following|supplied|given|pasted|provided|attached) )?)(?:text|message|prompt|passage|excerpt|paragraph|input|note)|(?:the )?(?:text|message|paragraph|passage|excerpt|note) (?:itself|below|above|here)|(?:what|the (?:facts|details|information|data|words|material|notes|context|text|content|evidence)(?: that)?) i(?:'ve| have)? (?:just )?(?:wrote|written|pasted|provided|sent|included|given|give|provide)(?: here| below| above)?)(?!\p{L})/gu,
+    /(?<!\p{L})(?:(?:this|my current) (?:chat|conversation|message)|the (?:supplied|provided|attached|following|given) (?:material|information|data|notes)|(?:this|the (?:following|supplied|given|pasted|provided|attached)) sentence|(?:this |the (?:(?:following|supplied|given|pasted|provided|attached) )?)(?:text|message|prompt|passage|excerpt|paragraph|input|note)|(?:the )?(?:text|message|paragraph|sentence|passage|excerpt|note) (?:itself|below|above|here)|(?:what|the (?:facts|details|information|data|words|material|notes|context|text|content|evidence)(?: that)?) i(?:'ve| have)? (?:just )?(?:wrote|written|pasted|provided|sent|included|given|give|provide)(?: here| below| above)?)(?!\p{L})/gu,
   )) {
     const before = text.slice(Math.max(0, scope.index - 96), scope.index);
     const end = scope.index + scope[0].length;
