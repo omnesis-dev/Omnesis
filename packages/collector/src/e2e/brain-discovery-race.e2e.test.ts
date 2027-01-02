@@ -210,7 +210,7 @@ async function verifyReply(timing: "worth verdict" | "source review", edited = f
     const edit = calls.findIndex(
       (step) =>
         step.tool === "knowledge_edit" &&
-        step.result.kind === "structured" &&
+        step.result?.kind === "structured" &&
         z.object({ id: z.literal(page) }).safeParse(step.args.node).success,
     );
     expect(edit).toBeGreaterThan(0);
@@ -219,7 +219,7 @@ async function verifyReply(timing: "worth verdict" | "source review", edited = f
       .findLastIndex((step) => step.tool === "knowledge_next_frontier");
     expect(start).toBeGreaterThanOrEqual(0);
     const reads = calls.slice(start, edit);
-    expect(reads.filter((step) => step.result.kind === "structured")).toEqual(
+    expect(reads.filter((step) => step.result?.kind === "structured")).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
           tool: "knowledge_fetch",
