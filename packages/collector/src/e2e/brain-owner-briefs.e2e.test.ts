@@ -120,6 +120,7 @@ async function deliverDiary() {
 }
 
 const query = "When do I collect the copper plates?";
+const suppliedOnly = "Use only the details in this message. " + query;
 const confirmation = "The collection is scheduled for Monday.";
 const earlierBooking = "The collection is scheduled for Sunday.";
 const tomorrow = "When do I collect the copper plates tomorrow?";
@@ -180,9 +181,11 @@ async function ownerRequest(question = query) {
   const conversation: ConversationDto & { lastTurnFailure?: { code: string } } =
     await bench.obs.conversation(id);
   expect(conversation.lastTurnFailure?.code, delivery()).toBeUndefined();
-  // Language practice needs no lookup. For factual questions, check
-  // the originals even when the opening prompt already has an OPEN row.
-  if (!question.startsWith(greeting)) {
+  // The scripted model does not search for language practice or when
+  // asked to use only the message. Ordinary questions still require it.
+  if (question.startsWith(greeting) || question === suppliedOnly) {
+    expect(request.emitted.kind).toBe("final");
+  } else {
     expect(request.emitted).toMatchObject({ kind: "tool", name: "search_many" });
     expect(
       conversation.messages.flatMap((m) => m.parts).find((p) => p.kind === "tool_result")?.result,
@@ -220,6 +223,7 @@ beforeAll(async () => {
     },
     agent: {
       behaviors: [
+        { messageContains: suppliedOnly, plan: { calls: [], finalText: "No time given." } },
         { messageContains: query, plan: confirmBooking },
         { messageContains: tomorrow, plan: confirmBooking },
         { messageContains: decisionQuestion, plan: confirmDecision },
@@ -557,10 +561,14 @@ it("previews both local horizons and shows exactly the context dispatched for th
 
     // Even the same owner, token and conversation in a different login must
     // not consume the request. That turn has deliberately different context.
-    const foreign = await submit(other, "foreign", greeting + "? Only use this message.");
+    const foreign = await submit(
+      other,
+      "foreign",
+      greeting + "? Use only the facts in this message.",
+    );
     expect(foreign.systemPrompt).not.toContain("## Brain highlights");
     await bench.drainUntilQuiet({ includeUpcoming: false });
-    const question = greeting + "? A short lesson, please.";
+    const question = greeting + "? Without using tools, use my current context for a short lesson.";
     const wire = await submit(owner, "mine", question);
     const result = (await Promise.all(captures)).find((item) => item.status !== "busy");
     if (result?.status !== "ready") throw new Error(result?.status ?? "Missing capture");
@@ -610,11 +618,13 @@ it("refreshes the same conversation on edit, local day and week, completion and 
   expect(initial).not.toContain(later);
   // A one-turn request to use only the supplied material must suppress
   // even an eligible task. The next turn still gets the live version.
-  const bare = await ask("Only use this message.");
-  expect(bare).not.toContain(draft);
-  expect(bare).not.toContain("loop:" + first);
-  expect(bare).not.toContain("## Brain highlights");
-  await finishChat("Only use this message.");
+  for (const limit of ["Only use this message.", "只根据这条消息作答。"]) {
+    const bare = await ask(limit);
+    expect(bare).not.toContain(draft);
+    expect(bare).not.toContain("loop:" + first);
+    expect(bare).not.toContain("## Brain highlights");
+    await finishChat(limit);
+  }
   await update(first, { action: "edit", title: revised });
   const second = await ask("second");
   expect(second).toContain(revised);
@@ -656,6 +666,14 @@ it("refreshes the same conversation on edit, local day and week, completion and 
     expect(cited.all(chatId)).toEqual([{ id: expected }]);
     return prompt;
   }
+  // The same question is eligible to open an original immediately below.
+  // The supplied-material limit must prevent even that automatic passage.
+  const limited = await ownerRequest(suppliedOnly);
+  expect(limited.prompt).not.toContain(highlightsHeader);
+  expect(limited.prompt).not.toContain("## Open originals");
+  expect(limited.prompt).not.toContain(pickup);
+  expect(limited.prompt).not.toContain("by the west lift");
+  await bench.drainUntilQuiet({ includeUpcoming: false });
   const prior = await booking(query, "earlier-plates");
   expect(prior).toContain("by the west lift");
   expect(prior).not.toContain("Requested date");
@@ -752,5 +770,5 @@ it("refreshes the same conversation on edit, local day and week, completion and 
   expect(after).not.toContain("## Brain highlights");
   expect(
     bench.conversationCalls.slice(turnStart).filter((c) => c.context.message.includes(greeting)),
-  ).toHaveLength(12);
+  ).toHaveLength(13);
 }, 180_000);

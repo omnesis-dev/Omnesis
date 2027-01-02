@@ -1966,9 +1966,12 @@ for live outside information stops at the limits of the indexed records.
 
 ### Keeping automatic context out of a turn
 
-When the gateway recognizes “Only use this message”, “Use only the
-workshop wiki page” or “Don’t open the originals”, it omits the
-automatic profile, page suggestions, overview,
+A request to answer from memory without tools can still use the context
+assembled before the first model call. To skip optional reads for one
+owner turn, include the words `Memory off` in that message. The gateway
+also recognizes common limits such as “Use only the facts in this
+message”, “Use only the workshop wiki page” or “Don’t open the originals”.
+In these cases it omits the automatic profile, page suggestions, overview,
 highlights, reopened originals and live task, note or morning brief
 attachment for that owner turn. It learns no repeat shortcut from the
 exchange. The next ordinary question is eligible again. Recognition uses
