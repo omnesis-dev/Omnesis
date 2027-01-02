@@ -71,3 +71,51 @@ export function resolvePersonDocIds(
     .all(...(personIds as string[]), ...((roles ?? []) as string[]));
   return rows.map((r) => r.document_id);
 }
+
+/** One `from:`/`to:`/`with:` filter: the canonical people its refs resolved to, and its roles. */
+export interface PersonFilterBucket {
+  personIds: readonly string[];
+  roles?: readonly string[] | undefined;
+}
+
+/**
+ * What a search's person filters restrict it to. `emptyBucket` names the first
+ * filter whose people have no documents in its roles, which is why
+ * `documentIds` is empty; it is `null` when the filters each matched something
+ * (and `documentIds` is then their intersection, possibly empty).
+ */
+export interface PersonFilterDocuments {
+  documentIds: string[];
+  emptyBucket: number | null;
+}
+
+/**
+ * The documents every bucket matches: each bucket resolved with
+ * {@link resolvePersonDocIds}, then intersected in order. The walk stops at the
+ * first bucket with no documents, or as soon as the intersection is empty.
+ * The order is the first bucket's, narrowed by each later one.
+ *
+ * A person can be on a large share of the corpus, so the read and the
+ * intersection run together, on a read worker for the gateway (see
+ * `SEARCH_FILTER_READS`), and only the documents every filter admits cross
+ * back to the thread that asked.
+ */
+export function personFilterDocumentIds(
+  gatewayDb: Db,
+  buckets: readonly PersonFilterBucket[],
+): PersonFilterDocuments {
+  let intersection: Set<string> | undefined;
+  for (let i = 0; i < buckets.length; i++) {
+    const docIds = resolvePersonDocIds(gatewayDb, buckets[i].personIds, buckets[i].roles);
+    if (docIds.length === 0) return { documentIds: [], emptyBucket: i };
+    if (intersection === undefined) {
+      intersection = new Set(docIds);
+    } else {
+      const next = new Set<string>();
+      for (const id of docIds) if (intersection.has(id)) next.add(id);
+      intersection = next;
+      if (intersection.size === 0) return { documentIds: [], emptyBucket: null };
+    }
+  }
+  return { documentIds: intersection ? [...intersection] : [], emptyBucket: null };
+}
