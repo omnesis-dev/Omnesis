@@ -5,7 +5,8 @@
  * Targeted wiki edits end to end: a maintenance run enriches an existing page
  * with `knowledge_edit` (one section replaced, one sentence changed) instead of
  * resending it, and every refusal arm — no editing read, a missing heading, a
- * removed claim without removal intent, a new reference at a stale version — is a
+ * removed claim without removal intent, a new reference at a stale version,
+ * or a replacement missing its claim tags — is a
  * tool error that leaves the page untouched.
  *
  * Fixture data is invented — no corpus content.
@@ -255,6 +256,8 @@ function refusalArm(item: PuppetKnowledgeItem, steps: readonly ToolStep[]) {
       ],
       { inputVersions: { [`source:${supportId}`]: "not-the-read-version" } },
     );
+  if (refused.length === 4)
+    return edit([{ op: "replace_claim", claimId: "labels", markdown: NEW_LABEL }]);
   return null;
 }
 
@@ -381,12 +384,15 @@ it("enriches an existing page with targeted edits and refuses each unsafe edit",
 
   // Every refusal arm is a structured tool error, in order, then one edit lands.
   const tools = await bench.obs.executedTools(editRun!);
-  const reads = tools
-    .filter((step) => step.tool === "knowledge_fetch")
-    .map((step) => structuredData(step.result))
-    .filter((data) => data?.id === pageId && data.revision === 1);
+  const reads = tools.filter((step) => {
+    if (step.tool !== "knowledge_fetch") return false;
+    const data = structuredData(step.result);
+    return data?.id === pageId && data.revision === 1;
+  });
   expect(reads.length).toBeGreaterThanOrEqual(2);
-  for (const read of reads) {
+  expect(reads.filter((step) => step.args.editing === true)).toHaveLength(1);
+  for (const step of reads) {
+    const read = structuredData(step.result);
     expect(read).toHaveProperty("markdown", expect.stringContaining(OLD_LABEL));
     expect(read).not.toHaveProperty("plainText");
   }
@@ -419,9 +425,16 @@ it("enriches an existing page with targeted edits and refuses each unsafe edit",
   const edits = tools.filter((step) => step.tool === "knowledge_edit");
   expect(edits[0]!.args).toMatchObject({ id: pageId, expectedRevision: 1 });
   expect(edits[0]!.args).not.toHaveProperty("node");
-  expect(edits[4]!.args).toHaveProperty("node.id", pageId);
+  expect(edits[5]!.args).toHaveProperty("node.id", pageId);
   expect(edits.map((step) => (step.result?.kind === "error" ? step.result.code : "saved"))).toEqual(
-    ["revision_conflict", "edit_target_not_found", "claim_invalid", "revision_conflict", "saved"],
+    [
+      "revision_conflict",
+      "edit_target_not_found",
+      "claim_invalid",
+      "revision_conflict",
+      "edit_invalid",
+      "saved",
+    ],
   );
   expect(edits[0]!.result).toMatchObject({
     message: expect.stringContaining("knowledge_fetch({id, editing:true})"),
@@ -440,6 +453,9 @@ it("enriches an existing page with targeted edits and refuses each unsafe edit",
     message: expect.stringContaining(`Stale dependency version for "source:${supportId}"`),
   });
   expect(edits[4]!.result).toMatchObject({
+    message: expect.stringMatching(/<claim id="labels" refs=.*without fetching the page again/),
+  });
+  expect(edits[5]!.result).toMatchObject({
     kind: "structured",
     data: {
       node: { id: pageId, revision: 2 },
@@ -451,7 +467,7 @@ it("enriches an existing page with targeted edits and refuses each unsafe edit",
     },
   });
   // A receipt, not the page.
-  expect(JSON.stringify(edits[4]!.result)).not.toContain(ENRICHED_TOOLS);
+  expect(JSON.stringify(edits[5]!.result)).not.toContain(ENRICHED_TOOLS);
 
   // The review the edit settled is complete, as after a full knowledge_save.
   expect(
@@ -469,6 +485,7 @@ it("enriches an existing page with targeted edits and refuses each unsafe edit",
   );
   expect(log).toContain(`Wiki edit refused on ${pageId} (edit_target_not_found): replace_section`);
   expect(log).toContain(`Wiki edit refused on ${pageId} (claim_invalid): delete_section`);
+  expect(log).toContain(`Wiki edit refused on ${pageId} (edit_invalid): replace_claim`);
   expect(log).toContain(`Wiki write via knowledge_save on ${pageId}: r0→r1`);
   expect(log).not.toContain(ENRICHED_TOOLS);
 }, 300_000);

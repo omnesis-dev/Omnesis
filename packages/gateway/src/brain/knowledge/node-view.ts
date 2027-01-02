@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { ClaimMarkupError, parseClaimMarkup } from "./claims.js";
 import type { KnowledgeClaim, KnowledgeNode, KnowledgeReviewMetadata } from "./types.js";
 
 /** Review metadata the Brain may set on knowledge_save. Everything else is system-owned. */
@@ -90,6 +91,44 @@ export function knowledgeNodeView(
         witnessRefs: claim.witnessRefs,
         meaningRevision: claim.meaningRevision,
       })),
+    },
+  };
+}
+
+const TEXT_IN_MARKDOWN =
+  " Read each claim's text in the tagged markdown by id, including any nested claims.";
+
+function canOmitClaimText(view: KnowledgeNodeView) {
+  const { claims } = view.readOnly;
+  if (claims.reduce((n, claim) => n + claim.text.length, 0) <= TEXT_IN_MARKDOWN.length)
+    return false;
+  try {
+    const tagged = parseClaimMarkup(view.markdown).claims;
+    // Both lists are in opening-tag order. Leave older or inconsistent
+    // snapshots intact if any text cannot be recovered exactly.
+    return (
+      tagged.length === claims.length &&
+      tagged.every((tag, i) => {
+        const claim = claims[i]!;
+        return tag.id === claim.id && tag.parentId === claim.parentId && tag.text === claim.text;
+      })
+    );
+  } catch (error) {
+    if (error instanceof ClaimMarkupError) return false;
+    throw error;
+  }
+}
+
+/** Only the editing reply can fold exact copies of the markup into one.
+ * A continuation supplies the decision bound to this exact serialized view. */
+export function compactEditingView(view: KnowledgeNodeView, compact = canOmitClaimText(view)) {
+  if (!compact) return view;
+  return {
+    ...view,
+    readOnly: {
+      ...view.readOnly,
+      note: view.readOnly.note + TEXT_IN_MARKDOWN,
+      claims: view.readOnly.claims.map(({ text: _text, ...state }) => state),
     },
   };
 }

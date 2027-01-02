@@ -494,3 +494,17 @@ it("replaces exactly one tagged claim and rejects a missing id, renaming, siblin
   for (const markdown of [child, replacement + child, old])
     expect(refusal(body, { ...edit, markdown }).code).toBe("edit_invalid");
 });
+
+it("points a rejected replacement at its own wrapper, without repeating the page", () => {
+  const body = '<claim id="hue" refs="source:sample">Indigo</claim>';
+  const op = { op: "replace_claim" as const, claimId: "hue", markdown: "Scarlet" };
+  const first = { op: "replace_text" as const, old: "Indigo", new: "Ochre" };
+  for (const markdown of ["Scarlet", body + "\n", '<claim id="hue" refs="source:sample">Red']) {
+    const error = refusal(body, first, { ...op, markdown });
+    expect(error.code).toBe("edit_invalid");
+    expect(error.message).toContain("edits[1] (replace_claim)");
+    expect(error.message).toContain('<claim id="hue" refs=');
+    expect(error.message).toContain("</claim>");
+    expect(error.message).not.toMatch(/Indigo|Scarlet|Ochre|source:sample/);
+  }
+});

@@ -17,6 +17,7 @@ import {
 import { createKnowledgeWorkTables } from "./work-schema.js";
 import { KnowledgeService } from "./service.js";
 import { KnowledgeDependencyReceipts } from "./dependency-receipts.js";
+import { knowledgeNodeView } from "./node-view.js";
 import { buildKnowledgeTools } from "./tools.js";
 import { directKnowledgeGate } from "./writer.js";
 import type { Logger, ToolResult } from "@omnesis/core";
@@ -741,6 +742,57 @@ it("reuses exact checks across retries without replaying raw verdicts or crossin
   expect(checked.filter((c) => c.includes("25 credits"))).toHaveLength(2);
 });
 
+it.each(["wiki", "root"] as const)(
+  "fits a long tagged %s in one reply without losing support or granting early reads",
+  async (kind) => {
+    const nested = '<claim id="limit" refs="source:doc-c source:doc-b">Except in winter.</claim>';
+    const page = PAGE.replace(
+      "Three raised beds",
+      "Mulch and water. ".repeat(330) + nested + " Three raised beds",
+    );
+    seed("beds", page, kind);
+    const complete = knowledgeNodeView(service.fetch("beds", true)!);
+    const maxCharacters = 12_000;
+    expect(JSON.stringify(complete).length).toBeGreaterThan(maxCharacters);
+    const receipts = new KnowledgeDependencyReceipts();
+    const entries = buildKnowledgeTools(service, { runId: "run", dependencyReceipts: receipts });
+    const fetch = entries.find((tool) => tool.name === "knowledge_fetch")!;
+    const staged: Array<{ data: object; commit: () => void }> = [];
+    const read = (limit: number) =>
+      fetch.invoke(
+        { id: "beds", editing: true },
+        {
+          ...invocation,
+          structuredReadDelivery: {
+            maxCharacters: limit,
+            stage: (data, commit) => staged.push({ data, commit }),
+          },
+        },
+      );
+    const reply = await read(maxCharacters);
+    if (reply.kind !== "structured") throw Error("Expected a page");
+    expect(staged[0]!.data).toBe(reply.data);
+    expect(JSON.stringify(reply).length).toBeLessThanOrEqual(maxCharacters);
+    expect(reply.data).toEqual({
+      ...complete,
+      readOnly: {
+        ...complete.readOnly,
+        note: expect.stringContaining("tagged markdown"),
+        claims: complete.readOnly.claims.map(({ text: _text, ...state }) => state),
+      },
+    });
+    expect(receipts.editingRead("beds")).toBeUndefined();
+    expect(receipts.hasRead("wiki:beds#claim:limit")).toBe(false);
+    staged[0]!.commit();
+    expect(receipts.editingRead("beds")?.markdown).toBe(page);
+    expect(receipts.hasRead("wiki:beds#claim:limit")).toBe(true);
+    expect(receipts.hasRead("source:doc-a")).toBe(false);
+    expect(await read(Infinity)).toEqual(reply);
+    const plain = await call(entries, "knowledge_fetch", { id: "beds" });
+    expect(plain).toMatchObject({ data: { readOnly: { claims: complete.readOnly.claims } } });
+  },
+);
+
 it("binds editing and citation receipts to a contiguous, delivered page, even across escaped UTF-16", async () => {
   const dependencyReceipts = new KnowledgeDependencyReceipts();
   const page = PAGE.replace("Three raised beds", '"🌳"\\'.repeat(1200) + "Three raised beds");
@@ -792,6 +844,7 @@ it("binds editing and citation receipts to a contiguous, delivered page, even ac
   expect(cursor).toBeNull();
   expect(JSON.parse(value).markdown).toBe(page);
   expect(JSON.parse(value)).not.toHaveProperty("plainText");
+  expect(JSON.parse(value).readOnly.claims[1]).not.toHaveProperty("text");
   expect(dependencyReceipts.editingRead("orchard")?.markdown).toBe(page);
   expect(dependencyReceipts.hasRead("wiki:orchard#claim:beds")).toBe(true);
   expect(await get(next)).toMatchObject({ kind: "error" });
