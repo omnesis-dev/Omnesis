@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { SyncError } from "@omnesis/types";
+import { isoTime } from "./values.js";
 import type { FetchLike } from "./tokens.js";
 
 export const PORTABILITY_API = "https://dataportability.googleapis.com/v1";
@@ -9,7 +10,26 @@ export const PORTABILITY_API = "https://dataportability.googleapis.com/v1";
 /** How long after a refused request another may be tried, when Google gives no time. */
 const DEFAULT_EXPORT_SPACING_MS = 24 * 60 * 60 * 1000;
 
-type ArchiveState = "IN_PROGRESS" | "COMPLETE" | "FAILED" | "CANCELLED";
+/**
+ * Where a job stands. `GONE` is this client's own: Google no longer knows the
+ * job, as after its archive is cleaned up or the access behind it is removed.
+ * `UNKNOWN` is a state Google names that this version does not.
+ */
+type ArchiveState = "IN_PROGRESS" | "COMPLETE" | "FAILED" | "CANCELLED" | "GONE" | "UNKNOWN";
+
+const REPORTED_STATES: ReadonlySet<string> = new Set([
+  "IN_PROGRESS",
+  "COMPLETE",
+  "FAILED",
+  "CANCELLED",
+] satisfies ArchiveState[]);
+
+/** Google's reasons for a refusal that is about the Cloud project, not the owner's choice. */
+const PROJECT_REASONS: ReadonlySet<string> = new Set([
+  "SERVICE_DISABLED",
+  "BILLING_DISABLED",
+  "CONSUMER_INVALID",
+]);
 
 export interface ArchiveJobState {
   state: ArchiveState;
@@ -67,6 +87,20 @@ function errorMetadata(body: GoogleErrorBody, key: string): string | undefined {
     if (typeof value === "string") return value;
   }
   return undefined;
+}
+
+/** A 403 that says the owner did not share something, as opposed to the project being refused. */
+function notShared({ status, body }: ApiResult): boolean {
+  return (
+    status === 403 &&
+    body.error?.status === "PERMISSION_DENIED" &&
+    !PROJECT_REASONS.has(errorReason(body) ?? "")
+  );
+}
+
+/** An answer about one job that asking again will not change. */
+function jobRefused(result: ApiResult): boolean {
+  return [400, 404, 409, 410].includes(result.status) || notShared(result);
 }
 
 /**
@@ -129,7 +163,8 @@ export class PortabilityClient {
       return new SyncError(
         "permission",
         `Google did not allow ${doing}.${said} Check that the Data Portability API is enabled ` +
-          "in your Google Cloud project and that this account is eligible.",
+          "in your Google Cloud project, that the project has an active billing account, and " +
+          "that this account is eligible.",
       );
     }
     if (status === 429) {
@@ -185,9 +220,7 @@ export class PortabilityClient {
     ) {
       return { kind: "too-soon", retryAt: nextAllowed() };
     }
-    if (result.status === 403 && result.body.error?.status === "PERMISSION_DENIED") {
-      return { kind: "not-granted" };
-    }
+    if (notShared(result)) return { kind: "not-granted" };
     throw this.failure(result, `starting the ${resource} export`);
   }
 
@@ -198,26 +231,22 @@ export class PortabilityClient {
       undefined,
       signal,
     );
+    if (jobRefused(result)) return { state: "GONE", urls: [] };
     if (result.status !== 200) throw this.failure(result, "checking an export");
-    const state = result.body.state;
-    if (
-      state !== "IN_PROGRESS" &&
-      state !== "COMPLETE" &&
-      state !== "FAILED" &&
-      state !== "CANCELLED"
-    ) {
-      throw new SyncError("unknown", `Google reported an export state this version does not know.`);
-    }
+    const reported = String(result.body.state);
+    const state = REPORTED_STATES.has(reported) ? (reported as ArchiveState) : "UNKNOWN";
     const urls = Array.isArray(result.body.urls)
       ? result.body.urls.filter((url): url is string => typeof url === "string")
       : [];
-    const exportTime =
-      typeof result.body.exportTime === "string" ? result.body.exportTime : undefined;
+    const exportTime = isoTime(result.body.exportTime);
     return { state, urls, ...(exportTime ? { exportTime } : {}) };
   }
 
-  /** Ask Google to run a failed export again. Returns the new job's id. */
-  async retry(jobId: string, signal?: AbortSignal): Promise<string> {
+  /**
+   * Ask Google to run a failed export again. Returns the new job's id, or
+   * `null` when Google will not run this one again.
+   */
+  async retry(jobId: string, signal?: AbortSignal): Promise<string | null> {
     const result = await this.call(
       "POST",
       `/archiveJobs/${encodeURIComponent(jobId)}:retry`,
@@ -227,6 +256,7 @@ export class PortabilityClient {
     if (result.status === 200 && typeof result.body.archiveJobId === "string") {
       return result.body.archiveJobId;
     }
+    if (jobRefused(result)) return null;
     throw this.failure(result, "retrying an export");
   }
 

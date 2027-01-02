@@ -51,8 +51,8 @@ export const googleActivityCredentialsSpec: ProviderCredentialsSpec = {
   ],
   wizard: {
     intro:
-      "This works only for Google accounts in the European Economic Area (the EU countries, " +
-      "Iceland, Liechtenstein and Norway), Switzerland and the United Kingdom. " +
+      "This works only for Google accounts in the European Union, Switzerland and the " +
+      "United Kingdom. " +
       "To read what Google keeps for your account (your search, YouTube and Maps activity, " +
       "Chrome history and bookmarks, saved places and lists, custom maps, reviews, subscriptions, playlists " +
       "and Play purchases), Omnesis needs a client ID and a client secret from a Google Cloud " +
@@ -79,7 +79,9 @@ export const googleActivityCredentialsSpec: ProviderCredentialsSpec = {
         body:
           "Google requires a billing account on a project before it can use the Data " +
           "Portability API. The API itself has no charge. Open **Billing**, and link a " +
-          "billing account to the project, creating one if you have none.",
+          "billing account to the project, creating one if you have none.\n\n" +
+          "**On a free trial?** Upgrade it to a paid account. Google closes a trial's billing " +
+          "account after 90 days, and this access stops with it.",
         url: "https://console.cloud.google.com/billing",
       },
       {

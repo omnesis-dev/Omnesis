@@ -6,7 +6,15 @@ import { readCsvTable } from "./csv.js";
 import { readKml } from "./kml.js";
 import { withoutSecrets } from "./redact.js";
 import { savedItemId } from "./saved-items.js";
-import { asRecord, contentId, decodeEntities, httpUrl, isoTime, text } from "./values.js";
+import {
+  asRecord,
+  contentId,
+  decodeEntities,
+  httpUrl,
+  isoFromMs,
+  isoTime,
+  text,
+} from "./values.js";
 import type { ActivityEvent } from "./activity.js";
 import type { EntryReader } from "./archive.js";
 import type { StagedRecord } from "./families.js";
@@ -65,25 +73,24 @@ function parse(json: string): unknown {
 }
 
 /**
- * The member that lists the services in the index Google adds to every export.
- * The index describes the export and holds none of the owner's records.
+ * A reader of JSON records, each parsed and handed to `read`; `false` counts it
+ * unreadable. Only records under a member `accepts` knows are read; by default
+ * every member is.
  */
-const EXPORT_INDEX_KEY = "serviceStatus";
-
-/** A reader of JSON records, each parsed and handed to `read`; `false` counts it unreadable. */
 function jsonRecords(
   sink: RecordSink,
-  read: (raw: Record<string, unknown>, key: string | null) => boolean,
+  read: (raw: Record<string, unknown>) => boolean,
+  accepts: (key: string | null) => boolean = () => true,
 ): ExportReader {
   return {
     open: (fileName) =>
       extension(fileName) === "json"
         ? {
             kind: "records",
-            onRecord: (json, key) => {
-              if (key === EXPORT_INDEX_KEY) return;
+            accepts,
+            onRecord: (json) => {
               const raw = asRecord(parse(json));
-              if (!raw || !read(raw, key)) sink.unreadable();
+              if (!raw || !read(raw)) sink.unreadable();
             },
           }
         : null,
@@ -109,14 +116,13 @@ function activityReader({ resource, account, sink }: ReaderContext): ExportReade
  * visits and are passed over.
  */
 function chromeHistoryReader({ resource, account, sink }: ReaderContext): ExportReader {
-  return jsonRecords(sink, (raw, key) => {
-    if (key !== null && key.toLowerCase() !== "browser history") return true;
+  const read = (raw: Record<string, unknown>): boolean => {
     const url = httpUrl(raw.url);
     const micros = Number(raw.time_usec);
     // Chrome's own pages and local files are not web history.
     if (!url) return text(raw.url) !== null;
-    if (!Number.isFinite(micros) || micros <= 0) return false;
-    const time = new Date(Math.round(micros / 1000)).toISOString();
+    const time = micros > 0 ? isoFromMs(Math.round(micros / 1000)) : null;
+    if (!time) return false;
     const title = `Visited ${text(raw.title) ?? url}`;
     const event: ActivityEvent = {
       id: activityId(account, resource, time, title, url),
@@ -131,7 +137,20 @@ function chromeHistoryReader({ resource, account, sink }: ReaderContext): Export
     };
     sink.add(event, time);
     return true;
-  });
+  };
+  return jsonRecords(sink, read, (key) => key === null || key.toLowerCase() === "browser history");
+}
+
+/**
+ * When a bookmark was added. The format counts seconds, but programs that
+ * write it have used milliseconds and microseconds too; only one of the three
+ * readings of a number falls in a plausible year.
+ */
+function bookmarkTime(value: string | null): string | null {
+  let seconds = Number(value);
+  if (!Number.isFinite(seconds) || seconds <= 0) return null;
+  while (seconds > 1e11) seconds /= 1000;
+  return isoFromMs(Math.round(seconds * 1000));
 }
 
 function attribute(attributes: string, name: string): string | null {
@@ -168,7 +187,6 @@ function chromeBookmarksReader({ resource, account, sink }: ReaderContext): Expo
                   const url = httpUrl(attribute(attributes ?? "", "href"));
                   if (!url) continue;
                   const collection = folders.filter(Boolean).join(" / ");
-                  const added = Number(attribute(attributes ?? "", "add_date"));
                   const item: SavedItem = {
                     id: savedItemId(account, resource, collection, url),
                     kind: resource,
@@ -176,10 +194,7 @@ function chromeBookmarksReader({ resource, account, sink }: ReaderContext): Expo
                     title: decodeEntities(inner ?? "").trim() || url,
                     url,
                     note: null,
-                    addedAt:
-                      Number.isFinite(added) && added > 0
-                        ? new Date(added * 1000).toISOString()
-                        : null,
+                    addedAt: bookmarkTime(attribute(attributes ?? "", "add_date")),
                     address: null,
                     latitude: null,
                     longitude: null,
@@ -265,8 +280,7 @@ function placeListReader(
   { resource, account, sink }: ReaderContext,
   keyOf: (place: Place, name: string) => string,
 ): ExportReader {
-  return jsonRecords(sink, (raw, key) => {
-    if (!isFeatureList(key)) return true;
+  const read = (raw: Record<string, unknown>): boolean => {
     const place = readPlace(raw);
     if (place.name === null) return false;
     const item: SavedItem = {
@@ -283,7 +297,8 @@ function placeListReader(
     };
     sink.add(item);
     return true;
-  });
+  };
+  return jsonRecords(sink, read, isFeatureList);
 }
 
 function starredPlacesReader(ctx: ReaderContext): ExportReader {
@@ -367,8 +382,7 @@ function myMapsReader({ resource, account, sink }: ReaderContext): ExportReader 
 const UNNAMED_PLACE = "a place Google no longer names";
 
 function reviewsReader({ account, sink }: ReaderContext): ExportReader {
-  return jsonRecords(sink, (raw, key) => {
-    if (!isFeatureList(key)) return true;
+  const read = (raw: Record<string, unknown>): boolean => {
     const place = readPlace(raw);
     const { properties } = place;
     const stars = coordinate(
@@ -380,8 +394,12 @@ function reviewsReader({ account, sink }: ReaderContext): ExportReader {
       text(properties.review_text);
     if (place.name === null && stars === null && written === null) return false;
     const name = place.name ?? UNNAMED_PLACE;
+    // Nothing but what was written tells two reviews with no place or date apart.
+    const anonymous = place.name === null && place.url === null && place.date === null;
     const review: PlaceReview = {
-      id: contentId(account, "maps_reviews", place.url ?? name, place.date),
+      id: anonymous
+        ? contentId(account, "maps_reviews", name, String(stars ?? ""), written)
+        : contentId(account, "maps_reviews", place.url ?? name, place.date),
       time: place.date,
       place: name,
       address: place.address,
@@ -393,7 +411,8 @@ function reviewsReader({ account, sink }: ReaderContext): ExportReader {
     };
     sink.add(review);
     return true;
-  });
+  };
+  return jsonRecords(sink, read, isFeatureList);
 }
 
 // ── Lists exported as CSV ───────────────────────────────────────────────
@@ -410,7 +429,7 @@ function csvFiles(read: (fileName: string, csv: string) => void): ExportReader["
 function savedCollectionsReader({ resource, account, sink }: ReaderContext): ExportReader {
   return {
     open: csvFiles((fileName, csv) => {
-      const table = readCsvTable(csv);
+      const table = readCsvTable(csv, ["url", "title"]);
       if (!table.columns.includes("url") && !table.columns.includes("title")) {
         sink.unreadable();
         return;
@@ -442,7 +461,7 @@ function savedCollectionsReader({ resource, account, sink }: ReaderContext): Exp
 function youtubeSubscriptionsReader({ resource, account, sink }: ReaderContext): ExportReader {
   return {
     open: csvFiles((_fileName, csv) => {
-      const table = readCsvTable(csv);
+      const table = readCsvTable(csv, ["channel id"]);
       if (!table.columns.includes("channel id")) {
         sink.unreadable();
         return;
@@ -480,7 +499,7 @@ function youtubePlaylistsReader({ resource, account, sink }: ReaderContext): Exp
   const lists: Array<{ name: string; videos: Array<{ id: string; addedAt: string | null }> }> = [];
   return {
     open: csvFiles((fileName, csv) => {
-      const table = readCsvTable(csv);
+      const table = readCsvTable(csv, ["video id", "playlist id"]);
       if (table.columns.includes("video id")) {
         lists.push({
           name: baseName(fileName).replace(/[\s_-]*videos$/iu, ""),

@@ -177,11 +177,10 @@ test("a long day is split into parts that keep every record", () => {
       providerId: "google-activity" as ProviderId,
     },
     activities,
-    truncated: true,
   });
   expect(documents.length).toBeGreaterThan(1);
   expect(documents[0]?.title).toMatch(/\(part 1 of \d+\)$/u);
-  expect(documents[0]?.content).toContain("more than 4000 activities");
+  expect(documents[0]?.content).toContain("**Total:** 4000 activities");
   const total = documents.reduce((sum, doc) => sum + (doc.items?.items.length ?? 0), 0);
   expect(total).toBe(4000);
 });

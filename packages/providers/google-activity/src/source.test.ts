@@ -3,8 +3,10 @@
 
 import { existsSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { gzipSync } from "node:zlib";
 import { afterEach, expect, test } from "vitest";
 import { SyncError } from "@omnesis/types";
+import { ROWS_PER_READ } from "./itemized.js";
 import { PortabilityClient } from "./portability-api.js";
 import { GoogleActivitySource } from "./source.js";
 import { STAGE_CHUNK_EVENTS } from "./staging.js";
@@ -18,6 +20,7 @@ import {
   tempDir,
   writeClient,
   writeTestGrant,
+  zipOf,
 } from "./testing/fakes.js";
 import { AccessTokenSource } from "./tokens.js";
 import type { Resource } from "./resources.js";
@@ -178,7 +181,7 @@ test("a finished export becomes rows and one document per day", async () => {
   expect(done.last.fullReadComplete).toBe(true);
   expect(done.last.progress).toMatchObject({ phase: "incremental", processed: 3 });
   const state = t.cursor().resources.search;
-  expect(state).toMatchObject({ storedThrough: "2026-12-20T12:30:00Z" });
+  expect(state).toMatchObject({ storedThrough: "2026-12-20T12:30:00.000Z" });
   expect(state?.job).toBeUndefined();
   expect(state?.staged).toBeUndefined();
   expect(t.cursor().pendingDocuments).toEqual([]);
@@ -198,7 +201,7 @@ test("the next export starts shortly before the last one ended, a day later", as
   t.advance(HOUR);
   const read = await t.cycle();
   // Current to the moment Google took the export, not to when it was read.
-  expect(read.last.frontier).toEqual({ vouchedThrough: "2026-12-20T12:30:00.000Z" });
+  expect(read.last.frontier).toEqual({ cycleStartedAt: "2026-12-20T12:30:00.000Z" });
 
   // Within the day nothing is asked of Google at all.
   const calls = t.google.calls.length;
@@ -213,7 +216,7 @@ test("the next export starts shortly before the last one ended, a day later", as
   await t.cycle();
   expect(t.google.requests(":initiate")[1]?.body).toEqual({
     resources: ["myactivity.search"],
-    startTime: "2026-12-20T11:30:00.000Z",
+    startTime: "2026-12-13T12:30:00.000Z",
   });
 
   // The overlap delivers a record again, with a new one on the same day.
@@ -227,7 +230,7 @@ test("the next export starts shortly before the last one ended, a day later", as
   );
   t.advance(HOUR);
   const second = await t.cycle();
-  expect(second.last.frontier).toEqual({ vouchedThrough: "2026-12-21T13:00:00.000Z" });
+  expect(second.last.frontier).toEqual({ cycleStartedAt: "2026-12-21T13:00:00.000Z" });
   expect(t.table.rows.size).toBe(2);
   expect(second.documents).toHaveLength(1);
   expect(second.documents[0]?.items?.items).toHaveLength(2);
@@ -243,7 +246,7 @@ test("the source is only as current as the resource read longest ago", async () 
 
   t.google.complete("youtube", [], "2026-12-20T14:00:00Z");
   t.advance(HOUR);
-  expect((await t.cycle()).last.frontier).toEqual({ vouchedThrough: "2026-12-20T12:30:00.000Z" });
+  expect((await t.cycle()).last.frontier).toEqual({ cycleStartedAt: "2026-12-20T12:30:00.000Z" });
 });
 
 test("a failed export is a gap until it is read, and the claim moves once it is", async () => {
@@ -267,7 +270,7 @@ test("a failed export is a gap until it is read, and the claim moves once it is"
   t.google.complete("youtube", [], "2026-12-21T14:30:00Z");
   t.advance(HOUR);
   const read = await t.cycle();
-  expect(read.last.frontier).toEqual({ vouchedThrough: "2026-12-20T12:30:00.000Z" });
+  expect(read.last.frontier).toEqual({ cycleStartedAt: "2026-12-20T12:30:00.000Z" });
   expect(t.cursor().resources.youtube).not.toHaveProperty("lastFailureKind");
 });
 
@@ -278,7 +281,7 @@ test("a resource Google says was never shared is outside the claim", async () =>
   await t.cycle();
   t.google.complete("search", [], "2026-12-20T12:30:00Z");
   t.advance(HOUR);
-  expect((await t.cycle()).last.frontier).toEqual({ vouchedThrough: "2026-12-20T12:30:00.000Z" });
+  expect((await t.cycle()).last.frontier).toEqual({ cycleStartedAt: "2026-12-20T12:30:00.000Z" });
   expect(t.cursor().resources.youtube?.lastFailureKind).toBe("not-shared");
 });
 
@@ -290,7 +293,7 @@ test("an export with no new activity moves the window and writes nothing", async
   const done = await t.cycle();
   expect(done.documents).toEqual([]);
   expect(done.pages.every((page) => page.analytics === undefined)).toBe(true);
-  expect(t.cursor().resources.search).toMatchObject({ storedThrough: "2026-12-20T12:30:00Z" });
+  expect(t.cursor().resources.search).toMatchObject({ storedThrough: "2026-12-20T12:30:00.000Z" });
   expect(done.last.fullReadComplete).toBe(true);
 });
 
@@ -809,7 +812,7 @@ test("a review is one document, and purchases are one document per month", async
   // Purchases can be asked for by time, so the next export starts where this one ended.
   t.advance(24 * HOUR);
   await t.cycle();
-  expect(t.google.jobFor("play_purchases").job.startTime).toBe("2026-12-20T11:31:00.000Z");
+  expect(t.google.jobFor("play_purchases").job.startTime).toBe("2026-12-13T12:31:00.000Z");
   expect(t.google.jobFor("maps_reviews").job.startTime).toBeUndefined();
 });
 
@@ -852,4 +855,344 @@ test("an export of files this version does not know says what it held", async ()
   const done = await t.cycle();
   expect(done.issues[0]?.message).toContain("(it held: Favourites.json, readme.txt)");
   expect(t.cursor().resources.saved_collections?.storedThrough).toBeUndefined();
+});
+
+test("an export Google no longer has is asked for again, and the rest go on", async () => {
+  const t = await setup({ resources: ["search", "youtube"] });
+  await t.cycle();
+  const { id } = t.google.jobFor("search");
+  t.google.jobAnswers.set(id, { status: 404, body: {} });
+  t.google.complete("youtube", [record("2026-12-20T10:00:00Z", "y")], "2026-12-20T12:30:00Z");
+  t.advance(HOUR);
+  const done = await t.cycle();
+  expect(done.issues).toEqual([]);
+  expect(t.table.rows.size).toBe(1);
+  expect(t.cursor().resources.search?.job).toBeUndefined();
+  // Asked for again once Google's spacing allows.
+  t.advance(24 * HOUR);
+  await t.cycle();
+  expect(t.cursor().resources.search?.job?.id).toBe(t.google.jobFor("search").id);
+  expect(t.google.jobFor("search").id).not.toBe(id);
+});
+
+test("an export left longer than Google keeps one is not asked after", async () => {
+  const t = await setup();
+  await t.cycle();
+  t.advance(15 * 24 * HOUR);
+  const polls = t.google.requests("portabilityArchiveState").length;
+  await t.cycle();
+  expect(t.google.requests("portabilityArchiveState")).toHaveLength(polls);
+  expect(t.google.requests(":initiate")).toHaveLength(2);
+});
+
+test("a kind of data Google will not serve does not hold up the others", async () => {
+  const t = await setup({ resources: ["search", "youtube"] });
+  await t.cycle();
+  t.google.jobAnswers.set(t.google.jobFor("search").id, { status: 418, body: {} });
+  t.google.complete("youtube", [record("2026-12-20T10:00:00Z", "y")], "2026-12-20T12:30:00Z");
+  t.advance(HOUR);
+  const failure = await t.cycle().catch((err: unknown) => err);
+  expect((failure as SyncError).message).toContain("418");
+  expect(t.table.rows.size).toBe(1);
+  expect(t.cursor().resources.youtube?.storedThrough).toBe("2026-12-20T12:30:00.000Z");
+});
+
+test.each([
+  ["gzip", (): Buffer => gzipSync(Buffer.from("[]"))],
+  [
+    "a broken archive",
+    (): Buffer => {
+      const whole = zipOf({ "MyActivity.json": "[]" });
+      return whole.subarray(0, whole.length - 10);
+    },
+  ],
+])("an export that cannot be read (%s) is given up on, not retried for ever", async (_, bytes) => {
+  const t = await setup();
+  await t.cycle();
+  const { job } = t.google.jobFor("search");
+  const url = "https://storage.example.com/broken";
+  t.google.downloads.set(url, bytes());
+  job.state = "COMPLETE";
+  job.urls = [url];
+  t.advance(HOUR);
+  const done = await t.cycle();
+  expect(done.issues[0]?.message).toContain("could not be read");
+  expect(t.cursor().resources.search).toMatchObject({ lastFailureKind: "export" });
+  expect(t.cursor().resources.search?.storedThrough).toBeUndefined();
+  t.advance(HOUR);
+  await t.cycle();
+  expect(t.google.requests(url)).toHaveLength(1);
+  expect(
+    existsSync(join(t.stateDir, "staging")) ? readdirSync(join(t.stateDir, "staging")) : [],
+  ).toEqual([]);
+});
+
+const INDEX = JSON.stringify({ serviceStatus: [{ service: { name: "MY_ACTIVITY" } }] });
+
+test.each<[string, Resource, Record<string, string>]>([
+  ["another format", "search", { "MyActivity.html": "<html></html>" }],
+  ["another member", "chrome", { "History.json": JSON.stringify({ Visits: [{ a: 1 }] }) }],
+  ["records of another shape", "search", { "MyActivity.json": JSON.stringify([{ a: 1 }]) }],
+])(
+  "an export holding only %s beside Google's index is not counted as read",
+  async (_, resource, files) => {
+    const t = await setup({ resources: [resource] });
+    await t.cycle();
+    t.google.completeWith(
+      resource,
+      { ...files, "archive_browser.json": INDEX },
+      "2026-12-20T12:30:00Z",
+    );
+    t.advance(HOUR);
+    const done = await t.cycle();
+    expect(done.issues[0]?.message).toContain("Omnesis can read");
+    expect(t.cursor().resources[resource]?.storedThrough).toBeUndefined();
+    expect(done.last.fullReadComplete).toBe(false);
+  },
+);
+
+test.each<Resource>(["shopping", "chrome_bookmarks", "mymaps"])(
+  "an export of %s holding only Google's index is read, and empty",
+  async (resource) => {
+    const t = await setup({ resources: [resource] });
+    await t.cycle();
+    t.google.completeWith(resource, { "archive_browser.json": INDEX }, "2026-12-20T12:30:00Z");
+    t.advance(HOUR);
+    const done = await t.cycle();
+    expect(done.issues).toEqual([]);
+    expect(done.last.fullReadComplete).toBe(true);
+  },
+);
+
+test("a finished export with nowhere to download it is not counted as read", async () => {
+  const t = await setup();
+  await t.cycle();
+  t.google.jobFor("search").job.state = "COMPLETE";
+  t.advance(HOUR);
+  const done = await t.cycle();
+  expect(done.issues[0]?.message).toContain("without saying where");
+  expect(t.cursor().resources.search?.storedThrough).toBeUndefined();
+});
+
+test("an older activity export Google still had does not stand in for the whole history", async () => {
+  const t = await setup();
+  await t.cycle();
+  t.google.complete("search", [record("2026-12-19T20:00:00Z", "x")], "2026-12-20T09:00:00Z");
+  const { id } = t.google.jobFor("search");
+  t.setCursor(null);
+  t.google.initiateResponse = {
+    status: 409,
+    body: {
+      error: { details: [{ reason: "ALREADY_EXISTS_TIME_BASED", metadata: { job_id: id } }] },
+    },
+  };
+  await t.cycle();
+  expect(t.table.rows.size).toBe(1);
+  t.advance(25 * HOUR);
+  await t.cycle();
+  expect(t.google.requests(":initiate").at(-1)?.body).toEqual({
+    resources: ["myactivity.search"],
+  });
+});
+
+test("a page that was not saved is stored again without another download", async () => {
+  const t = await setup();
+  await t.cycle();
+  t.google.complete("search", [record("2026-12-20T10:00:00Z", "x")], "2026-12-20T12:30:00Z");
+  t.advance(HOUR);
+  const staged = await t.source.syncStructured(t.cursor());
+  const before = JSON.parse(JSON.stringify(staged.cursor)) as GoogleActivityCursor;
+  const lost = await t.source.syncStructured(staged.cursor);
+  expect(lost.analytics).toBeDefined();
+  t.setCursor(before);
+  await t.cycle();
+  expect(t.table.rows.size).toBe(1);
+  expect(t.google.requests("storage.example.com")).toHaveLength(1);
+  expect(readdirSync(join(t.stateDir, "staging"))).toEqual([]);
+});
+
+test("access extended after its old end date is picked up by the next sync", async () => {
+  const t = await setup({ grant: { consentExpiresAt: "2026-12-19T00:00:00.000Z" } });
+  t.google.refreshResponse = {
+    status: 200,
+    body: {
+      access_token: "access-2",
+      expires_in: 3600,
+      refresh_token_expires_in: 180 * 24 * 60 * 60,
+    },
+  };
+  const back = await t.cycle();
+  expect(back.last.consentExpiresAt).toBe("2027-06-18T12:00:00.000Z");
+  expect(t.cursor().resources.search?.job).toBeDefined();
+
+  const ended = await setup({ grant: { consentExpiresAt: "2026-12-19T00:00:00.000Z" } });
+  ended.google.ended.add("refresh-1");
+  const failure = await ended.cycle().catch((err: unknown) => err);
+  expect((failure as SyncError).kind).toBe("auth");
+});
+
+test("a list longer than one read keeps every item", async () => {
+  const t = await setup({ resources: ["chrome_bookmarks"] });
+  await t.cycle();
+  const count = ROWS_PER_READ + 25;
+  const links = Array.from(
+    { length: count },
+    (_, i) =>
+      `<DT><A HREF="https://example.com/${i}" ADD_DATE="${1_600_000_000 + i}">Page ${i}</A>`,
+  );
+  t.google.completeWith(
+    "chrome_bookmarks",
+    { "Bookmarks.html": `<DL><p>${links.join("")}</DL><p>` },
+    "2026-12-20T12:30:00Z",
+  );
+  t.advance(HOUR);
+  const done = await t.cycle();
+  const items = done.documents.reduce((sum, doc) => sum + (doc.items?.items.length ?? 0), 0);
+  expect(items).toBe(count);
+  expect(done.documents.at(-1)?.content).toContain(`https://example.com/${count - 1}`);
+});
+
+/** Two consents: search under the first, YouTube under the second. */
+async function twoConsents(ends: string) {
+  const t = await setup();
+  await writeTestGrant(t.configDir, { consentExpiresAt: "2027-06-01T00:00:00.000Z" }, ACCOUNT, [
+    { refreshToken: "refresh-2", consentExpiresAt: ends, resources: ["youtube"] },
+  ]);
+  t.google.ended.add("refresh-2");
+  return t;
+}
+
+test.each([
+  ["at its date", "2026-12-19T00:00:00.000Z"],
+  ["before its date", "2027-06-01T00:00:00.000Z"],
+])("a consent that ended %s leaves the others syncing, and says so", async (_, ends) => {
+  const t = await twoConsents(ends);
+  // Ending early is first met as a failure, which the owner sees once.
+  await t.cycle().catch((err: unknown) => {
+    expect((err as SyncError).kind).toBe("auth");
+  });
+  t.google.complete("search", [record("2026-12-20T10:00:00Z", "x")], "2026-12-20T12:30:00Z");
+  t.advance(HOUR);
+  const done = await t.cycle();
+  expect(t.table.rows.size).toBe(1);
+  expect(done.issues).toMatchObject([{ code: "consent-ended", kind: "auth" }]);
+  expect(done.last.frontier).toMatchObject({ gaps: ["YouTube"] });
+  const refreshes = t.google.calls.filter((call) => String(call.body).includes("refresh-2"));
+  expect(refreshes).toHaveLength(1);
+});
+
+test("a cancelled export is given up on even while another kind of data fails", async () => {
+  const t = await setup({ resources: ["search", "youtube"] });
+  await t.cycle();
+  t.google.jobFor("search").job.state = "CANCELLED";
+  t.google.jobAnswers.set(t.google.jobFor("youtube").id, { status: 418, body: {} });
+  t.advance(HOUR);
+  await expect(t.cycle()).rejects.toThrow(/418/u);
+  expect(t.cursor().resources.search).toMatchObject({ lastFailureKind: "export" });
+  expect(t.cursor().resources.search?.job).toBeUndefined();
+});
+
+test("staged exports do not pile up while another kind of data fails", async () => {
+  const t = await setup({ resources: ["search", "youtube"] });
+  await t.cycle();
+  t.google.jobAnswers.set(t.google.jobFor("youtube").id, { status: 418, body: {} });
+  for (let day = 0; day < 3; day++) {
+    t.google.complete(
+      "search",
+      [record("2026-12-20T10:00:00Z", `x${day}`)],
+      new Date(Date.parse("2026-12-20T12:30:00Z") + day * 24 * HOUR).toISOString(),
+    );
+    t.advance(HOUR);
+    await expect(t.cycle()).rejects.toThrow(/418/u);
+    expect(readdirSync(join(t.stateDir, "staging"))).toEqual([]);
+    t.advance(24 * HOUR);
+    await expect(t.cycle()).rejects.toThrow(/418/u);
+  }
+  expect(t.table.rows.size).toBe(3);
+});
+
+test("a download that fails is asked for once a cycle, and fails that cycle", async () => {
+  const t = await setup({ resources: ["search", "youtube"] });
+  await t.cycle();
+  const { job } = t.google.jobFor("search");
+  const url = "https://storage.example.com/down";
+  t.google.downloads.set(url, { status: 500 });
+  job.state = "COMPLETE";
+  job.urls = [url];
+  t.google.complete("youtube", [record("2026-12-20T10:00:00Z", "y")], "2026-12-20T12:30:00Z");
+  t.advance(HOUR);
+  const failure = await t.cycle().catch((err: unknown) => err);
+  expect((failure as SyncError).kind).toBe("transient");
+  expect(t.table.rows.size).toBe(1);
+  expect(t.google.requests(url)).toHaveLength(1);
+});
+
+test("a job Google names and then does not have is not asked for in a loop", async () => {
+  const t = await setup();
+  t.google.initiateResponse = {
+    status: 409,
+    body: {
+      error: {
+        details: [
+          {
+            reason: "ALREADY_EXISTS_TIME_BASED",
+            // Already past by this computer's clock.
+            metadata: { job_id: "job-old", timestamp_after_24hrs: "2026-12-20T11:00:00Z" },
+          },
+        ],
+      },
+    },
+  };
+  t.google.jobAnswers.set("job-old", { status: 404, body: {} });
+  await t.cycle();
+  expect(t.google.requests(":initiate")).toHaveLength(1);
+});
+
+test("an older export Google builds again still does not stand in for the whole history", async () => {
+  const t = await setup();
+  await t.cycle();
+  const { id, job } = t.google.jobFor("search");
+  job.state = "FAILED";
+  t.setCursor(null);
+  t.google.initiateResponse = {
+    status: 409,
+    body: {
+      error: { details: [{ reason: "ALREADY_EXISTS_TIME_BASED", metadata: { job_id: id } }] },
+    },
+  };
+  await t.cycle();
+  expect(t.cursor().resources.search?.job).toMatchObject({ retries: 1, existing: true });
+});
+
+test("a download that keeps breaking off, or is cut off, does not hold up the others", async () => {
+  const SLOW = "https://storage.example.com/slow";
+  const ready = async () => {
+    const t = await setup({ resources: ["search", "youtube"] });
+    await t.cycle();
+    const { job } = t.google.jobFor("search");
+    job.state = "COMPLETE";
+    job.urls = [SLOW];
+    t.google.complete("youtube", [record("2026-12-20T10:00:00Z", "y")], "2026-12-20T12:30:00Z");
+    t.advance(HOUR);
+    return t;
+  };
+
+  const broken = await ready();
+  broken.google.downloads.set(SLOW, () => {
+    throw new TypeError("terminated");
+  });
+  const failure = await broken.cycle().catch((err: unknown) => err);
+  expect((failure as SyncError).kind).toBe("transient");
+  expect(broken.table.rows.size).toBe(1);
+
+  // The host stops a run that takes too long; the next one starts elsewhere.
+  const slow = await ready();
+  const stop = new AbortController();
+  slow.google.downloads.set(SLOW, () => {
+    stop.abort();
+    throw new DOMException("stopped", "AbortError");
+  });
+  await expect(slow.source.syncStructured(slow.cursor(), stop.signal)).rejects.toThrow("stopped");
+  const next = await slow.source.syncStructured(slow.cursor());
+  expect(next.cursor.resources.youtube?.staged).toBeDefined();
 });

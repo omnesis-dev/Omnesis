@@ -23,7 +23,11 @@ async function read(google: FakeGoogle, stateDir: string) {
     fetch: google.fetch,
     route: (fileName) =>
       fileName.endsWith(".json")
-        ? { kind: "records", onRecord: (json) => records.push(JSON.parse(json)) }
+        ? {
+            kind: "records",
+            accepts: () => true,
+            onRecord: (json) => records.push(JSON.parse(json)),
+          }
         : null,
   });
   return { records, result };
@@ -156,7 +160,7 @@ test("a download address that is not HTTPS is never fetched", async () => {
     url: "http://storage.example.com/export",
     stateDir: tempDir(),
     fetch: google.fetch,
-    route: () => ({ kind: "records", onRecord: () => {} }),
+    route: () => ({ kind: "records", accepts: () => true, onRecord: () => {} }),
   });
   await expect(run).rejects.toThrow(/not HTTPS/u);
   expect(google.calls).toEqual([]);

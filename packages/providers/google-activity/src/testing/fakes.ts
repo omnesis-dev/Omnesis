@@ -132,7 +132,7 @@ interface FakeJob {
 export class FakeGoogle {
   readonly calls: Array<{ method: string; url: string; body?: unknown; token?: string }> = [];
   readonly jobs = new Map<string, FakeJob>();
-  readonly downloads = new Map<string, Buffer | { status: number }>();
+  readonly downloads = new Map<string, Buffer | { status: number } | (() => never)>();
   /** Answers the next token request; the default refreshes successfully. */
   tokenResponse: { status: number; body: Record<string, unknown> } = {
     status: 200,
@@ -147,11 +147,14 @@ export class FakeGoogle {
   initiateResponse?: { status: number; body: unknown };
   /** The one resource group {@link initiateResponse} waits for; any when unset. */
   initiateFor?: string;
+  /** Answers every question about one job instead of the fake, by job id. */
+  readonly jobAnswers = new Map<string, { status: number; body: unknown }>();
   /** Answers every Data Portability call instead of the fake, while set. */
   apiFailure?: { status: number; body: unknown };
   private nextJob = 1;
 
-  readonly fetch: FetchLike = (input, init) => Promise.resolve(this.answer(input, init));
+  readonly fetch: FetchLike = (input, init) =>
+    new Promise((resolve) => resolve(this.answer(input, init)));
 
   private answer(input: string, init?: RequestInit): Response {
     const method = init?.method ?? "GET";
@@ -173,6 +176,7 @@ export class FakeGoogle {
     if (input.startsWith(PORTABILITY_API)) return this.api(method, input, body);
     const download = this.downloads.get(input);
     if (!download) return new Response("missing", { status: 404 });
+    if (typeof download === "function") return download();
     if (!Buffer.isBuffer(download)) return new Response("refused", { status: download.status });
     return new Response(new Uint8Array(download), { status: 200 });
   }
@@ -200,7 +204,10 @@ export class FakeGoogle {
     if (path === "/accessType:check") return json(200, this.accessTypes);
     const state = /^\/archiveJobs\/([^/]+)\/portabilityArchiveState$/u.exec(path);
     if (state && method === "GET") {
-      const job = this.jobs.get(decodeURIComponent(state[1] as string));
+      const id = decodeURIComponent(state[1] as string);
+      const said = this.jobAnswers.get(id);
+      if (said) return json(said.status, said.body);
+      const job = this.jobs.get(id);
       if (!job) return json(404, { error: { code: 404, message: "No such job" } });
       return json(200, {
         state: job.state,
@@ -314,15 +321,23 @@ export class FakeAnalytics implements SourceAnalyticsAccess {
       const id = value("id");
       rows = mine.filter((row) => row.id === id).map((row) => ({ ...row, at_ms: ms(row.time) }));
     } else if (name === "google_play_purchases") {
-      const month = /time >= TIMESTAMPTZ '(\d{4}-\d{2})-01/u.exec(sql)?.[1];
-      if (!month) throw new Error(`query does not name a month: ${sql}`);
+      const bounds =
+        /time >= TIMESTAMPTZ '([\d-]+) 00:00:00\+00' AND time < TIMESTAMPTZ '([\d-]+) 00:00:00\+00' ORDER/u.exec(
+          sql,
+        );
+      if (!bounds) throw new Error(`query does not name both ends of a month in UTC: ${sql}`);
+      const [from, until] = [bounds[1] as string, bounds[2] as string];
       rows = mine
-        .filter((row) => String(row.time).startsWith(month))
+        .filter((row) => String(row.time) >= from && String(row.time) < until)
         .sort(byTime)
         .map((row) => ({ ...row, at_ms: ms(row.time) }));
     } else {
       throw new Error(`query reads an unknown table: ${sql}`);
     }
-    return Promise.resolve({ columns: [], rows: rows.slice(0, opts?.limit) });
+    const offset = Number(/ OFFSET (\d+)$/u.exec(sql)?.[1] ?? 0);
+    return Promise.resolve({
+      columns: [],
+      rows: rows.slice(offset, opts?.limit === undefined ? undefined : offset + opts.limit),
+    });
   }
 }

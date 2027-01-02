@@ -16,6 +16,8 @@ import { SyncError } from "@omnesis/types";
 import { PortabilityClient } from "./portability-api.js";
 import { RESOURCES, resourceGroup, resourceLabel, resourceScope } from "./resources.js";
 import {
+  ClientRefusedError,
+  ELIGIBLE_COUNTRIES,
   TOKEN_ENDPOINT,
   applyTokenResponse,
   earliestEnd,
@@ -64,6 +66,9 @@ export interface AuthenticateDeps {
   renewalPollMs?: number;
 }
 
+/** A consent counts as extended once its end moves by more than this. */
+const RENEWAL_MIN_MS = 12 * 60 * 60 * 1000;
+
 const ACCOUNT_CHALLENGE: FieldsChallenge = {
   kind: "fields",
   title: "Which Google account is this?",
@@ -71,7 +76,8 @@ const ACCOUNT_CHALLENGE: FieldsChallenge = {
     "Enter the address of the Google account whose activity you want. Google does not tell " +
     "Omnesis which account signs in for this kind of access, so this is how the connection " +
     "is named. Sign in with the same account on the next screen. Google allows this only for " +
-    "accounts in the European Economic Area, Switzerland and the United Kingdom.",
+    "accounts in " +
+    `${ELIGIBLE_COUNTRIES}.`,
   schema: configSchema.object({
     account: configSchema.string({
       label: "Google account email",
@@ -135,8 +141,7 @@ function callbackFailure(error: string): AuthFailure {
       "Check that the Data Portability API is enabled in your Google Cloud project, that its " +
       "consent screen is published, and that the OAuth client is a Desktop app or lists the " +
       "return addresses Omnesis uses. This access " +
-      "is offered to accounts in the European Economic Area, Switzerland and the United " +
-      "Kingdom.",
+      `is offered to accounts in ${ELIGIBLE_COUNTRIES}.`,
   });
 }
 
@@ -220,17 +225,21 @@ function bindCallbackListener(
   });
 }
 
+function clientRejected(): AuthFailure {
+  return new AuthFailure(
+    "credential-rejected",
+    "Google says the client ID or the client secret is wrong.",
+    {
+      remedy:
+        "Copy the client ID again from your Google Cloud project, add a new client secret " +
+        "there if you no longer have the first one, then enter both here.",
+    },
+  );
+}
+
 function exchangeFailure(status: number, body: TokenResponse): AuthFailure {
   if (body.error === "invalid_client" || body.error === "unauthorized_client") {
-    return new AuthFailure(
-      "credential-rejected",
-      "Google says the client ID or the client secret is wrong.",
-      {
-        remedy:
-          "Copy the client ID again from your Google Cloud project, add a new client secret " +
-          "there if you no longer have the first one, then enter both here.",
-      },
-    );
+    return clientRejected();
   }
   if (body.error === "invalid_grant") {
     return new AuthFailure("challenge-expired", "The Google authorization code was not accepted.", {
@@ -246,27 +255,30 @@ function exchangeFailure(status: number, body: TokenResponse): AuthFailure {
   );
 }
 
-/** A failure of the first Data Portability call, in the terms a connecting owner needs. */
-function accessCheckFailure(err: unknown): AuthFailure {
-  if (err instanceof SyncError && err.kind === "permission") {
-    return new AuthFailure("unavailable", err.message, {
-      remedy:
-        "Enable the Data Portability API and link a billing account in your Google Cloud " +
-        "project, then connect again. The account must be in the European Economic Area, " +
-        "Switzerland or the United Kingdom, and not a child, work or Advanced Protection " +
-        "account.",
-    });
-  }
-  if (err instanceof SyncError && (err.kind === "network" || err.kind === "transient")) {
-    return new AuthFailure("unavailable", err.message);
-  }
-  return new AuthFailure("unknown", err instanceof Error ? err.message : String(err));
+/**
+ * What to tell the owner when Google granted access but would not say what
+ * kind. The access is kept, because Google refuses to grant it a second time;
+ * the source's own syncs say what is still in the way, and go on once it is
+ * cleared.
+ */
+function uncheckedAccess(err: unknown): AuthNotice {
+  const said = err instanceof Error ? err.message : String(err);
+  return {
+    title: "Connected, but Google is not serving this data yet.",
+    detail:
+      err instanceof SyncError && err.kind === "permission"
+        ? `${said} Once that is fixed the source goes on by itself. The account must be in ` +
+          `${ELIGIBLE_COUNTRIES}, belong to someone aged 18 or over, and not be in Advanced ` +
+          "Protection or managed by an organization that has not allowed this."
+        : `${said} Omnesis tries again at the next sync.`,
+  };
 }
 
 /**
  * The consents Google still honours, each with a fresh token. One that ended,
  * was removed, or belongs to another OAuth client is left out, so what it
- * covered is asked for again.
+ * covered is asked for again. A client Google does not accept says nothing
+ * about any of them.
  */
 async function workingConsents(
   consents: readonly Consent[],
@@ -277,6 +289,7 @@ async function workingConsents(
     try {
       working.push(await refreshConsent(consent, options));
     } catch (err) {
+      if (err instanceof ClientRefusedError) throw clientRejected();
       if (err instanceof SyncError && err.kind === "auth") continue;
       throw new AuthFailure("unavailable", err instanceof Error ? err.message : String(err));
     }
@@ -296,6 +309,7 @@ async function renewed(
   options: Parameters<typeof refreshConsent>[1],
   timing: { pollMs: number; timeoutMs: number },
 ): Promise<Consent[]> {
+  const ends = Date.parse(earliestEnd(consents) ?? "");
   session.show({
     kind: "redirect",
     via: "elsewhere",
@@ -308,11 +322,45 @@ async function renewed(
   for (let waited = 0; waited < timing.timeoutMs; waited += timing.pollMs) {
     await new Promise((resolve) => setTimeout(resolve, timing.pollMs));
     const latest = await workingConsents(consents, options);
-    if (latest.length === consents.length && !endsSoon(latest, options.now())) return latest;
+    // Google gives the time left in seconds, so one date read twice differs a little.
+    const moved = Date.parse(earliestEnd(latest) ?? "") - ends > RENEWAL_MIN_MS;
+    if (latest.length === consents.length && moved) return latest;
   }
   throw new AuthFailure("timeout", "Google has not reported a later end date for this access.", {
     remedy: `The connection still works until it ends. Extend it at ${url}, then try again.`,
   });
+}
+
+/** What of a consent can be exported more than once. Empty for a single export. */
+async function repeatableResources(
+  consent: Consent,
+  options: { fetch: FetchLike; now: () => Date; apiBaseUrl?: string },
+): Promise<Resource[]> {
+  const access = await new PortabilityClient({
+    fetch: options.fetch,
+    accessToken: () => Promise.resolve(consent.accessToken as string),
+    now: options.now,
+    ...(options.apiBaseUrl ? { baseUrl: options.apiBaseUrl } : {}),
+  }).accessTypes();
+  const repeatable = consent.resources.filter((p) => access.timeBased.includes(resourceGroup(p)));
+  // Google named no kind for anything granted; the first export says.
+  return repeatable.length === 0 && access.oneTime.length === 0 ? consent.resources : repeatable;
+}
+
+/**
+ * Left for the owner to take back. Google ends access for a whole Cloud project
+ * at once, so doing it from here could disconnect other sources.
+ */
+function singleExport(clientId: string): AuthFailure {
+  return new AuthFailure(
+    "credential-rejected",
+    "Google was given access for a single export, which cannot keep the data up to date.",
+    {
+      remedy:
+        `Remove this app's access at ${renewalUrl(clientId)}, then start again and choose ` +
+        `180 days where Google asks how long to give access. ${REMOVAL_REACH}`,
+    },
+  );
 }
 
 function connected(accountId: string, consents: Consent[], notices: AuthNotice[]): AuthResult {
@@ -363,7 +411,7 @@ export async function authenticateWith(
     ...(deps.tokenEndpoint ? { tokenEndpoint: deps.tokenEndpoint } : {}),
   };
   const stored = previous?.consents ?? [];
-  const working = await workingConsents(stored, refreshing);
+  let working = await workingConsents(stored, refreshing);
   const connectedAt = previous?.connectedAt ?? session.host.now().toISOString();
   const save = async (consents: Consent[]): Promise<void> => {
     try {
@@ -372,6 +420,27 @@ export async function authenticateWith(
       throw new CredentialPersistError("google-activity", accountId, err);
     }
   };
+  const checking = { ...refreshing, ...(deps.apiBaseUrl ? { apiBaseUrl: deps.apiBaseUrl } : {}) };
+  for (const consent of working.filter((each) => each.unchecked)) {
+    // Still unknown when Google will not say now either; a later sign-in asks again.
+    const repeatable = await repeatableResources(consent, checking).catch(() => null);
+    if (!repeatable) continue;
+    const rest = working.filter((each) => each !== consent);
+    if (repeatable.length === 0) {
+      await save(rest);
+      throw singleExport(creds.clientId);
+    }
+    const { unchecked: _, ...checked } = consent;
+    working = [...rest, { ...checked, resources: repeatable }];
+  }
+  // Kept whatever comes of this sign-in: a later end date Google just reported
+  // is how access extended after its old date comes back.
+  if (working.length > 0 && working.length === stored.length) await save(working);
+  const nowMs = session.host.now().getTime();
+  const lapsed = stored.some(
+    ({ consentExpiresAt }) =>
+      consentExpiresAt !== undefined && Date.parse(consentExpiresAt) <= nowMs,
+  );
   const shared = sharedResources(working);
   const missing = RESOURCES.filter((resource) => !shared.includes(resource));
   // Reconnecting an account whose consents all still work is about their end
@@ -384,6 +453,14 @@ export async function authenticateWith(
     });
     await save(extended);
     return connected(accountId, extended, []);
+  }
+  if (reconnecting && lapsed) {
+    return connected(accountId, working, [
+      {
+        title: "This access was already extended at Google.",
+        detail: "The source goes on from where it stopped.",
+      },
+    ]);
   }
   if (missing.length === 0) {
     await save(working);
@@ -490,44 +567,24 @@ export async function authenticateWith(
     });
   }
 
-  const accessToken = body.access_token;
-  const api = new PortabilityClient({
-    fetch: fetchImpl,
-    accessToken: () => Promise.resolve(accessToken),
-    now: () => session.host.now(),
-    ...(deps.apiBaseUrl ? { baseUrl: deps.apiBaseUrl } : {}),
-  });
-  let repeatable: Resource[];
+  const notices: AuthNotice[] = [];
   try {
-    const access = await api.accessTypes();
-    repeatable = consent.resources.filter((p) => access.timeBased.includes(resourceGroup(p)));
-    if (repeatable.length === 0 && access.oneTime.length === 0) {
-      // Google named no kind for anything granted; the first export says.
-      repeatable = consent.resources;
-    }
+    const repeatable = await repeatableResources(consent, checking);
+    if (repeatable.length === 0) throw singleExport(creds.clientId);
+    consent = { ...consent, resources: repeatable };
   } catch (err) {
-    throw accessCheckFailure(err);
+    if (err instanceof AuthFailure) throw err;
+    if (err instanceof SyncError && err.kind === "auth") {
+      throw new AuthFailure("unknown", err.message);
+    }
+    consent = { ...consent, unchecked: true };
+    notices.push(uncheckedAccess(err));
   }
-  if (repeatable.length === 0) {
-    // Left for the owner to take back. Google ends access for a whole Cloud
-    // project at once, so doing it from here could disconnect other sources.
-    throw new AuthFailure(
-      "credential-rejected",
-      "Google was given access for a single export, which cannot keep the data up to date.",
-      {
-        remedy:
-          `Remove this app's access at ${renewalUrl(creds.clientId)}, then start again and choose ` +
-          `180 days where Google asks how long to give access. ${REMOVAL_REACH}`,
-      },
-    );
-  }
-  consent = { ...consent, resources: repeatable };
 
   const consents = [...working, consent];
   await save(consents);
-  log.info(`Connected Google activity for ${repeatable.length} kind(s) of data`);
+  log.info(`Connected Google activity for ${consent.resources.length} kind(s) of data`);
 
-  const notices: AuthNotice[] = [];
   const nowShared = sharedResources(consents);
   const withheld = RESOURCES.filter((resource) => !nowShared.includes(resource));
   if (withheld.length > 0) {

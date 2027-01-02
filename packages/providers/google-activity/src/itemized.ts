@@ -78,6 +78,29 @@ export function listDocuments(options: {
   }));
 }
 
+/** How many rows one read asks for. */
+export const ROWS_PER_READ = 5000;
+
+/**
+ * Every row a query selects, read a part at a time because the gateway caps
+ * one answer. `sql` must order its rows completely, so the parts do not
+ * overlap.
+ */
+export async function queryAll(
+  ctx: Pick<DocumentContext, "query">,
+  sql: string,
+): Promise<Array<Record<string, unknown>>> {
+  const rows: Array<Record<string, unknown>> = [];
+  for (;;) {
+    const part = await ctx.query(
+      `${sql} LIMIT ${ROWS_PER_READ} OFFSET ${rows.length}`,
+      ROWS_PER_READ,
+    );
+    for (const row of part) rows.push(row);
+    if (part.length < ROWS_PER_READ) return rows;
+  }
+}
+
 /** A row's instant, read back as epoch milliseconds, as ISO 8601; `null` when it has none. */
 export function rowTime(value: unknown): string | null {
   if (value === null || value === undefined) return null;

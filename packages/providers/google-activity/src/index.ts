@@ -7,6 +7,7 @@ import { googleActivityCredentialsSpec } from "./credentials-spec.js";
 import { googleActivityIcon } from "./icons.js";
 import { PortabilityClient } from "./portability-api.js";
 import { googleActivityDocumentProfile } from "./profile.js";
+import { resourceScope } from "./resources.js";
 import { allSchemas } from "./schemas.js";
 import { EXPORT_DELAY_MS, GoogleActivitySource } from "./source.js";
 import { googleActivityStateSpec } from "./state.js";
@@ -14,6 +15,7 @@ import {
   AccessTokenSource,
   discoverAccounts,
   earliestEnd,
+  endedResources,
   loadClientCredentials,
   readGrant,
   removeGrant,
@@ -84,20 +86,26 @@ export default defineProvider<GoogleActivityContext>({
     };
   },
 
-  // Offline: the consent's own end date against the clock. The date is
-  // reported while the connection works, so the host can warn ahead of it.
+  // Offline: what is stored, and the end date while it is still ahead, so the
+  // host can warn before it. A date that has passed does not mean the access
+  // ended: the owner may have extended it at Google. The next sync's token
+  // refresh finds out, and records it when Google refuses.
   credentialState(ctx) {
     return readConnectionState(async () => {
       const grant = await readGrant(ctx.configDir, ctx.accountId);
       if (!grant?.consents.length) return { status: "never-connected" };
-      const until = earliestEnd(grant.consents);
-      if (until && Date.parse(until) <= ctx.now().getTime()) {
-        return { status: "expired", at: until };
+      const live = grant.consents.filter((consent) => !consent.endedAt);
+      if (live.length === 0) return { status: "expired", at: grant.consents[0]?.endedAt };
+      const missing = endedResources(grant.consents);
+      if (missing.length > 0) {
+        return { status: "scope-insufficient", missing: missing.map(resourceScope) };
       }
+      const until = earliestEnd(live);
+      const ahead = until !== undefined && Date.parse(until) > ctx.now().getTime();
       return {
         status: "connected",
         since: grant.connectedAt,
-        ...(until ? { expiresAt: until } : {}),
+        ...(ahead ? { expiresAt: until } : {}),
       };
     });
   },
@@ -114,15 +122,15 @@ export default defineProvider<GoogleActivityContext>({
         "Your Google activity (Search, YouTube, Maps, Play, Shopping, Chrome history) and what " +
         "you kept there (bookmarks, starred and labeled places, saved lists, My Maps, reviews, subscriptions, " +
         "playlists, Play purchases), exported through Google's Data Portability API. " +
-        "Only for Google accounts in the EEA, Switzerland and the UK.",
+        "Only for Google accounts in the EU, Switzerland and the UK.",
       unitName: "records",
-      frontier: { vouches: true, normalDelayMs: EXPORT_DELAY_MS },
+      frontier: { vouches: false, normalDelayMs: EXPORT_DELAY_MS },
       primaryCount: "analytics",
       // Regional, on a consent that ends, and unproven against the range of
       // real accounts.
       experimental: true,
       contract: {
-        outputRevision: 1,
+        outputRevision: 2,
         state: googleActivityStateSpec,
         requires: ["state-envelope"],
       },

@@ -15,7 +15,7 @@ function split(text: string, chunkSize: number, maxChars = 1000) {
   for (let at = 0; at < text.length; at += chunkSize) {
     splitter.write(text.slice(at, at + chunkSize));
   }
-  return { elements, oversized, sawArray: splitter.sawArray };
+  return { elements, oversized, sawArray: splitter.arrayKeys.size > 0 };
 }
 
 const records = [
@@ -71,7 +71,7 @@ test("the arrays under an object's members are read, each element with its membe
       [{ id: 2, nested: [{ deep: true }] }, "features"],
       [{ id: 3 }, "second list"],
     ]);
-    expect(splitter.sawArray).toBe(true);
+    expect(splitter.arrayKeys.size).toBeGreaterThan(0);
   }
 });
 

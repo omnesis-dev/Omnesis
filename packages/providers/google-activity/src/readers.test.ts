@@ -7,6 +7,7 @@ import { readerFor } from "./readers.js";
 import { ACCOUNT, FakeGoogle, removeTempDirs, tempDir, zipOf } from "./testing/fakes.js";
 import type { StagedRecord } from "./families.js";
 import type { Resource } from "./resources.js";
+import type { SavedItem } from "./saved-items.js";
 
 afterEach(removeTempDirs);
 
@@ -449,4 +450,67 @@ test("a file of another kind is passed over and named", async () => {
     otherFiles: 2,
     otherNames: ["Chrome/Bookmarks.json", "Chrome/readme.txt"],
   });
+});
+
+test("a bookmark's date is read in seconds, milliseconds or microseconds, and dropped when it is none", async () => {
+  const at = 1_700_000_000;
+  const links = [at, at * 1e3, at * 1e6, -5, "soon", "1".padEnd(40, "0")].map(
+    (date, i) => `<DT><A HREF="https://example.com/${i}" ADD_DATE="${date}">Page</A>`,
+  );
+  const { records } = await read("chrome_bookmarks", {
+    "Bookmarks.html": `<DL><p>${links.join("")}</DL><p>`,
+  });
+  expect(records.slice(0, 5).map((item) => (item as SavedItem).addedAt)).toEqual([
+    "2023-11-14T22:13:20.000Z",
+    "2023-11-14T22:13:20.000Z",
+    "2023-11-14T22:13:20.000Z",
+    null,
+    null,
+  ]);
+  expect(records).toHaveLength(6);
+});
+
+test("a visit with an impossible time is counted, and the rest are kept", async () => {
+  const visit = (time_usec: number) => ({ title: "t", url: "https://example.com/", time_usec });
+  const { records, unreadable } = await read("chrome", {
+    "History.json": JSON.stringify({
+      "Browser History": [visit(1_700_000_000_000_000), visit(1e24), visit(0)],
+    }),
+  });
+  expect(records).toHaveLength(1);
+  expect(unreadable).toBe(2);
+});
+
+test("a map archive that breaks off is counted, and the other maps are kept", async () => {
+  const kml = `<kml><Document><Placemark><name>lighthouse</name></Placemark></Document></kml>`;
+  const whole = zipOf({ "doc.kml": kml });
+  // The directory at the end is intact; the compressed map before it is not.
+  const broken = Buffer.from(whole);
+  broken.fill(0xff, 38, 60);
+  const { records, result } = await read("mymaps", {
+    "Broken.kmz": broken,
+    "Islands.kmz": whole,
+  });
+  expect(records).toMatchObject([{ collection: "Islands", title: "lighthouse" }]);
+  expect(result).toMatchObject({ damaged: 1, readFiles: 1 });
+});
+
+test("a saved list that opens with a description is still read", async () => {
+  const { records, unreadable } = await read("saved_collections", {
+    "Saved/Day trips.csv":
+      "Places for a rainy weekend\n\nTitle,Note,URL\nold mill,,https://example.com/mill\n",
+  });
+  expect(records).toMatchObject([{ collection: "Day trips", title: "old mill" }]);
+  expect(unreadable).toBe(0);
+});
+
+test("two reviews with nothing but their words are two reviews", async () => {
+  const review = (text: string) => ({
+    type: "Feature",
+    properties: { review_text_published: text, five_star_rating_published: 4 },
+  });
+  const { records } = await read("maps_reviews", {
+    "Reviews.json": JSON.stringify({ features: [review("Lovely view."), review("Too loud.")] }),
+  });
+  expect(new Set(records.map((each) => each.id)).size).toBe(2);
 });

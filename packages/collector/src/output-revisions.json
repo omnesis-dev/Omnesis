@@ -94,7 +94,7 @@
     }
   },
   "google-activity": {
-    "revision": 1,
+    "revision": 2,
     "filters": {}
   },
   "google-calendar": {

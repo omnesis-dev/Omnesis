@@ -2038,10 +2038,10 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
                   <span class="pill">OAuth</span> <span class="pill">experimental</span>
                 </td>
                 <td>
-                  What Google keeps for an account in the European Economic Area, Switzerland or the
-                  United Kingdom: Search, YouTube, Maps, Play and Shopping activity, Chrome history
-                  and bookmarks, starred and labeled places, saved lists, My Maps, Maps reviews,
-                  YouTube subscriptions and playlists, and Play purchases, as analytics tables plus
+                  What Google keeps for an account in the European Union, Switzerland or the United
+                  Kingdom: Search, YouTube, Maps, Play and Shopping activity, Chrome history and
+                  bookmarks, starred and labeled places, saved lists, My Maps, Maps reviews, YouTube
+                  subscriptions and playlists, and Play purchases, as analytics tables plus
                   documents. Offered only when the collector runs with
                   <code>OMNESIS_EXPERIMENTAL=1</code>. See
                   <a href="#google-activity">Google Activity</a>.
@@ -2056,9 +2056,9 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
           Google Activity reads what Google holds for your account and offers for export. It is
           experimental, and the collector offers it only with
           <code>OMNESIS_EXPERIMENTAL=1</code>. It uses Google's Data Portability API, which Google
-          provides only to accounts in the European Economic Area, Switzerland and the United
-          Kingdom, and not to child accounts, accounts in Advanced Protection, or work and school
-          accounts whose administrator has not enabled it.
+          provides only to accounts in the European Union, Switzerland and the United Kingdom, and
+          not to people under 18, accounts in Advanced Protection, or work and school accounts whose
+          administrator has not enabled it.
         </p>
         <div class="term">
           <pre><span class="t-p">$ </span><span class="t-cmd">omnesis sources add google-activity</span></pre>
@@ -2131,8 +2131,9 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
           <li>
             <strong>Renewal.</strong> Google ends the access on the date you chose, at most 180 days
             out. The source shows that date and a notice ahead of it, with a link to the page in
-            your Google account where you can extend the access without signing in again. Once the
-            date passes, the source asks you to sign in again; what it already imported stays.
+            your Google account where you can extend the access without signing in again. Google
+            offers that in the last 90 days. Once the access has ended, the source asks you to sign
+            in again; what it already imported stays.
           </li>
           <li>
             <strong>Removing and adding again.</strong> Removing the source deletes its sign-in
@@ -2162,6 +2163,13 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
             <strong>What is left out.</strong> Addresses and titles are stored without the
             credentials browsing leaves in them, such as access tokens, one-time codes and
             password-reset links. The page itself stays in your history.
+          </li>
+          <li>
+            <strong>If you already index Chrome.</strong> Chrome history and bookmarks also come
+            from the Browser History and Chrome Bookmarks sources. With both, each page visit and
+            bookmark is indexed twice, once by each source. The domains you exclude in Browser
+            History or the browser extension are not excluded here. To keep one copy, leave the two
+            Chrome items unticked on Google's screen when you sign in.
           </li>
           <li>
             <strong>What a day shows.</strong> In Chrome history and Maps, a page or place that

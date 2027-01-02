@@ -114,10 +114,8 @@ test("each status Google can answer with becomes the failure a sync can act on",
   expect(await kindOf(api.accessTypes())).toBe("rate-limit");
   google.apiFailure = { status: 503, body: {} };
   expect(await kindOf(api.retry("job-1"))).toBe("transient");
-  google.apiFailure = { status: 400, body: {} };
+  google.apiFailure = { status: 418, body: {} };
   expect(await kindOf(api.retry("job-1"))).toBe("unknown");
-  google.apiFailure = { status: 200, body: { state: "ARCHIVED" } };
-  expect(await kindOf(api.jobState("job-1"))).toBe("unknown");
 
   const offline = new PortabilityClient({
     fetch: () => Promise.reject(new TypeError("fetch failed")),
@@ -163,7 +161,7 @@ test("a finished job reports its download addresses and the time it covers", asy
   expect(await api.jobState("job-1")).toEqual({
     state: "COMPLETE",
     urls: ["https://storage.example.com/job-1.zip"],
-    exportTime: "2026-12-20T11:00:00Z",
+    exportTime: "2026-12-20T11:00:00.000Z",
   });
   expect(await api.retry("job-1")).toBe("job-2");
 });
@@ -231,14 +229,22 @@ test("a refresh Google refuses sends the owner to reconnect; an outage does not"
   });
   google.tokenResponse = { status: 400, body: { error: "invalid_grant" } };
   expect(await kindOf(tokens.accessToken("search"))).toBe("auth");
+  // Recorded, so Google is not asked about it again.
+  expect((await readGrant(configDir, ACCOUNT))?.consents[0]?.endedAt).toBe(NOW.toISOString());
+  expect(await kindOf(tokens.grant())).toBe("auth");
+  expect(google.calls).toHaveLength(1);
+
+  await writeTestGrant(configDir, { accessToken: undefined });
   google.tokenResponse = { status: 401, body: { error: "invalid_client" } };
   expect(await kindOf(tokens.accessToken("search"))).toBe("auth");
   google.tokenResponse = { status: 503, body: {} };
   expect(await kindOf(tokens.accessToken("search"))).toBe("transient");
   google.tokenResponse = { status: 400, body: { error: "invalid_request" } };
   expect(await kindOf(tokens.accessToken("search"))).toBe("unknown");
-  // Nothing a failed refresh does changes what is stored.
-  expect((await readGrant(configDir, ACCOUNT))?.consents[0]?.refreshToken).toBe("refresh-1");
+  // None of these says the consent ended, so what is stored is unchanged.
+  const [kept] = (await readGrant(configDir, ACCOUNT))?.consents ?? [];
+  expect(kept?.refreshToken).toBe("refresh-1");
+  expect(kept?.endedAt).toBeUndefined();
 
   const missing = new AccessTokenSource({
     configDir,
@@ -267,3 +273,32 @@ test("the renewal page is addressed by the client's project number", () => {
   );
   expect(renewalUrl("not-a-google-client")).toBe("https://myaccount.google.com/connections");
 });
+
+test("an answer that will not change ends the job instead of failing the sync", async () => {
+  const google = new FakeGoogle();
+  const api = client(google);
+  for (const status of [400, 404, 410]) {
+    google.apiFailure = { status, body: {} };
+    expect(await api.jobState("job-1")).toEqual({ state: "GONE", urls: [] });
+    expect(await api.retry("job-1")).toBeNull();
+  }
+  google.apiFailure = { status: 403, body: { error: { status: "PERMISSION_DENIED" } } };
+  expect((await api.jobState("job-1")).state).toBe("GONE");
+  google.apiFailure = { status: 200, body: { state: "ARCHIVED" } };
+  expect((await api.jobState("job-1")).state).toBe("UNKNOWN");
+});
+
+test.each(["SERVICE_DISABLED", "BILLING_DISABLED"])(
+  "%s is a problem with the project, not something the owner left unticked",
+  async (reason) => {
+    const google = new FakeGoogle();
+    google.apiFailure = {
+      status: 403,
+      body: { error: { status: "PERMISSION_DENIED", details: [{ reason }] } },
+    };
+    expect(await kindOf(client(google).initiate("myactivity.search", undefined))).toBe(
+      "permission",
+    );
+    expect(await kindOf(client(google).jobState("job-1"))).toBe("permission");
+  },
+);

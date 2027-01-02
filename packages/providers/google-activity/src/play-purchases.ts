@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { epochMs, listDocuments, rowText } from "./itemized.js";
+import { epochMs, listDocuments, queryAll, rowText } from "./itemized.js";
 import { sqlString } from "./values.js";
 import type { AnalyticsTableSchema } from "@omnesis/source-sdk";
 import type { ItemizedBlock } from "@omnesis/types";
@@ -11,9 +11,6 @@ const GOOGLE_PLAY_PURCHASES_TABLE = "google_play_purchases";
 
 /** The document type of every month of purchases. */
 export const PURCHASE_LOG_DOCUMENT_TYPE = "purchase-log";
-
-/** The most purchases one month's documents carry. */
-const MONTH_PURCHASE_LIMIT = 5000;
 
 /** One purchase made through Google Play. */
 export interface PlayPurchase {
@@ -88,6 +85,19 @@ function purchaseRow(purchase: PlayPurchase, account: string): Record<string, un
   };
 }
 
+/**
+ * The first instant of a UTC month and of the one after it, as SQL literals.
+ * Both are written out because adding a month in SQL counts it in the
+ * database's own time zone, which moves the end wherever that is not UTC.
+ */
+function monthBounds(month: string): { from: string; until: string } {
+  const start = new Date(`${month}-01T00:00:00.000Z`);
+  const end = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 1));
+  const literal = (at: Date): string =>
+    `TIMESTAMPTZ ${sqlString(`${at.toISOString().slice(0, 10)} 00:00:00+00`)}`;
+  return { from: literal(start), until: literal(end) };
+}
+
 /** Dated purchases: one row each, one document per UTC month. */
 export const purchaseFamily: FamilyHandler<PlayPurchase> = {
   tableName: GOOGLE_PLAY_PURCHASES_TABLE,
@@ -95,18 +105,17 @@ export const purchaseFamily: FamilyHandler<PlayPurchase> = {
   documentKeys: (purchase) => [purchase.time.slice(0, 7)],
 
   async buildDocuments(key, ctx) {
-    if (!/^\d{4}-\d{2}$/u.test(key)) return [];
-    const first = `${key}-01`;
-    const rows = await ctx.query(
+    if (!/^\d{4}-(?:0[1-9]|1[0-2])$/u.test(key)) return [];
+    const { from, until } = monthBounds(key);
+    const rows = await queryAll(
+      ctx,
       `SELECT id, ${epochMs("time", "at_ms")}, title, item_type, price, state ` +
         `FROM ${GOOGLE_PLAY_PURCHASES_TABLE} WHERE account = ${sqlString(ctx.account)} ` +
-        `AND time >= TIMESTAMPTZ ${sqlString(`${first} 00:00:00+00`)} ` +
-        `AND time < TIMESTAMPTZ ${sqlString(`${first} 00:00:00+00`)} + INTERVAL 1 MONTH ` +
+        `AND time >= ${from} AND time < ${until} ` +
         `ORDER BY time, id`,
-      MONTH_PURCHASE_LIMIT + 1,
     );
     if (rows.length === 0) return [];
-    const shown = rows.slice(0, MONTH_PURCHASE_LIMIT).map((row) => ({
+    const shown = rows.map((row) => ({
       row,
       time: new Date(Number(row.at_ms)).toISOString(),
     }));
@@ -130,9 +139,7 @@ export const purchaseFamily: FamilyHandler<PlayPurchase> = {
       externalId: `play_purchases:${key}`,
       documentType: PURCHASE_LOG_DOCUMENT_TYPE,
       title: `Google Play purchases — ${key}`,
-      summary:
-        `**Total:** ${rows.length > MONTH_PURCHASE_LIMIT ? "more than " : ""}${count} ` +
-        `${count === 1 ? "purchase" : "purchases"} (dates in UTC)`,
+      summary: `**Total:** ${count} ` + `${count === 1 ? "purchase" : "purchases"} (dates in UTC)`,
       blocks,
       createdAt: (shown[0] as { time: string }).time,
       updatedAt: (shown[shown.length - 1] as { time: string }).time,

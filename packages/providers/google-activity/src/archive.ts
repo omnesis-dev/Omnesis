@@ -24,12 +24,47 @@ const MAX_TEXT_BYTES = 64 * 1024 * 1024;
 const MAX_OTHER_NAMES = 8;
 
 /**
+ * The member that lists the services in the index Google adds to every export.
+ * The index describes the export and holds none of the owner's records.
+ */
+const EXPORT_INDEX_KEY = "serviceStatus";
+
+/** What the filesystem answers when this computer, not the export, is the problem. */
+const LOCAL_FAULTS: ReadonlySet<string> = new Set([
+  "ENOSPC",
+  "EDQUOT",
+  "EROFS",
+  "EACCES",
+  "EPERM",
+  "EIO",
+  "EMFILE",
+  "ENFILE",
+]);
+
+/** The failure to report when this computer could not hold an export, or `null` for any other. */
+export function localFault(err: unknown): SyncError | null {
+  const code = (err as NodeJS.ErrnoException | null)?.code;
+  if (code === undefined || !LOCAL_FAULTS.has(code)) return null;
+  const why = code === "ENOSPC" || code === "EDQUOT" ? "the disk is full" : code;
+  return new SyncError("transient", `The export could not be saved on this computer: ${why}.`, {
+    cause: err,
+  });
+}
+
+/**
  * How one file of an export is read: as a stream of JSON records, each handed
  * on with the member it sat under, whole, as text, or as an archive of its own,
  * whose files are routed in turn under its name.
+ *
+ * `accepts` names the members a reader of records knows. A file holding none of
+ * them is not one this reader has read.
  */
 export type EntryReader =
-  | { kind: "records"; onRecord: (json: string, key: string | null) => void }
+  | {
+      kind: "records";
+      accepts: (key: string | null) => boolean;
+      onRecord: (json: string, key: string | null) => void;
+    }
   | { kind: "text"; onText: (text: string) => void }
   | { kind: "zip" };
 
@@ -39,6 +74,8 @@ export type EntryRouter = (fileName: string) => EntryReader | null;
 export interface ArchiveReadResult {
   /** Records and files dropped for being implausibly large. */
   oversized: number;
+  /** Archives inside the export that broke off part-way. */
+  damaged: number;
   /** Files a reader took and found something to read in. */
   readFiles: number;
   /** Files that were not read: renderings, images, formats no reader knows. */
@@ -114,7 +151,12 @@ async function readEntry(
     result.otherFiles++;
     if (result.otherNames.length < MAX_OTHER_NAMES) result.otherNames.push(fileName);
   };
-  const reader = options.route(fileName);
+  // Every JSON file is looked into, so the index is told from a file nobody read.
+  const reader: EntryReader | null =
+    options.route(fileName) ??
+    (/\.json$/iu.test(fileName)
+      ? { kind: "records", accepts: () => false, onRecord: () => {} }
+      : null);
   if (!reader) {
     pass();
     return;
@@ -129,8 +171,17 @@ async function readEntry(
       options.within === undefined
         ? await openZipBytes(await readBytes(await options.open(), signal)).catch(() => null)
         : null;
-    if (inner) await readZip(inner, options, fileName);
-    else pass();
+    if (!inner) {
+      pass();
+      return;
+    }
+    try {
+      await readZip(inner, options, fileName);
+    } catch (err) {
+      if (signal?.aborted) throw err;
+      // The other files of the export do not depend on this one.
+      result.damaged++;
+    }
     return;
   }
   if (reader.kind === "text") {
@@ -138,12 +189,20 @@ async function readEntry(
     result.readFiles++;
     return;
   }
-  const splitter = new JsonArraySplitter(reader.onRecord, MAX_RECORD_CHARS, () => {
-    result.oversized++;
-  });
+  const knows = (key: string | null): boolean => key !== EXPORT_INDEX_KEY && reader.accepts(key);
+  const splitter = new JsonArraySplitter(
+    (json, key) => {
+      if (knows(key)) reader.onRecord(json, key);
+    },
+    MAX_RECORD_CHARS,
+    () => {
+      result.oversized++;
+    },
+  );
   await feed(await options.open(), splitter, signal, options.drain);
-  if (splitter.sawArray) result.readFiles++;
-  else pass();
+  const keys = [...splitter.arrayKeys];
+  if (keys.some(knows)) result.readFiles++;
+  else if (!keys.includes(EXPORT_INDEX_KEY)) pass();
 }
 
 function openZip(path: string): Promise<ZipFile> {
@@ -249,7 +308,13 @@ export async function readArchiveFile(options: {
   const dir = scratchDir(stateDir);
   await mkdir(dir, { recursive: true, mode: 0o700 });
   const path = join(dir, `${randomUUID()}.download`);
-  const result: ArchiveReadResult = { oversized: 0, readFiles: 0, otherFiles: 0, otherNames: [] };
+  const result: ArchiveReadResult = {
+    oversized: 0,
+    damaged: 0,
+    readFiles: 0,
+    otherFiles: 0,
+    otherNames: [],
+  };
   try {
     if (!url.startsWith("https://")) {
       throw new SyncError("unknown", "Google named a download address that is not HTTPS.");
@@ -259,7 +324,7 @@ export async function readArchiveFile(options: {
       response = await options.fetch(url, { signal });
     } catch (err) {
       if (signal?.aborted) throw err;
-      throw new SyncError("network", "The export could not be downloaded from Google.", {
+      throw new SyncError("transient", "The export could not be downloaded from Google.", {
         cause: err,
       });
     }
@@ -282,7 +347,10 @@ export async function readArchiveFile(options: {
       );
     } catch (err) {
       if (signal?.aborted) throw err;
-      throw new SyncError("network", "The export download was interrupted.", { cause: err });
+      throw (
+        localFault(err) ??
+        new SyncError("transient", "The export download was interrupted.", { cause: err })
+      );
     }
 
     const head = await firstBytes(path, 64);
