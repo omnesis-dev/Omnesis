@@ -23,8 +23,7 @@ export function runUsageLabel(run, transcripts) {
 export function TranscriptUsage({ transcript }) {
   const usage = formatRecordedUsage(transcript.usage);
   return html`<div class="cognition-transcript-meta">
-    <strong>${t("debug.runUsage.attemptTokens", { attempt: transcript.attempt })}</strong>
-    ${usage ?? t("debug.runUsage.notReported")}
+    <strong>${t("debug.runUsage.attemptTokens", { attempt: transcript.attempt })}</strong>${" "}${usage ?? t("debug.runUsage.notReported")}
     <span class="cognition-dim"> · ${usage ? t("debug.runUsage.attemptOnlyNote") : t("debug.runUsage.missingUsageNote")}</span>
   </div>`;
 }

@@ -3136,6 +3136,14 @@ Maintenance filters batches by recorded reason, tier and status, with cursor pag
 and reason/tier pills. A batch can contain several reasons. Discovery owns bootstrap
 coverage and history controls. Agent runs combines current execution, scheduled
 work and completed transcripts, with a Running filter and live count.
+When a synthesis attempt records reading progress, its transcript groups those
+results under **Reading progress** in both modes. Call numbers follow recorded tool
+starts. A source status covers one revision at that step, and a fetch shows only
+the returned text range. Offsets count UTF-16 units from zero. The end of a
+document can leave earlier gaps. Wiki counts distinguish unchanged citations
+from other inputs, which can include links or related pages. A paged list
+counts entries on that page. Neither a source read nor a version check verifies
+a claim. Opening the section makes no new source or model request.
 
 Run details expose recorded decision-model judgements, including synthesis discovery and
 impact gates: model, rubric, normalized score, threshold, input tokens and latency.
