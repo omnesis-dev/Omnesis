@@ -154,21 +154,6 @@ export function clientAddress(header: HeaderReader, env: unknown): string {
 }
 
 /**
- * Whether a request may have reached the gateway through its cloud relay,
- * and so from the open internet: the tunnel recorded its client, the relay
- * marked it, or the gateway was exposing itself when it arrived. Use it only
- * to withhold something; a client can claim to be relayed but never claim
- * not to be.
- */
-export function isRelayedRequest(header: HeaderReader, env: unknown): boolean {
-  return (
-    (typeof env === "object" && env !== null && exposedRequests.has(env)) ||
-    relayedClientBucket(env) !== undefined ||
-    header("x-omnesis-cloud-relay") === "1"
-  );
-}
-
-/**
  * Whether a client address is on this machine or a private network: loopback,
  * RFC 1918 and link-local IPv4 (also IPv4-mapped), and IPv6 unique-local or
  * link-local — never a Tailscale address, which is the tailnet's.
@@ -243,13 +228,12 @@ export function isLoopbackClient(header: HeaderReader, env: unknown): boolean {
 /**
  * Whether this request came through the gateway's cloud relay: its socket is
  * one the relay tunnel in this process dialled, or it carries the relay's
- * forwarding header. Unlike `isRelayedRequest`, which also counts every
- * request while the gateway is exposed, this is false for a local or
- * home-network request while remote access is on, so it can gate what only
- * the owner on the gateway itself may do. A relay can't make its requests
- * look local: the tunnel's sockets are recorded here, not by the relay.
- * Any client can send the header, so use it only to withhold something;
- * `arrivedThroughRelayTunnel` is the answer a client cannot claim.
+ * forwarding header. It is false for a local or home-network request while
+ * remote access is on, so it can gate what only the owner on the gateway
+ * itself may do. A relay can't make its requests look local: the tunnel's
+ * sockets are recorded here, not by the relay. Any client can send the header,
+ * so use it only to withhold something; `arrivedThroughRelayTunnel` is the
+ * answer a client cannot claim.
  */
 export function arrivedThroughRelay(header: HeaderReader, env: unknown): boolean {
   return arrivedThroughRelayTunnel(env) || header("x-omnesis-cloud-relay") === "1";

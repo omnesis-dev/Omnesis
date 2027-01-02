@@ -5411,7 +5411,7 @@ describe("sync state endpoints", () => {
     expect(meta["example-browser"].icon).not.toBe(meta["example-browser:one"].icon);
   });
 
-  test("attack: a relayed caller that has not signed in cannot read account ids from the public source map", async () => {
+  test("attack: a caller that has not signed in cannot read account ids from the public source map", async () => {
     await req("/sync-state/example-browser:maya@example.com", {
       method: "POST",
       body: JSON.stringify({
@@ -5423,20 +5423,26 @@ describe("sync state endpoints", () => {
     const full = await (await req("/portal/source-meta.json")).json();
     expect(full["example-browser:maya@example.com"]).toMatchObject({ label: "Maya's browser" });
 
-    const relayed = { "x-omnesis-cloud-relay": "1" };
+    const waysIn: Record<string, string>[] = [
+      {},
+      { "x-omnesis-cloud-relay": "1" },
+      { "tailscale-funnel-request": "?1" },
+      { "x-forwarded-for": "198.51.100.30" },
+      { Authorization: "Bearer not-a-token" },
+    ];
     for (const path of ["/portal/source-meta.json", "/portal/icons.json"]) {
-      const res = await app.request(path, { headers: relayed });
-      expect(res.status).toBe(200);
-      const text = await res.text();
-      expect(JSON.parse(text)).toEqual({ "example-browser": { label: "Browsers" } });
-      expect(text).not.toContain("maya@example.com");
-      expect(text).not.toContain("Maya's browser");
+      for (const headers of waysIn) {
+        const res = await app.request(path, { headers });
+        expect(res.status).toBe(200);
+        const text = await res.text();
+        expect(JSON.parse(text)).toEqual({ "example-browser": { label: "Browsers" } });
+        expect(text).not.toContain("maya@example.com");
+        expect(text).not.toContain("Maya's browser");
+      }
+      // Signed in, the whole map is served whichever way the request came.
+      for (const headers of waysIn.slice(0, 4))
+        expect(await (await req(path, { headers })).json()).toEqual(full);
     }
-    // Signed in through the relay, or on the local network: exactly as before.
-    expect(await (await req("/portal/source-meta.json", { headers: relayed })).json()).toEqual(
-      full,
-    );
-    expect(await (await app.request("/portal/source-meta.json")).json()).toEqual(full);
   });
 
   test("legacy cursor writes cannot regress a claimed source", async () => {

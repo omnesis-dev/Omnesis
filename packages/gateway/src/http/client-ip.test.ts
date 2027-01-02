@@ -10,7 +10,6 @@ import {
   fromHomeNetwork,
   isHomeNetworkIp,
   isLoopbackClient,
-  isRelayedRequest,
   markRelayRequestExposure,
   relayedClientBucket,
 } from "./client-ip.js";
@@ -182,7 +181,6 @@ describe("on a gateway that never connected to the relay", () => {
     for (const address of ["127.0.0.1", "::1"]) {
       expect(isLoopbackClient(headers({}), peer(address))).toBe(true);
       expect(clientAddress(headers({}), peer(address))).toBe(address);
-      expect(isRelayedRequest(headers({}), peer(address))).toBe(false);
       expect(arrivedThroughRelay(headers({}), peer(address))).toBe(false);
     }
     const proxied = headers({ "x-forwarded-for": "203.0.113.10" });
@@ -195,9 +193,8 @@ describe("on a gateway that never connected to the relay", () => {
     vi.stubEnv("OMNESIS_CLOUD_RELAY_URL", undefined);
     const claimed = headers({ "x-omnesis-cloud-relay": "1" });
     for (const from of [peer("127.0.0.1"), peer("198.51.100.20")]) {
-      // Treated as remote, and withheld from as if relayed...
+      // Treated as remote and relayed...
       expect(isLoopbackClient(claimed, from)).toBe(false);
-      expect(isRelayedRequest(claimed, from)).toBe(true);
       expect(arrivedThroughRelay(claimed, from)).toBe(true);
       // ...but never taken for the tunnel, nor bucketed as a relayed client.
       expect(arrivedThroughRelayTunnel(from)).toBe(false);
@@ -227,8 +224,6 @@ test("trusted per-request relay exposure removes exemptions without affecting an
     expect(isLoopbackClient(headers({}), direct)).toBe(true);
     expect(isLoopbackClient(headers({}), relayed)).toBe(false);
     expect(isLoopbackClient(headers({ "x-forwarded-for": "127.0.0.1" }), relayed)).toBe(false);
-    expect(isRelayedRequest(headers({}), relayed)).toBe(true);
-    expect(isRelayedRequest(headers({}), direct)).toBe(false);
     release();
     release();
     expect(isLoopbackClient(headers({}), relayed)).toBe(false);
@@ -285,7 +280,6 @@ describe("a request through this gateway's relay tunnel", () => {
     expect(
       isLoopbackClient(headers({ "x-omnesis-cloud-relay": "1" }), tunnelled("127.0.0.1", 40100)),
     ).toBe(false);
-    expect(isRelayedRequest(headers({}), tunnelled("127.0.0.1", 40100))).toBe(true);
   });
 });
 
