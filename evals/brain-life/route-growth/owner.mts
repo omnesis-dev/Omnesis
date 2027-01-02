@@ -91,8 +91,8 @@ export async function observe(lib: Library, questions: string[]): Promise<Observ
         async *runTurn(input) {
           const context = input[dispatchContext];
           const check = context?.guardStart?.();
-          const bound = context?.read();
-          const note = input.modelNote ?? "";
+          const bound = context?.read(check);
+          const note = bound?.modelNote ?? "";
           if (
             observed ||
             input.history.length ||

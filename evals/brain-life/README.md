@@ -34,6 +34,14 @@ Each seeded pass invokes Codex once in an ephemeral read-only session with user 
 Run the offline calendar, arrival and memory journeys from the repository root.
 These checks use scripted decisions and local fixtures. They require no chat model.
 
+The `omnesis-evals` project runs the offline unit tests under `evals/` and
+typechecks Brain Life. The affected plan selects it for edits to the agent,
+gateway or evaluations. The opening studies check the text admitted for
+generation. Visible page links count toward the prompt size. The separate
+list of page IDs used for rechecks adds no prompt bytes. A change to the
+gateway code that supplies the context changes the capture fingerprint
+for live dialogue runs.
+
 ```sh
 npm run test:unit:vitest -- evals/universes/sacha-bellamy/_build/memory-
 npx tsc --project evals/brain-life/tsconfig.json --noEmit

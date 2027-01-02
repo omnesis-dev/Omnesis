@@ -36,6 +36,7 @@ function shorten<T extends Observation | Reading>(value: T, today: number, week:
     ...value,
     capture: {
       overview,
+      directoryRefs: capture.directoryRefs,
       text:
         block.Today.length + block["This week"].length
           ? text.slice(0, end) + JSON.stringify(block)

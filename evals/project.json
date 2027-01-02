@@ -1,0 +1,29 @@
+{
+  "$schema": "../node_modules/nx/schemas/project-schema.json",
+  "name": "omnesis-evals",
+  "root": "evals",
+  "implicitDependencies": [
+    "@omnesis/agent",
+    "@omnesis/gateway",
+    "@omnesis/provider-browser-history",
+    "@omnesis/provider-plaid"
+  ],
+  "namedInputs": {
+    "default": [
+      "{projectRoot}/**/*",
+      "sharedGlobals",
+      "{workspaceRoot}/packages/collector/src/e2e/**/*"
+    ]
+  },
+  "targets": {
+    "nx-unit": {
+      "command": "node scripts/nx/run-project-task.mjs unit evals",
+      "cache": true
+    },
+    "nx-typecheck": {
+      "command": "node scripts/nx/run-project-task.mjs typecheck evals/brain-life",
+      "cache": true,
+      "parallelism": false
+    }
+  }
+}
